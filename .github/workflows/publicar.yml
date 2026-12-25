@@ -64,10 +64,17 @@ jobs:
         run: |
           set -euo pipefail
           cd paquetes
-          rm -f ./*.blockmap
-          [ "$MAC" = true ] || rm -f ./*.dmg ./*.dmg.sha256
-          for suma in *.sha256; do sha256sum -c "$suma"; done
-          cat ./*.sha256 > SHA256SUMS.txt && rm ./*.sha256
+          archivos=("Trama-$VERSION-instalador-x64.exe" "Trama-$VERSION-fedora-x86_64-local.rpm")
+          if [ "$MAC" = true ]; then archivos+=("Trama-$VERSION-mac-universal-local.dmg"); fi
+          for archivo in "${archivos[@]}"; do
+            if [[ ! -s "$archivo" || ! -s "$archivo.sha256" ]]; then
+              echo "::error::Falta $archivo o su suma, o están vacíos"
+              exit 1
+            fi
+            # Compara también el nombre para impedir que dos sumas validen el mismo archivo.
+            sha256sum -- "$archivo" | diff -u "$archivo.sha256" -
+          done
+          for archivo in "${archivos[@]}"; do cat "$archivo.sha256"; done > SHA256SUMS.txt
           {
             echo 'Trama es un cliente Git de escritorio que usa el Git que ya tienes. Necesita Git 2.50 o posterior.'
             echo
@@ -75,14 +82,14 @@ jobs:
             echo
             echo '| Sistema | Archivo | Aviso |'
             echo '| --- | --- | --- |'
-            for f in *.exe; do echo "| Windows 11 x64 | \`$f\` | Sin firma: SmartScreen dirá que no conoce al editor |"; done
-            for f in *.rpm; do echo "| Fedora x86_64 | \`$f\` | Sin firma de editor. \`sudo dnf install ./$f\` |"; done
-            if [ "$MAC" = true ]; then for f in *.dmg; do echo "| macOS | \`$f\` | Sin notarizar: macOS lo bloqueará. Es mejor compilarlo en tu Mac |"; done; fi
+            echo "| Windows 11 x64 | \`${archivos[0]}\` | Sin firma: SmartScreen dirá que no conoce al editor |"
+            echo "| Fedora x86_64 | \`${archivos[1]}\` | Sin firma de editor. \`sudo dnf install ./${archivos[1]}\` |"
+            if [ "$MAC" = true ]; then echo "| macOS | \`${archivos[2]}\` | Sin notarizar: macOS lo bloqueará. Es mejor compilarlo en tu Mac |"; fi
             echo
             echo 'Comprueba la suma antes de instalar. Si tu antivirus detecta una amenaza, no sigas y cuéntalo en un issue.'
             echo
             echo '```'; cat SHA256SUMS.txt; echo '```'
           } > ../notas.md
           previa=(); case "$VERSION" in *-*) previa=(--prerelease);; esac
-          gh release create "v$VERSION" ./* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft "${previa[@]}" --title "Trama $VERSION" --notes-file ../notas.md --generate-notes
+          gh release create "v$VERSION" "${archivos[@]}" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft "${previa[@]}" --title "Trama $VERSION" --notes-file ../notas.md --generate-notes
           echo "Borrador listo: revísalo y publícalo en https://github.com/$GITHUB_REPOSITORY/releases" >> "$GITHUB_STEP_SUMMARY"

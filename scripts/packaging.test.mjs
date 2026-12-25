@@ -1,8 +1,10 @@
+import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { checksum, macOptions, requireHost, root, rpmVersion, unique, version, winOptions } from './packaging.mjs'
 
 const read = file => readFileSync(join(root, file), 'utf8')
@@ -127,4 +129,42 @@ test('ningún archivo tiene un nombre que Windows no admite', () => {
   const files = ['.github', 'build', 'docs', 'packaging', 'scripts', 'src', 'tests'].flatMap(dir => readdirSync(join(root, dir), { recursive: true }))
   assert.ok(files.length > 100)
   assert.deepEqual(files.filter(file => file.split(/[\\/]/).some(part => /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)|[<>:"|?*]|[ .]$/i.test(part))), [])
+})
+
+test('el borrador exige cada paquete seleccionado y su propia suma', { skip: process.platform !== 'linux' }, () => {
+  const script = read('.github/workflows/publicar.yml').split('  borrador:\n')[1].split('        run: |\n')[1].replace(/^          /gm, '')
+  const win = 'Trama-' + version + '-instalador-x64.exe'
+  const rpm = 'Trama-' + version + '-fedora-x86_64-local.rpm'
+  const dmg = 'Trama-' + version + '-mac-universal-local.dmg'
+  const run = (mac, files, change = () => {}) => {
+    const cwd = mkdtempSync(join(tmpdir(), 'trama-release-'))
+    try {
+      const dir = join(cwd, 'paquetes')
+      mkdirSync(dir)
+      for (const file of files) {
+        writeFileSync(join(dir, file), file)
+        writeFileSync(join(dir, file + '.sha256'), createHash('sha256').update(file).digest('hex') + '  ' + file + '\n')
+      }
+      change(dir)
+      const result = spawnSync('bash', ['-c', 'gh() { echo "$@"; }\n' + script], {
+        cwd, encoding: 'utf8', env: { PATH: process.env.PATH, VERSION: version, MAC: String(mac),
+          GITHUB_REPOSITORY: 'test/trama', GITHUB_SHA: 'abc', GITHUB_STEP_SUMMARY: join(cwd, 'summary') }
+      })
+      if (result.error) throw result.error
+      if (result.status !== 0) assert.doesNotMatch(result.stdout, /release create/)
+      return result
+    } finally { rmSync(cwd, { recursive: true, force: true }) }
+  }
+  for (const mac of [false, true]) {
+    const result = run(mac, [win, rpm, dmg, 'otro.exe'])
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(result.stdout.includes(dmg), mac)
+    assert.doesNotMatch(result.stdout, /otro.exe/)
+    for (const file of [win, rpm, 'SHA256SUMS.txt']) assert.ok(result.stdout.includes(file))
+  }
+  assert.notEqual(run(false, [win]).status, 0)
+  assert.notEqual(run(true, [win, rpm]).status, 0)
+  assert.notEqual(run(false, [win, rpm], dir => rmSync(join(dir, win + '.sha256'))).status, 0)
+  assert.notEqual(run(false, [win, rpm], dir => writeFileSync(join(dir, win), 'alterado')).status, 0)
+  assert.notEqual(run(false, [win, rpm], dir => writeFileSync(join(dir, win + '.sha256'), readFileSync(join(dir, rpm + '.sha256')))).status, 0)
 })
