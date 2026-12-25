@@ -132,7 +132,7 @@ test('ningún archivo tiene un nombre que Windows no admite', () => {
 })
 
 test('el borrador exige cada paquete seleccionado y su propia suma', { skip: process.platform !== 'linux' }, () => {
-  const script = read('.github/workflows/publicar.yml').split('  borrador:\n')[1].split('        run: |\n')[1].replace(/^          /gm, '')
+  const script = read('.github/workflows/publicar.yml').split('  borrador:\n')[1].split('        run: |\n')[1].replace(/^ {10}/gm, '')
   const win = 'Trama-' + version + '-instalador-x64.exe'
   const rpm = 'Trama-' + version + '-fedora-x86_64-local.rpm'
   const dmg = 'Trama-' + version + '-mac-universal-local.dmg'
