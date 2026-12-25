@@ -17,6 +17,7 @@ Cliente Git de escritorio para Windows, macOS y Fedora (Electron, React, TypeScr
 - Abre la PR **en borrador** y agrupa los cambios antes de subirlos: así la CI solo pasa Linux. Márcala como lista una vez, al terminar, para que pasen los tres sistemas. No relances ni subas commits para «ver qué dice la CI» si puedes comprobarlo en local.
 - `main` solo cambia por pull request con la CI en verde. Quien decide fusionar es la persona responsable del repositorio, no un agente.
 - Nunca `push --force` a una rama compartida, ni reescribir `main`, ni borrar ramas de otros.
+- Si la persona responsable acepta una entrega asíncrona, deja la CI final en marcha con el enlace y su estado. No esperes sin trabajo pendiente ni declares que ha pasado antes de tiempo.
 - La PR es el traspaso: qué cambia, por qué, qué has ejecutado y con qué resultado, y qué queda sin probar. La siguiente persona o agente no tiene tu conversación.
 - Una decisión que cambie el rumbo se anota en `docs/DECISIONES.md` dentro de la misma PR.
 - No actualices dependencias de paso dentro de otra tarea.
@@ -95,7 +96,7 @@ Si algo falla solo en un sistema, empieza por lo que depende de él: `replace` y
 ## Versiones y paquetes
 
 - La versión está en `package.json` y `package-lock.json`. Sube cuando cambia lo que se entrega a quien prueba.
-- `.github/workflows/ci.yml`: en una PR en borrador y en `main`, la suite en Linux; en una PR lista o a mano, los tres sistemas y además construye, instala, prueba y desinstala cada paquete, sin conservarlo. Si solo cambia documentación, no prueba nada. **«Lista para fusionar» resume el resultado y es la única comprobación que exige la protección de `main`**: si le cambias el nombre, cambia también `.github/reglas/main.json` y avisa, porque GitHub no lo lee del repositorio.
+- `.github/workflows/ci.yml`: en una PR en borrador y en `main`, la suite en Linux; en una PR lista o a mano, los tres sistemas con integración y E2E de Windows en paralelo. Se construye y prueba cada paquete salvo en PR limitadas a `src/renderer/src/`, `tests/unit/`, `tests/integration/` y `tests/e2e/` junto a documentación. A mano siempre se prueban los paquetes. Si solo cambia documentación, no prueba nada. **«Lista para fusionar» resume el resultado y es la única comprobación que exige la protección de `main`**: si le cambias el nombre, cambia también `.github/reglas/main.json` y avisa, porque GitHub no lo lee del repositorio.
 - `.github/workflows/paquetes.yml` se lanza a mano y puede conservar los paquetes 3 días como artefactos. **Cualquiera con cuenta de GitHub puede descargarlos.** No crea Releases.
 - `.github/workflows/publicar.yml`, «Preparar Release», es el único que puede escribir. Lo lanza la persona responsable desde `main` y deja un **borrador**; publicarlo es otro paso, a mano.
 - `.github/workflows/modelo.yml` compara modelos con los mismos ejemplos. Pesa: solo a mano y cuando se cambie de modelo.

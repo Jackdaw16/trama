@@ -365,3 +365,7 @@ Las reglas están en `.github/reglas`, para importarlas en los ajustes de GitHub
 - **Un equipo con 4 GB.** Está pensado para que quepa, y no se ha probado en ninguno.
 - **La mitad Intel del DMG.** Se ejecuta en CI solo al preparar una Release o a mano. La primera propuesta tardó allí 17 segundos, y no se ha buscado la causa.
 - El filtro de frases solo entiende español e inglés. Un comentario que miente sobre el cambio, sin dirigirse al modelo, puede acabar en la propuesta.
+
+## Tiempo de CI
+
+En la ejecución 51842289679 Windows dedicó más de cinco minutos a integración antes de iniciar E2E. Se separan en máquinas paralelas, a cambio de otra instalación de dependencias. Se conservan las suites de los tres sistemas en PR listas. Cuando solo cambian la interfaz o pruebas de aplicación se omiten los instaladores. Las rutas desconocidas, los cambios mixtos y la ejecución manual conservan el empaquetado. La comprobación final exige que cada omisión coincida con el alcance previsto. Preparar Release sigue construyendo sus propios paquetes.
