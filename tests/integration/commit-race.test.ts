@@ -288,7 +288,8 @@ describe('en qué rama ha quedado', () => {
     const s = await box.open(d); const doing = failure(s.commit(ctx(s), 'revisado'))
     for (const [flag, branch] of [['antes', 'otra'], ['después', 'main']] as const) {
       while (!existsSync(join(d, '.git', flag))) await new Promise((r) => setTimeout(r, 10))
-      box.git(d, 'switch', '-q', branch); box.put(d, `.git/${flag}-sigue`, '')
+      // En paralelo, como otro programa: una llamada síncrona congelaría a Trama, que vive en este proceso, sin dejarle soltar la rama.
+      expect(await new Promise<number | null>((done) => spawn(box.executable, ['switch', '-q', branch], { cwd: d, env: box.env, stdio: 'ignore' }).on('exit', done))).toBe(0); box.put(d, `.git/${flag}-sigue`, '')
     }
     const error = await doing; const oid = box.head(d, 'otra')
     expect(error).toMatchObject({ code: 'RESULT_UNKNOWN', commit: oid })
