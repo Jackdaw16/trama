@@ -49,11 +49,12 @@ function source() {
 }
 
 /** Compila una variante. La clave incluye el código del auxiliar, las opciones y el commit de llama.cpp. */
-function build(llama, arch, avx2) {
+function build(arch, avx2) {
   const own = ['trama-ia.cpp', 'CMakeLists.txt'].map((f) => readFileSync(join(root, 'native', f), 'utf8').replaceAll('\r\n', '\n')).join('\0')
   const key = createHash('sha256').update([own, pins.llama.commit, process.platform, arch, String(avx2)].join('\0')).digest('hex').slice(0, 16)
   const made = join(cache, 'bin', `${process.platform}-${arch}${avx2 ? '-avx2' : ''}-${key}`, `trama-ia${exe}`)
   if (existsSync(made)) return made
+  const llama = source()
   const dir = join(cache, 'obra', `${arch}${avx2 ? '-avx2' : ''}`)
   rmSync(dir, { recursive: true, force: true })
   const options = [`-DLLAMA_DIR=${llama}`, `-DTRAMA_AVX2=${avx2 ? 'ON' : 'OFF'}`, '-DCMAKE_BUILD_TYPE=Release']
@@ -81,7 +82,7 @@ async function model(id) {
   mkdirSync(dirname(file), { recursive: true })
   const url = `${pin.source}/resolve/${pin.revision}/${pin.file}`
   console.log(`Descargando ${pin.name} de ${url}`)
-  const response = await globalThis.fetch(url)
+  const response = await fetch(url)
   if (!response.ok || !response.body) throw new Error(`El servidor ha contestado ${response.status}`)
   const hash = createHash('sha256')
   const partial = `${file}.${process.pid}`
@@ -115,7 +116,6 @@ async function main(args) {
   const id = at >= 0 ? args[at + 1] : pins.model
   const only = args.includes('--sin-modelo')
   const chosen = only ? null : await model(id)
-  const llama = source()
   const { platform, arch } = process
   /** @type {Record<string, Record<string, string>>} */
   const sets = {}
@@ -123,10 +123,10 @@ async function main(args) {
     // Las dos arquitecturas en un ejecutable. El paquete universal junta las dos aplicaciones, y así las dos llevan lo mismo.
     const fat = join(cache, 'bin', 'universal', 'trama-ia')
     mkdirSync(dirname(fat), { recursive: true })
-    run('lipo', ['-create', build(llama, 'arm64', false), build(llama, 'x64', false), '-output', fat])
-    sets['arm64'] = sets['x64'] = { 'trama-ia': fat, 'trama-ia-avx2': build(llama, 'x64', true) }
+    run('lipo', ['-create', build('arm64', false), build('x64', false), '-output', fat])
+    sets['arm64'] = sets['x64'] = { 'trama-ia': fat, 'trama-ia-avx2': build('x64', true) }
   } else {
-    sets[arch] = { [`trama-ia${exe}`]: build(llama, arch, false), ...(arch === 'x64' ? { [`trama-ia-avx2${exe}`]: build(llama, arch, true) } : {}) }
+    sets[arch] = { [`trama-ia${exe}`]: build(arch, false), ...(arch === 'x64' ? { [`trama-ia-avx2${exe}`]: build(arch, true) } : {}) }
   }
   for (const [target, files] of Object.entries(sets)) {
     const dir = folder(target)

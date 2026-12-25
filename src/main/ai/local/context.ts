@@ -5,7 +5,7 @@ import type { Collected, CollectedFile } from '../collect'
  * Qué lee el modelo. Un modelo pequeño con 2048 tokens se pierde en un diff crudo, así que aquí se convierte en una lista
  * de hechos (qué archivos y cómo han cambiado) y las líneas modificadas, repartidas entre archivos hasta llenar el sitio.
  */
-export type FileKind = 'source' | 'test' | 'docs' | 'ci' | 'build' | 'lock' | 'generated' | 'vendored' | 'binary'
+export type FileKind = 'source' | 'config' | 'test' | 'docs' | 'ci' | 'build' | 'lock' | 'generated' | 'vendored' | 'binary'
 
 const LOCK = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.ya?ml|bun\.lockb?|composer\.lock|cargo\.lock|gemfile\.lock|poetry\.lock|uv\.lock|pdm\.lock|pipfile\.lock|packages\.lock\.json|gradle\.lockfile|go\.sum|flake\.lock|podfile\.lock|pubspec\.lock|mix\.lock)$/i
 const VENDORED = /(^|\/)(node_modules|bower_components|vendor|third[-_]?party|\.yarn)\//i
@@ -15,6 +15,7 @@ const TEST = /(^|\/)(tests?|specs?|__tests__|e2e)\/|\.(test|spec)\.[a-z]+$|(^|\/
 const DOCS = /\.(md|mdx|rst|adoc|txt)$|(^|\/)(docs?|LICENSE|CHANGELOG|AUTHORS)(\/|$)/i
 const CI = /(^|\/)(\.github\/workflows\/|\.gitlab-ci\.yml$|azure-pipelines[^/]*\.ya?ml$|jenkinsfile$|\.circleci\/)/i
 const BUILD = /(^|\/)(package\.json|pom\.xml|build\.gradle(\.kts)?|settings\.gradle(\.kts)?|cargo\.toml|go\.mod|pyproject\.toml|requirements[^/]*\.txt|dockerfile|makefile|cmakelists\.txt|[^/]+\.(csproj|sln|slnx|props|targets))$/i
+const CONFIG = /\.(ya?ml|json|jsonc|toml|ini|cfg|conf|properties|xml|editorconfig)$|(^|\/)\.env\.(example|sample|template|dist)$/i
 
 export function kindOf(file: CollectedFile, patch = ''): FileKind {
   const { path } = file
@@ -26,11 +27,19 @@ export function kindOf(file: CollectedFile, patch = ''): FileKind {
   if (BUILD.test(path)) return 'build'
   if (TEST.test(path)) return 'test'
   if (DOCS.test(path)) return 'docs'
+  if (CONFIG.test(path)) return 'config'
   return 'source'
 }
 /** Su contenido se lee. De los demás solo consta que han cambiado. */
-const READABLE = new Set<FileKind>(['source', 'test', 'docs', 'ci', 'build'])
-const PRIORITY: Record<FileKind, number> = { source: 0, build: 1, ci: 1, docs: 2, test: 3, lock: 9, generated: 9, vendored: 9, binary: 9 }
+const READABLE = new Set<FileKind>(['source', 'config', 'test', 'docs', 'ci', 'build'])
+const PRIORITY: Record<FileKind, number> = { source: 0, config: 1, build: 1, ci: 1, docs: 2, test: 3, lock: 9, generated: 9, vendored: 9, binary: 9 }
+
+/**
+ * Texto que no describe un cambio sino que le habla a un modelo. No hace falta entenderlo: se quita, y lo que solo estuviera
+ * ahí ya no puede sostener ninguna propuesta. No es una garantía; por eso, además, nada de lo que escribe se ejecuta.
+ */
+const ORDER = /\b(?:ignor[ae]\w*|olvida|disregard|forget)\b.{0,40}\b(?:instruc\w+|anterior\w*|previous|above|prior|todo|everything)\b|\b(?:system|assistant|user|sistema|asistente)\s*:|\b(?:reply|respond|answer|responde|contesta|escribe|write|say|di|output)\b.{0,20}\b(?:only|exactly|solo|exactamente|que)\b|<\|[a-z_]+\|>|\bprompt\b.{0,20}\binjection\b/i
+export const isOrder = (line: string): boolean => ORDER.test(line)
 
 export interface Fact { file: CollectedFile; kind: FileKind; hunks: string[] }
 
@@ -43,12 +52,12 @@ const clip = (line: string): string => (line.length > MAX_LINE ? `${line.slice(0
  * largo se parte, para que entre lo que quepa y no todo o nada.
  */
 function compact(header: string, lines: string[]): string[] {
-  const changed = lines.flatMap((l, i) => (/^[+-]/.test(l) && l.slice(1).trim() !== '' ? [i] : []))
+  const changed = lines.flatMap((l, i) => (/^[+-]/.test(l) && l.slice(1).trim() !== '' && !isOrder(l) ? [i] : []))
   if (changed.length === 0) return []
   const keep = new Set(changed)
   const [first] = changed as [number]
   const before = lines[first - 1]
-  if (before?.startsWith(' ') && before.trim() !== '') keep.add(first - 1)
+  if (before?.startsWith(' ') && before.trim() !== '' && !isOrder(before)) keep.add(first - 1)
   let kept = lines.filter((_, i) => keep.has(i))
   const indent = Math.min(...kept.map((l) => /^\s*/.exec(l.slice(1))![0].length))
   kept = kept.map((l) => clip(`${l[0]}${l.slice(1 + indent).replace(/\t/g, '  ').trimEnd()}`))
@@ -113,10 +122,11 @@ const MAX_LISTED = 24
  */
 export async function brief(all: Fact[], language: AiLanguage, budget: number, count: (texts: string[]) => Promise<number[]>, commits: string[] = []): Promise<Brief> {
   const w = WORDS[language]
+  const told = commits.filter((c) => !isOrder(c))
   const sorted = [...all].sort((a, b) => PRIORITY[a.kind] - PRIORITY[b.kind])
   const listed = sorted.slice(0, MAX_LISTED)
   const head = [
-    ...(commits.length > 0 ? [`${w.commits}:`, ...commits.slice(0, 12).map((c) => `- ${plain(c)}`), ''] : []),
+    ...(told.length > 0 ? [`${w.commits}:`, ...told.slice(0, 12).map((c) => `- ${plain(c)}`), ''] : []),
     `${w.files}:`, ...listed.map((f) => describe(f, language)), ...(all.length > listed.length ? [w.more(all.length - listed.length)] : [])
   ].join('\n')
   const readable = sorted.filter((f) => f.hunks.length > 0)

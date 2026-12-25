@@ -3,9 +3,11 @@ import { copyFileSync, mkdtempSync, mkdirSync, rmSync, symlinkSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
+import { verify as verifyAi } from './ia-preparar.mjs'
 import { checksum, exportDir, macOptions, required, requireHost, run, unique, unpack, version } from './packaging.mjs'
 
 requireHost('darwin')
+for (const arch of ['arm64', 'x64']) await verifyAi(arch)
 const mode = process.argv[2]
 if (!['--local', '--signed'].includes(mode)) throw new Error('Elige --local o --signed')
 const local = mode === '--local'
@@ -43,6 +45,9 @@ try {
   const app = join(stage, 'Trama.app')
   run('ditto', [join(built, 'Trama.app'), app])
   run('lipo', [join(app, 'Contents', 'MacOS', 'Trama'), '-verify_arch', 'arm64', 'x86_64'])
+  const helper = join(app, 'Contents', 'Resources', 'ia', 'trama-ia')
+  run('lipo', [helper, '-verify_arch', 'arm64', 'x86_64'])
+  run('codesign', ['--verify', '--strict', helper])
   run('codesign', ['--verify', '--deep', '--strict', '--verbose=2', app])
   if (!local) {
     // Comprobar la identidad real antes de enviar nada a Apple.

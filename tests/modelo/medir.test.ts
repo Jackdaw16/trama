@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { availableParallelism, cpus, release, totalmem, type as osType } from 'node:os'
 import { join, resolve } from 'node:path'
 import { it } from 'vitest'
-import { collect } from '../../src/main/ai/collect'
+import { collect, type Collected } from '../../src/main/ai/collect'
 import { draftLocally } from '../../src/main/ai/local/draft'
 import { LocalEngine, threadsFor, type Generated, type Loaded } from '../../src/main/ai/local/engine'
 import { findResources } from '../../src/main/ai/local/resources'
@@ -18,16 +18,21 @@ if (!found) throw new Error('No hay modelo. Ejecuta npm run ia:preparar.')
 const median = (list: number[]): number => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)]!
 const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
 
+let turns = 0
 interface Take { cold: { total: number; load: number; answer: Generated }; warm: { total: number; answer: Generated }; released: number; info: Loaded }
 async function take(box: Sandbox, c: CommitCase, threads: number, repack: boolean): Promise<Take> {
   // El mismo motor que usa Trama. La memoria libre fingida elige entre pesos reordenados o mapeados del disco.
   const engine = new LocalEngine(found!.plan, { threads, freeMemory: () => (repack ? 64e9 : 400 * 1024 * 1024), answerMs: 300_000 })
-  const d = box.init(`${c.name.length}`); for (const [f, x] of Object.entries(c.before ?? {})) box.put(d, f, x!); box.put(d, 'LEEME', 'x\n'); box.commitAll(d, 'base'); for (const [f, x] of Object.entries(c.staged)) box.put(d, f, x!); box.git(d, 'add', '-A')
-  const s = await box.open(d); const collected = await collect(s.runner, s.repo, { kind: 'index' }, { maxBytes: 4 * 1024 * 1024, whole: false, nothing: '' })
+  const prepare = async (it: CommitCase): Promise<Collected> => {
+    const d = box.init(`toma-${++turns}`); for (const [f, x] of Object.entries(it.before ?? {})) box.put(d, f, x!); box.put(d, 'LEEME', 'x\n'); box.commitAll(d, 'base'); for (const [f, x] of Object.entries(it.staged)) box.put(d, f, x!); box.git(d, 'add', '-A')
+    const s = await box.open(d); return collect(s.runner, s.repo, { kind: 'index' }, { maxBytes: 4 * 1024 * 1024, whole: false, nothing: '' })
+  }
+  const wanted = await prepare(c); const other = await prepare(COMMITS.find((x) => x.name === 'documentación')!)
   let info: Loaded | null = null; let answer: Generated | null = null
   const model = { template: found!.template, name: found!.name, engine: Object.assign(Object.create(engine) as LocalEngine, { use: ((signal, phase, task) => engine.use(signal, phase, (turn) => { info = turn.info; return task({ ...turn, generate: async (r) => (answer = await turn.generate(r)) }) })) as LocalEngine['use'] }) }
-  const go = async (): Promise<{ total: number; answer: Generated }> => { const start = performance.now(); await draftLocally(model, { kind: 'commit', language: 'es', collected }, new AbortController().signal, () => undefined); return { total: performance.now() - start, answer: answer! } }
-  const cold = await go(); const warm = await go(); const pid = engine.pid!; const start = performance.now(); await engine.release(); while (alive(pid)) await new Promise((r) => setTimeout(r, 5))
+  const go = async (collected: Collected): Promise<{ total: number; answer: Generated }> => { const start = performance.now(); await draftLocally(model, { kind: 'commit', language: 'es', collected }, new AbortController().signal, () => undefined); return { total: performance.now() - start, answer: answer! } }
+  const cold = await go(wanted); await go(other); const warm = await go(wanted); // Con otro cambio por medio: repetir el mismo saldría gratis.
+   const pid = engine.pid!; const start = performance.now(); await engine.release(); while (alive(pid)) await new Promise((r) => setTimeout(r, 5))
   return { cold: { ...cold, load: info!.loadMs }, warm, released: performance.now() - start, info: info! }
 }
 

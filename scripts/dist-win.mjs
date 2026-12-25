@@ -4,9 +4,11 @@ import { copyFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { Arch, Platform, build } from 'electron-builder'
+import { verify as verifyAi } from './ia-preparar.mjs'
 import { checksum, dist, exportDir, requireHost, required, root, run, version, winOptions } from './packaging.mjs'
 
 const signed = process.argv[2] === '--signed'
+await verifyAi('x64', 'win32')
 if (signed) requireHost('win32')
 const thumb = signed ? required('TRAMA_WIN_THUMBPRINT').replaceAll(' ', '').toUpperCase() : ''
 if (!signed) process.env.CSC_IDENTITY_AUTO_DISCOVERY = 'false'

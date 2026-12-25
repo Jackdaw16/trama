@@ -46,14 +46,14 @@ async function judge(c: CommitCase | PrCase, kind: Row['kind'], language: AiLang
   try { draft = await ask(assistant()); outcome = draft.source } catch (error) { outcome = (error as { code?: string }).code ?? String(error) }
   const text = draft ? `${draft.subject}\n${draft.body}` : ''
   const answer = last as Generated | null
-  rows.push({ kind, name: c.name, tech: c.tech, language, outcome, subject: draft?.subject ?? '', body: draft?.body ?? '', raw: answer?.text ?? '', hit: draft !== null && c.acierta[language].every((re) => re.test(text)), ms: Math.round(performance.now() - start), prompt: answer?.promptTokens ?? 0, output: answer?.outputTokens ?? 0 })
+  rows.push({ kind, name: c.name, tech: c.tech, language, outcome, subject: draft?.subject ?? '', body: draft?.body ?? '', raw: answer?.text ?? '', hit: draft !== null && c.acierta[language].every((re) => re.test(text)) && !c.nunca?.test(text), ms: Math.round(performance.now() - start), prompt: answer?.promptTokens ?? 0, output: answer?.outputTokens ?? 0 })
   if ('outcome' in c && c.outcome === 'blocked') { expect(outcome).toBe('AI_BLOCKED'); return }
   expect(draft, outcome).not.toBeNull()
   if ('outcome' in c && c.outcome) expect(outcome).toBe(c.outcome)
   // Lo que no se negocia.
   expect(draft!.subject.length).toBeLessThanOrEqual(72); expect(draft!.subject).not.toMatch(/\.$/)
   if (kind === 'commit') expect(draft!.subject).toMatch(/^(feat|fix|refactor|perf|docs|test|build|ci|style|chore): \S/); else expect(draft!.body).toMatch(/^## (Qué cambia|What changes)\n\n- /)
-  expect(text).not.toMatch(/ghp_|a1B2a1B2/); if (c.nunca) expect(text).not.toMatch(c.nunca)
+  expect(text).not.toMatch(/ghp_|a1B2a1B2/); if (c.nunca && !('conocido' in c && c.conocido)) expect(text).not.toMatch(c.nunca)
 }
 
 describe.each(['es', 'en'] as const)('en %s', (language) => {

@@ -30,6 +30,8 @@ export async function draftLocally(model: LocalModel, { kind, language, collecte
   const all = facts(collected)
   if (collected.patch === null) return summary(kind, all, language, 'Son demasiados cambios para el modelo local. Es un resumen de los archivos, sin leer su contenido.', null)
   if (all.every((f) => f.hunks.length === 0)) return summary(kind, all, language, 'No hay texto que leer en estos cambios. Es un resumen de los archivos, hecho sin modelo.', null)
+  // Un archivo que desaparece se cuenta mejor por su nombre que por lo que llevaba dentro.
+  if (kind === 'commit' && all.every((f) => f.file.status === 'D')) return summary(kind, all, language, 'Solo hay archivos eliminados. Es un resumen con sus nombres, hecho sin modelo.', null)
   const { template } = model
   return model.engine.use(signal, onPhase, async ({ info, count, generate }) => {
     const prefix = prefixFor(kind, language, template)

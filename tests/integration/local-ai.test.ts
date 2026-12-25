@@ -43,7 +43,7 @@ describe('commit con el modelo local', () => {
     const d = threePrices(); const s = await box.open(d); const { ask, log, sent, phases, ai } = setup(); const before = box.fingerprint(d)
     const draft = await ask(s)
     expect(draft).toMatchObject({ kind: 'commit', subject: 'fix: ajusta el precio de 1 a 2', body: '', source: 'model', notes: [], range: null })
-    const read = JSON.stringify(log()); expect(read).toContain('precio = 2'); expect(read).not.toContain('precio = 3'); expect(read).not.toMatch(/secreto-de-otro|99/); expect(read).not.toContain(box.base)
+    const read = JSON.stringify(log()); expect(read).toContain('precio = 2'); expect(read).not.toContain('precio = 3'); expect(read.replace(/"pid":\d+/g, '')).not.toMatch(/secreto-de-otro|\b99\b/); expect(read).not.toContain(box.base)
     expect(draft.seen).toContain('-export const precio = 1\n+export const precio = 2'); expect(phases).toEqual(['loading', 'generating'])
     // Sin clave, sin red y sin tocar nada.
     expect(ai.state(s)).toMatchObject({ engine: 'local', local: 'prueba', hasKey: false }); expect(sent()).toBe(0); expect(box.fingerprint(d)).toBe(before)
@@ -159,7 +159,7 @@ describe('título y descripción de una pull request', () => {
   it('solo lo que aporta el origen desde la base común, sin red ni GitHub', async () => {
     const d = branches(); const s = await box.open(d); const it = setup(); const draft = await pr(it, s)
     expect(draft).toMatchObject({ kind: 'pr', subject: 'Corrige a', body: '## Qué cambia\n\n- busca por nombre', source: 'model', range: { base: box.head(d, 'main~1'), from: box.head(d, 'main'), to: box.head(d, 'tarea') } })
-    expect(draft.seen).toContain('Commits:\n- feat: busca por nombre\n- fix: corrige a'); expect(JSON.stringify(it.log())).not.toMatch(/solo-main|cosa de main|77|preparado\.ts|55|disco\.ts|66/); expect(it.sent()).toBe(0)
+    expect(draft.seen).toContain('Commits:\n- feat: busca por nombre\n- fix: corrige a'); expect(JSON.stringify(it.log(), (key, value: unknown) => (key === 'pid' || key === 'args' ? undefined : value))).not.toMatch(/solo-main|cosa de main|77|preparado\.ts|55|disco\.ts|66/); expect(it.sent()).toBe(0)
     await it.ai.confirmDraft(s, draft.draftId)
   })
   it('si una de las dos ramas se mueve, ya no vale', async () => {

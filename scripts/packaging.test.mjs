@@ -62,21 +62,52 @@ test('solo se admite un artefacto y la suma se calcula sobre los bytes finales',
     assert.throws(() => unique(dir, match))
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
-test('ningún workflow puede escribir, publicar ni leer secretos', () => {
-  // El repositorio es público: una pull request de cualquiera ejecuta estos archivos.
+test('ningún workflow lee secretos, y solo el de las Releases puede escribir', () => {
+  // El repositorio es público: una pull request de cualquiera ejecuta parte de estos archivos.
   const files = readdirSync(join(root, '.github/workflows'))
-  assert.deepEqual(files.sort(), ['ci.yml', 'paquetes.yml'])
+  assert.deepEqual(files.sort(), ['ci.yml', 'modelo.yml', 'paquetes.yml', 'publicar.yml'])
   for (const file of files) {
     const workflow = read('.github/workflows/' + file)
     assert.match(workflow, /^permissions:\n {2}contents: read$/m)
-    assert.doesNotMatch(workflow, /secrets\.|: write|write-all|pull_request_target|workflow_run|gh release|softprops|--publish|:signed|dist:mac\s*$/m)
+    assert.doesNotMatch(workflow, /secrets\.|write-all|pull_request_target|workflow_run|softprops|--publish|:signed|dist:mac\s*$/m)
     // El título o la rama de una PR los escribe otra persona: nunca dentro de una orden.
     assert.doesNotMatch(workflow, /github\.(?:event\.(?:pull_request(?!\.draft\b)|issue|comment)|head_ref)/)
+    assert.doesNotMatch(workflow, /run: .*\$\{\{ ?inputs\./)
     for (const [, action] of workflow.matchAll(/uses: (\S+)/g)) assert.match(action, /^(?:actions\/[a-z-]+@[0-9a-f]{40}|\.\/\.github\/workflows\/paquetes\.yml)$/)
     const checkouts = workflow.match(/actions\/checkout@/g)?.length ?? 0
     assert.equal(workflow.match(/persist-credentials: false/g)?.length ?? 0, checkouts)
+    if (file !== 'publicar.yml') assert.doesNotMatch(workflow, /: write|gh release/)
   }
   assert.match(read('.github/workflows/ci.yml'), /conservar: false/)
+  // Publicar: a mano, desde main, en borrador, y sin código del proyecto en el trabajo que puede escribir.
+  const release = read('.github/workflows/publicar.yml')
+  assert.deepEqual([...release.matchAll(/^ {2}(\w+):$/gm)].map(m => m[1]), ['workflow_dispatch', 'comprobar', 'paquetes', 'borrador'])
+  const writer = release.slice(release.indexOf('\n  borrador:'))
+  assert.equal(release.match(/: write/g).length, 1)
+  assert.match(writer, /contents: write/)
+  assert.match(writer, /--draft/)
+  assert.doesNotMatch(writer, /checkout@|npm |node /)
+})
+test('la IA local sale de orígenes fijados y entra entera en los tres paquetes', () => {
+  const pins = JSON.parse(read('native/ia.json'))
+  assert.match(pins.llama.commit, /^[0-9a-f]{40}$/)
+  assert.ok(pins.models[pins.model])
+  for (const model of Object.values(pins.models)) {
+    assert.match(model.sha256, /^[0-9a-f]{64}$/)
+    assert.match(model.revision, /^[0-9a-f]{40}$/)
+    assert.match(model.source, /^https:\/\/huggingface\.co\/[\w.-]+\/[\w.-]+$/)
+    assert.equal(model.license, 'Apache-2.0')
+  }
+  assert.match(read('electron-builder.yml'), /from: 'recursos-ia\/\$\{platform\}-\$\{arch\}', to: ia/)
+  const { scripts } = JSON.parse(read('package.json'))
+  for (const suffix of ['mac', 'mac:local', 'fedora', 'fedora:signed', 'win', 'win:signed']) assert.match(scripts['dist:' + suffix], /ia:preparar/)
+  for (const file of ['dist-win', 'dist-mac', 'dist-fedora']) assert.match(read(`scripts/${file}.mjs`), /await verifyAi\(/)
+  // Ni pesos ni binarios en Git.
+  assert.match(read('.gitignore'), /^recursos-ia\/$/m)
+  const notices = read('AVISOS-DE-TERCEROS.txt')
+  for (const text of [pins.llama.commit, pins.models[pins.model].sha256, 'Copyright (c) 2023-2026 The ggml authors', 'Apache License']) assert.ok(notices.includes(text), text)
+  // El auxiliar no abre puertos ni ejecuta nada.
+  assert.doesNotMatch(read('native/trama-ia.cpp'), /socket|httplib|system\(|popen|exec[lv]/)
 })
 test('el RPM no arrastra permisos, nombre del equipo ni atajos inseguros', () => {
   const spec = read('packaging/trama.spec')

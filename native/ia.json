@@ -16,7 +16,8 @@
       "file": "qwen2.5-coder-0.5b-instruct-q4_k_m.gguf",
       "sha256": "1d9614638d18024d0fbb36575a15f1302a3adf044df10345688ec4f6e1c4ff32",
       "license": "Apache-2.0",
-      "quantization": "Q4_K_M, publicada por Qwen"
+      "quantization": "Q4_K_M, publicada por Qwen",
+      "copyright": "Copyright 2024 Alibaba Cloud"
     },
     "granite-4.0-350m": {
       "name": "Granite 4.0 350M",
@@ -26,7 +27,8 @@
       "file": "granite-4.0-350m-Q4_K_M.gguf",
       "sha256": "771c588a49607f274a2bba3185733607ebe6f74b996ab90e2d6bee0d98bcec52",
       "license": "Apache-2.0",
-      "quantization": "Q4_K_M, publicada por IBM"
+      "quantization": "Q4_K_M, publicada por IBM",
+      "copyright": "Copyright IBM Corp."
     },
     "qwen3.5-0.8b": {
       "name": "Qwen3.5 0.8B",
@@ -36,7 +38,8 @@
       "file": "Qwen3.5-0.8B-Q4_K_M.gguf",
       "sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
       "license": "Apache-2.0",
-      "quantization": "Q4_K_M, publicada por Unsloth a partir de Qwen/Qwen3.5-0.8B"
+      "quantization": "Q4_K_M, publicada por Unsloth a partir de Qwen/Qwen3.5-0.8B",
+      "copyright": "Copyright 2026 Alibaba Cloud"
     }
   }
 }
