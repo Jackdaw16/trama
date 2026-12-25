@@ -12,7 +12,7 @@ import type { GitRunner } from './exec'
 import { holdHead } from './head-hold'
 import { IndexDraft, readBase } from './index-file'
 import { astray, contains } from './landing'
-import { decodePath, splitNul } from './nul'
+import { decodePath, splitNul } from './nul-split'
 import type { Repo } from './repo'
 import { blockedReason, readState, type RepoState } from './state'
 

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { AppError } from './app-error'
 import { classifyFailure } from './classify'
 import type { GitRunner } from './exec'
-import { splitNul } from './nul'
+import { splitNul } from './nul-split'
 import type { Repo } from './repo'
 
 /** Versión del índice de una ruta. `mode` vacío significa que la ruta no está en el índice. */

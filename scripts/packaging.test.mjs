@@ -84,3 +84,9 @@ test('el RPM no arrastra permisos, nombre del equipo ni atajos inseguros', () =>
   assert.match(spec, /^chmod -R u=rwX,go=rX /m)
   assert.doesNotMatch(read('packaging/trama.desktop'), /--no-sandbox/)
 })
+test('ningún archivo tiene un nombre que Windows no admite', () => {
+  // `nul.ts` impedía incluso descargar el código: Windows reserva esos nombres con cualquier extensión.
+  const files = ['.github', 'build', 'docs', 'packaging', 'scripts', 'src', 'tests'].flatMap(dir => readdirSync(join(root, dir), { recursive: true }))
+  assert.ok(files.length > 100)
+  assert.deepEqual(files.filter(file => file.split(/[\\/]/).some(part => /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)|[<>:"|?*]|[ .]$/i.test(part))), [])
+})

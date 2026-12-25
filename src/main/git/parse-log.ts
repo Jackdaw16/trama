@@ -1,5 +1,5 @@
 import type { CommitRow } from '../../shared/types'
-import { NulSplitter, ParseError } from './nul'
+import { NulSplitter, ParseError } from './nul-split'
 
 export const LOG_FORMAT = '--format=%H%x00%P%x00%an%x00%at%x00%s'
 
