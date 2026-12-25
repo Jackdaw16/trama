@@ -1,9 +1,13 @@
 import { BrowserWindow, Menu, app, clipboard, dialog, ipcMain, nativeTheme, protocol, session, shell } from 'electron'
 import { mkdirSync } from 'node:fs'
+import { availableParallelism, freemem } from 'node:os'
 import { join } from 'node:path'
 import { CHANNEL_PREFIX, EVENT_CHANNEL, METHOD_NAMES } from '../shared/api'
 import type { AppEvent } from '../shared/types'
 import { ENDPOINT, type AiTransport } from './ai/request'
+import type { LocalModel } from './ai/local/draft'
+import { LocalEngine, threadsFor } from './ai/local/engine'
+import { findResources } from './ai/local/resources'
 import { createHandlers } from './ipc/handlers'
 import { dispatch, isTrusted, type TrustedOrigin } from './ipc/guard'
 import { PreferenceStore } from './preferences/store'
@@ -80,6 +84,8 @@ async function start(): Promise<void> {
     if (window && !window.isDestroyed()) window.webContents.send(EVENT_CHANNEL, event)
   }
   const aiSession = session.fromPartition('trama-ai', { cache: false })
+  // El modelo y su auxiliar viajan junto a la aplicación. Su ruta sale de aquí, nunca de la interfaz ni de las preferencias.
+  let localModel = prepareLocalModel(app.isPackaged ? join(process.resourcesPath, 'ia') : join(app.getAppPath(), 'recursos-ia', `${process.platform}-${process.arch}`))
   let aiTransport: AiTransport = (url, init) => aiSession.fetch(url, { ...init, credentials: 'omit' })
   let policy = { allowLocal: false }
   let trash = (path: string): Promise<void> => shell.trashItem(path)
@@ -90,6 +96,7 @@ async function start(): Promise<void> {
   if (__TRAMA_E2E__) {
     const testing = await import('./testing')
     aiTransport = testing.fakeAiTransport
+    localModel = testing.fakeLocalModel()
     trash = testing.fakeTrash
     reveal = testing.fakeReveal
     openExternal = testing.fakeOpen
@@ -97,7 +104,7 @@ async function start(): Promise<void> {
     policy = { allowLocal: true }
     allowProtocol = 'file'
   }
-  const workspace = new Workspace({ store, env: process.env, neutralDir, policy, ...(allowProtocol ? { allowProtocol } : {}), aiTransport, openExternal, ...(github ? { github } : {}), emit })
+  const workspace = new Workspace({ store, env: process.env, neutralDir, policy, ...(allowProtocol ? { allowProtocol } : {}), aiTransport, localModel, openExternal, ...(github ? { github } : {}), emit })
   const located = workspace.locate()
 
   const handlers = createHandlers(workspace, store, {
@@ -141,6 +148,18 @@ async function start(): Promise<void> {
 }
 
 const background = (theme: 'dark' | 'light'): string => (theme === 'dark' ? '#101318' : '#F6F8FA')
+
+function prepareLocalModel(dir: string): LocalModel | null {
+  const found = findResources(dir)
+  if (!found) return null
+  return { name: found.name, template: found.template, engine: new LocalEngine(found.plan, { threads: threadsFor(availableParallelism()), freeMemory: availableMemory }) }
+}
+/** macOS cuenta como ocupada la memoria que guarda por si acaso. Esa se puede usar. */
+function availableMemory(): number {
+  if (process.platform !== 'darwin') return freemem()
+  const m = process.getSystemMemoryInfo() as { free: number; fileBacked?: number; purgeable?: number }
+  return (m.free + (m.fileBacked ?? 0) + (m.purgeable ?? 0)) * 1024
+}
 
 function createWindow(store: PreferenceStore, workspace: Workspace): void {
   const saved = store.get().window

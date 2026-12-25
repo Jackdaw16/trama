@@ -21,7 +21,7 @@ function assistant(reply: (call: Call, signal: AbortSignal) => Response | Promis
     calls.push(call)
     return reply(call, init.signal!)
   }
-  const ai = new Assistant({ isEnabled: () => enabled, model: () => 'claude-haiku-5-5', language: () => 'es' }, transport)
+  const ai = new Assistant({ usesAnthropic: () => enabled, model: () => 'claude-haiku-5-5', language: () => 'es' }, transport)
   return { ai, calls }
 }
 const demo = async (): Promise<{ dir: string; s: RepoSession }> => {

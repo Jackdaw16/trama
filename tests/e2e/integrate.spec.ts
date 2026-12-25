@@ -85,7 +85,9 @@ test('avance rápido con teclado, y sobre origin/main se ofrece la rama local qu
   expect(t.git(d, 'rev-parse', 'main')).toBe(t.git(d, 'rev-parse', 'feature/nueva'))
   // Paleta, con el destino elegido. Ya integrada: se dice y no deja confirmar.
   await page.keyboard.press('Control+k'); await page.keyboard.type('fusionar ramas'); await page.keyboard.press('Enter')
-  await page.keyboard.type('feature/nueva'); await page.keyboard.press('Enter'); await page.keyboard.type('main'); await page.keyboard.press('Enter')
+  // Se escribe cuando se ve la pregunta, como haría una persona: sin esperar, en un equipo lento las primeras letras caen entre las dos ventanas.
+  await expect(page.getByRole('dialog', { name: '¿Qué rama aporta los cambios?' }).getByRole('combobox')).toBeFocused(); await page.keyboard.type('feature/nueva'); await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog', { name: '¿En qué rama fusionas feature/nueva?' }).getByRole('combobox')).toBeFocused(); await page.keyboard.type('main'); await page.keyboard.press('Enter')
   await expect(dialog.getByText('Sin cambios que integrar')).toBeVisible(); await expect(dialog.getByRole('button', { name: 'Fusionar en main' })).toBeDisabled(); await page.keyboard.press('Escape')
   // Mismo commit y otro nombre.
   await branch('feature/nueva').dragTo(branch('main')); await expect(page.getByRole('menu').getByText(/Sin cambios que integrar/)).toBeVisible()

@@ -1,8 +1,10 @@
 import { copyFileSync, cpSync, existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { verify as verifyAi } from './ia-preparar.mjs'
 import { checksum, exportDir, required, requireHost, root, rpmVersion, run, unique, unpack, version } from './packaging.mjs'
 
 requireHost('linux')
+await verifyAi(process.arch)
 const signed = process.argv[2] === '--signed'
 const key = signed ? required('TRAMA_RPM_KEY').toUpperCase() : ''
 if (signed && !/^(?:[0-9A-F]{40}|[0-9A-F]{64})$/.test(key)) throw new Error('Indica la huella OpenPGP completa.')
@@ -15,7 +17,7 @@ try {
   for (const dir of ['BUILD', 'BUILDROOT', 'SOURCES', 'SPECS', 'RPMS', 'SRPMS']) mkdirSync(join(work, dir))
   const out = unpack('linux', process.arch, work)
   const app = unique(out, name => /^linux(?:-(?:x64|arm64))?-unpacked$/.test(name))
-  for (const item of ['trama', 'resources/app.asar', 'resources/AVISOS-DE-TERCEROS.txt']) {
+  for (const item of ['trama', 'resources/app.asar', 'resources/AVISOS-DE-TERCEROS.txt', 'resources/ia/trama-ia', 'resources/ia/modelo.gguf']) {
     if (!existsSync(join(app, item))) throw new Error('Falta ' + item)
   }
   cpSync(app, join(sources, 'app'), { recursive: true, verbatimSymlinks: true })

@@ -12,7 +12,7 @@ rpm -V trama
 if ldd /opt/trama/trama | grep 'not found'; then exit 1; fi
 echo '✓ DNF resuelve todas las dependencias'
 # Solo para poder probar: una pantalla de X11, un compositor de Wayland y un bus de sesión.
-dnf -y -q install xorg-x11-server-Xvfb xauth weston dbus-daemon util-linux
+dnf -y -q install xorg-x11-server-Xvfb xauth weston dbus-daemon util-linux iproute procps-ng
 useradd -m prueba
 cat > /tmp/humo.sh <<'FIN'
 set -euo pipefail
@@ -26,6 +26,15 @@ for _ in $(seq 50); do [ -S "$XDG_RUNTIME_DIR/prueba" ] && break; sleep 0.2; don
 unset DISPLAY; WAYLAND_DISPLAY=prueba XDG_SESSION_TYPE=wayland npm run --silent smoke:fedora -- --papelera
 FIN
 runuser -u prueba -- dbus-run-session -- bash /tmp/humo.sh
+echo '— El modelo de verdad, sin red'
+cat > /tmp/modelo.sh <<'FIN'
+set -euo pipefail
+export PATH=/node/bin:$PATH LANG=C.UTF-8 XDG_RUNTIME_DIR=/tmp/sesion; cd /trama
+xvfb-run -a -s '-screen 0 1600x1000x24' node scripts/probar-ia.mjs /opt/trama/trama --sin-red test-results/capturas/ia-fedora.png
+FIN
+install -d -m 777 /trama/test-results/capturas
+# En un espacio de red nuevo solo existe la conexión del equipo consigo mismo.
+unshare --net bash -euc 'ip link set lo up; exec runuser -u prueba -- dbus-run-session -- bash /tmp/modelo.sh'
 dnf -y -q remove trama
 for path in /opt/trama /usr/bin/trama /usr/share/applications/trama.desktop; do [ ! -e "$path" ] || { echo "Queda $path"; exit 1; }; done
 echo '✓ se desinstala sin dejar restos'

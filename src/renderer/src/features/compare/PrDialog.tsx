@@ -13,6 +13,7 @@ import type { ErrorInfo } from '../../../../shared/errors'
 import type { PrChoice, PrCreated, PrPlan } from '../../../../shared/types'
 import { ThreadProgress } from '../workspace/ThreadProgress'
 import { RouteBar, Warn } from './MergeDialog'
+import { PrProposal } from './PrProposal'
 import { prDraft, readForDraft } from './pr'
 
 const area = 'code block w-full resize-y rounded-md border border-line-strong bg-base px-3 py-2 leading-relaxed outline-none focus-visible:border-accent'
@@ -161,6 +162,7 @@ export function PrDialog({ route }: { route: Route }) {
         <details className="mt-3"><summary className="font-medium">Llevará {plural(contents.total, 'commit', 'commits')}<span className="ml-1.5 font-normal text-fg-3">{ready ? 'de lo publicado' : 'según el último Fetch'}, <span className="code">{shortOid(contents.base)}…{shortOid(contents.head)}</span></span></summary>
           <ul className="mt-1 max-h-32 overflow-y-auto rounded-md border bg-base py-1">{contents.commits.map((c) => <li key={c.oid} className="flex gap-2 px-2.5 py-0.5"><span className="code shrink-0 text-fg-3">{shortOid(c.oid)}</span><span className="truncate">{c.subject || 'Sin asunto'}</span></li>)}{contents.total > contents.commits.length && <li className="px-2.5 text-fg-3">y {contents.total - contents.commits.length} más</li>}</ul></details>
       )}
+      {!existing && <PrProposal route={route} compare={contents} text={text} disabled={creating} onApply={write} />}
       <div className="mt-3.5">
         <Field label="Título">{(p) => <Input {...p} value={text.title} disabled={creating} maxLength={256} onChange={(e) => write({ title: e.target.value })} />}</Field>
         <Field label="Descripción">{(p) => <textarea {...p} value={text.body} disabled={creating} maxLength={60_000} onChange={(e) => write({ body: e.target.value })} spellCheck={false} className={`${area} h-44 short:h-28`} />}</Field>

@@ -5,6 +5,8 @@
 import { appendFileSync, mkdirSync, renameSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import type { AiTransport } from './ai/request'
+import type { LocalModel } from './ai/local/draft'
+import { LocalEngine } from './ai/local/engine'
 import { githubSlug } from './github/slug'
 
 export const fakeAiTransport: AiTransport = async (_url, init) => {
@@ -34,6 +36,14 @@ export const fakeTrash = (path: string): Promise<void> => {
 }
 export const fakeReveal = (path: string): void => note(`carpeta ${path}`)
 export const fakeOpen = (url: string): void => note(`abrir ${url}`)
+
+/** Modelo de mentira: un guion de la prueba que habla el mismo protocolo que el auxiliar. Sin él, como una copia sin modelo. */
+export const fakeLocalModel = (): LocalModel | null => {
+  const [file, script] = [process.env['TRAMA_E2E_NODE'], process.env['TRAMA_E2E_IA']]
+  if (!file || !script) return null
+  const plan = { weight: 0, launch: () => Promise.resolve({ file, args: [script], env: process.env }) }
+  return { name: 'Modelo de prueba', template: 'chatml', engine: new LocalEngine(plan, { threads: 1, freeMemory: () => Number(process.env['TRAMA_E2E_FREE'] ?? 8e9) }) }
+}
 
 /** `gh` de mentira: un guion de la prueba. `TRAMA_E2E_GITHUB` dice qué carpeta hace de qué repositorio. */
 export const fakeGithub = {

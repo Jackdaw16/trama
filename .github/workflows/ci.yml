@@ -2,7 +2,9 @@
 # Para no gastar de más:
 #   - PR en borrador y `main`: solo la suite en Linux.
 #   - PR lista para revisar, o a mano: los tres sistemas y los tres paquetes.
-#   - Cambios que solo tocan documentación: nada.
+#   - Cambios que solo tocan documentación: nada, salvo decir en la PR que se puede fusionar.
+# «Lista para fusionar» resume todo lo demás. Es la única comprobación que tiene que exigir la protección de `main`: siempre
+# contesta, también si solo cambia documentación, y en borrador se llama de otra forma para que no valga por la completa.
 name: CI
 "on":
   push:
@@ -10,7 +12,6 @@ name: CI
     paths-ignore: ['**/*.md', 'docs/**', '.github/ISSUE_TEMPLATE/**']
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore: ['**/*.md', 'docs/**', '.github/ISSUE_TEMPLATE/**']
   workflow_dispatch:
     inputs:
       medir:
@@ -24,8 +25,31 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  alcance:
+    name: Qué toca
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      codigo: ${{ steps.mirar.outputs.codigo }}
+    steps:
+      # En una PR se descarga la fusión de prueba: su primer padre es el destino.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with: { persist-credentials: false, fetch-depth: 2 }
+      - id: mirar
+        run: |
+          set -euo pipefail
+          codigo=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git diff --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/rutas"
+            grep -zqvE '\.md$|^docs/|^\.github/ISSUE_TEMPLATE/' "$RUNNER_TEMP/rutas" || codigo=false
+          fi
+          echo "codigo=$codigo" >> "$GITHUB_OUTPUT"
+
   comprobar:
     name: Pruebas en ${{ matrix.sistema }}
+    needs: alcance
+    if: needs.alcance.outputs.codigo == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -79,6 +103,23 @@ jobs:
 
   paquetes:
     name: Paquetes
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
+    needs: alcance
+    if: needs.alcance.outputs.codigo == 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft))
     uses: ./.github/workflows/paquetes.yml
     with: { destino: todos, conservar: false }
+
+  lista:
+    name: ${{ github.event.pull_request.draft && 'Borrador, solo Linux' || 'Lista para fusionar' }}
+    # Siempre: GitHub da por buena una comprobación omitida.
+    if: always() && github.event_name == 'pull_request'
+    needs: [alcance, comprobar, paquetes]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTADOS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTADOS"
+          for resultado in $RESULTADOS; do
+            case "$resultado" in success | skipped) ;; *) echo '::error::Algo no ha pasado'; exit 1 ;; esac
+          done

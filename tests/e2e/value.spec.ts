@@ -32,15 +32,15 @@ test('T16 · prueba de valor completa, con reinicio', async () => {
   await expect.poll(diffText).toBe('export const price = 2\nexport const price = 3')
   await page.screenshot({ path: join(shots, '02-cambios-oscuro.png') })
 
-  // Asistente: desactivado por defecto, vista exacta y mensaje editable.
-  await page.getByRole('button', { name: 'Sugerir mensaje con IA' }).click()
-  await page.getByRole('button', { name: 'Ir a Ajustes' }).click()
-  await page.getByRole('switch', { name: /Activar en demo con espacios/ }).click()
+  // Anthropic se elige a propósito en este repositorio: vista exacta y mensaje editable.
+  await page.getByRole('button', { name: 'Ajustes' }).click()
+  await expect(page.getByRole('radio', { name: 'Local', exact: true })).toBeChecked()
+  await page.getByRole('radio', { name: 'Anthropic', exact: true }).click()
   await page.getByLabel('Clave de API').fill('clave-ficticia-de-prueba-0001')
   await page.getByRole('button', { name: 'Usar', exact: true }).click()
   await expect(page.getByLabel('Clave de API')).toHaveValue('')
-  // Al cerrar Ajustes se vuelve al asistente, que ya tiene permiso: no hay que buscarlo otra vez.
   await page.getByRole('button', { name: 'Listo' }).click()
+  await page.getByRole('button', { name: 'Sugerir mensaje con IA' }).click()
   await expect(page.getByLabel('Contenido legible')).toContainText('rename to Guía rápida.md')
   await page.waitForTimeout(300)
   await page.screenshot({ path: join(shots, '03-asistente.png') })
@@ -82,14 +82,14 @@ test('solo con el teclado: preparar, escribir y confirmar', async () => {
   await list('Sin preparar').focus()
   await page.keyboard.press('Home'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowUp')
   await page.keyboard.press('Space')
-  await expect(list('Preparados').getByRole('option')).toHaveCount(1)
+  await expect(list('Preparados').getByRole('option')).toHaveCount(1); await t.idle()
   // Ctrl+Z fuera de un campo deshace la preparación; dentro de un campo no toca el índice.
   await list('Sin preparar').focus()
   await page.keyboard.press('Control+z')
-  await expect(list('Preparados').getByRole('option')).toHaveCount(0)
+  await expect(list('Preparados').getByRole('option')).toHaveCount(0); await t.idle()
   await list('Sin preparar').focus()
   await page.keyboard.press('Control+a'); await page.keyboard.press('Space')
-  await expect(list('Preparados').getByRole('option')).toHaveCount(2)
+  await expect(list('Preparados').getByRole('option')).toHaveCount(2); await t.idle()
   await page.getByLabel('Asunto del commit').focus()
   await page.keyboard.type('primer commit')
   await page.keyboard.press('Control+z')
@@ -115,7 +115,7 @@ test('bloques, versión sustituida con aviso y deshacer', async () => {
   expect(t.git(dir, 'show', ':largo.txt')).toContain('TREINTA')
   expect(t.git(dir, 'show', ':largo.txt')).not.toContain('TRES\n')
   await page.getByRole('button', { name: 'Deshacer' }).click()
-  await expect.poll(() => t.git(dir, 'diff', '--cached', '--name-only', '--', 'largo.txt')).toBe('')
+  await expect.poll(() => t.git(dir, 'diff', '--cached', '--name-only', '--', 'largo.txt')).toBe(''); await t.idle()
 
   await list('Sin preparar').getByRole('option', { name: /^price\.ts/ }).dblclick()
   await expect(page.getByRole('dialog', { name: 'Se sustituirá la versión preparada' })).toBeVisible()

@@ -3,6 +3,7 @@ import { statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import type { AppEvent, CloneRequest, GitStatus, OpenOutcome, OperationRecord } from '../shared/types'
 import { Assistant } from './ai/assistant'
+import type { LocalModel } from './ai/local/draft'
 import { DEFAULT_MODEL, type AiTransport } from './ai/request'
 import { AppError } from './git/app-error'
 import { cloneRepository } from './git/clone'
@@ -24,6 +25,8 @@ export interface WorkspaceOptions {
   policy: TransportPolicy
   allowProtocol?: string
   aiTransport: AiTransport
+  /** Null si esta copia no lleva el modelo. */
+  localModel?: LocalModel | null
   openExternal: (url: string) => void
   /** Solo en pruebas: un `gh` de mentira y remotos locales que hacen de repositorios de GitHub. */
   github?: { locate: () => GhLauncher | null; slugOf?: (url: string) => string | null }
@@ -57,10 +60,10 @@ export class Workspace {
     this.#options = options
     const store = options.store
     this.assistant = new Assistant({
-      isEnabled: (repo) => store.get().ai.repositories.some((r) => r.root === repo.root && sameIdentity(r.identity, repo.identity)),
+      usesAnthropic: (repo) => store.get().ai.repositories.some((r) => r.root === repo.root && sameIdentity(r.identity, repo.identity)),
       model: () => store.get().ai.model || DEFAULT_MODEL,
       language: () => store.get().ai.language
-    }, options.aiTransport)
+    }, options.aiTransport, options.localModel ?? null)
     const { env, neutralDir, openExternal, github } = options
     this.pulls = new PullRequests({ cli: new GithubCli({ env, neutralDir, onRecord: (r) => this.#record(r), ...(github ? { locate: github.locate } : {}) }), openExternal, ...(github?.slugOf ? { slugOf: github.slugOf } : {}) })
   }
@@ -247,7 +250,7 @@ export class Workspace {
   }
 
   dispose(): void {
-    this.assistant.cancelAll()
+    this.assistant.dispose()
     for (const id of [...this.#sessions.keys()]) this.closeSession(id)
     for (const c of this.#operations.values()) c.abort()
     this.#options.store.flushSync()

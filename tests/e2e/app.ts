@@ -68,6 +68,11 @@ export class TramaApp {
   /** Pestaña de un proyecto por su nombre. Un diálogo modal la oculta a la accesibilidad, no al ratón: por eso no se busca por rol. */
   tab(name: string) { return this.page.locator(`[data-tabstrip] [role=tab][data-name="${name}"]`) }
   /** Accesibilidad WCAG 2.1 AA de lo que se ve ahora mismo. */
+  /**
+   * Trama ha terminado lo que estaba haciendo. La lista cambia un instante antes de que llegue la respuesta, y lo que se pide
+   * en ese hueco no se hace: se avisa. Quien encadena órdenes sin mirar tiene que esperar.
+   */
+  async idle(): Promise<void> { await expect(this.page.locator('[data-busy]')).toHaveCount(0) }
   async axe(where: string, { menu = false } = {}): Promise<void> {
     // Con un menú abierto lo demás está oculto y no recibe el foco: Tab no sale del menú. La regla no puede saberlo.
     const { violations } = await new AxeBuilder({ page: this.page }).setLegacyMode(true).disableRules(menu ? ['aria-hidden-focus'] : []).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()

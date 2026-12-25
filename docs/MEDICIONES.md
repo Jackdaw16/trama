@@ -1,5 +1,7 @@
 # Mediciones
 
+Las del modelo local están en [IA-LOCAL.md](IA-LOCAL.md#mediciones).
+
 Todas en Linux, en la misma máquina de 2 núcleos y sin GPU. **No son cifras de Windows ni de macOS**, y ninguna es del piloto. Los datos completos están en `docs/evidencia`. Para repetirlas, `npm run bench`; en GitHub, lanza la CI a mano con «medir».
 
 ## rc.5 frente a rc.4

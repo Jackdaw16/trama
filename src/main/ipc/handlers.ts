@@ -161,8 +161,8 @@ export function createHandlers(workspace: Workspace, store: PreferenceStore, des
 
     aiState: (repoId) => ai(repoId),
     aiConfigure: (repoId, change) => {
-      if (change.enabled !== undefined && repoId === null) throw new AppError('BAD_REQUEST', 'Falta el repositorio.')
-      const repo = change.enabled === undefined || repoId === null ? null : workspace.session(repoId).repo
+      if (change.engine !== undefined && repoId === null) throw new AppError('BAD_REQUEST', 'Falta el repositorio.')
+      const repo = change.engine === undefined || repoId === null ? null : workspace.session(repoId).repo
       if (change.model !== undefined && !/^[a-z0-9][a-z0-9.-]{2,100}$/i.test(change.model)) throw new AppError('BAD_REQUEST', 'El identificador del modelo no es válido.')
       store.update((d) => ({
         ...d,
@@ -170,10 +170,10 @@ export function createHandlers(workspace: Workspace, store: PreferenceStore, des
           model: change.model ?? d.ai.model,
           language: change.language ?? d.ai.language,
           repositories: repo === null ? d.ai.repositories
-            : [...d.ai.repositories.filter((r) => r.root !== repo.root), ...(change.enabled ? [{ root: repo.root, identity: repo.identity }] : [])]
+            : [...d.ai.repositories.filter((r) => r.root !== repo.root), ...(change.engine === 'anthropic' ? [{ root: repo.root, identity: repo.identity }] : [])]
         }
       }))
-      if (change.enabled === false && repoId !== null) workspace.assistant.cancelFor(workspace.session(repoId))
+      if (change.engine === 'local' && repoId !== null) workspace.assistant.cancelFor(workspace.session(repoId))
       return ai(repoId)
     },
     aiSetKey: (repoId, key) => {
@@ -184,6 +184,9 @@ export function createHandlers(workspace: Workspace, store: PreferenceStore, des
       workspace.assistant.clearKey()
       return ai(repoId)
     },
+    draftCommit: (ctx, language, operationId) => workspace.operation(operationId, (o) => workspace.assistant.draft(at(ctx), { kind: 'commit', ctx }, language, o.signal!, (phase) => o.onProgress!(phase, null))),
+    draftPr: (ctx, target, source, language, operationId) => workspace.operation(operationId, (o) => workspace.assistant.draft(at(ctx), { kind: 'pr', ctx, target, source }, language, o.signal!, (phase) => o.onProgress!(phase, null))),
+    confirmDraft: (repoId, draftId) => workspace.assistant.confirmDraft(workspace.session(repoId), draftId),
     previewMessage: (ctx, language) => workspace.assistant.preview(at(ctx), ctx, language),
     generateMessage: (id) => workspace.assistant.generate(id),
     copyMessageRequest: async (id) => {

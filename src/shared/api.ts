@@ -105,9 +105,12 @@ export const requestSchemas = {
   openGithub: z.tuple([id, id, z.enum(['pr', 'compare', 'cli'])]),
 
   aiState: z.tuple([id.nullable()]),
-  aiConfigure: z.tuple([id.nullable(), z.strictObject({ enabled: z.boolean().optional(), model: text(120).optional(), language: language.optional() })]),
+  aiConfigure: z.tuple([id.nullable(), z.strictObject({ engine: z.enum(['local', 'anthropic']).optional(), model: text(120).optional(), language: language.optional() })]),
   aiSetKey: z.tuple([id.nullable(), text(400)]),
   aiClearKey: z.tuple([id.nullable()]),
+  draftCommit: z.tuple([context, language, id]),
+  draftPr: z.tuple([context, end, end, language, id]),
+  confirmDraft: z.tuple([id, id]),
   previewMessage: z.tuple([context, language]),
   generateMessage: z.tuple([id]),
   copyMessageRequest: z.tuple([id]),
@@ -183,6 +186,9 @@ export interface MethodResults {
   aiConfigure: T.AiState
   aiSetKey: T.AiState
   aiClearKey: T.AiState
+  draftCommit: T.AiDraft
+  draftPr: T.AiDraft
+  confirmDraft: null
   previewMessage: T.AiPreview
   generateMessage: T.AiSuggestion
   copyMessageRequest: null

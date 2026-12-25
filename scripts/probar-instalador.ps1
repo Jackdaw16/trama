@@ -3,7 +3,9 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\probar-instalador.ps1 [-Instalador ruta\al\instalador.exe]
 # Solo usa carpetas nuevas y repositorios de prueba. Deja dos archivos de prueba, «sobra ñ.txt» y «sobra [2].txt», en la Papelera de reciclaje. Si ya tienes Trama instalada se detiene, para no quitártela.
 # Con -Huella comprueba además que la aplicación instalada y su desinstalador llevan esa firma y sello de tiempo.
-param([string]$Instalador, [string]$Huella)
+# Prueba también el modelo de IA instalado. Con -CortarRed bloquea mientras tanto toda la red de salida del equipo: necesita ser
+# administrador y está pensado para una máquina desechable.
+param([string]$Instalador, [string]$Huella, [switch]$CortarRed)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $capturas = Join-Path $root 'test-results\capturas'
@@ -29,6 +31,14 @@ try {
   git -C $witness init -q; Set-Content (Join-Path $witness 'a.txt') 'a'
   node (Join-Path $PSScriptRoot 'smoke-packaged.mjs') $exe (Join-Path $capturas 'windows-instalada.png') --papelera
   $smoke = $LASTEXITCODE
+  if ($smoke -eq 0) {
+    $opciones = @()
+    if ($CortarRed) { Set-NetFirewallProfile -All -Enabled True -DefaultOutboundAction Block; $opciones += '--sin-red' }
+    try {
+      node (Join-Path $PSScriptRoot 'probar-ia.mjs') $exe @opciones (Join-Path $capturas 'ia-windows.png')
+      $smoke = $LASTEXITCODE
+    } finally { if ($CortarRed) { Set-NetFirewallProfile -All -DefaultOutboundAction Allow } }
+  }
 } finally {
   Start-Process (Join-Path $dir 'Uninstall Trama.exe') -ArgumentList '/S' -Wait
   for ($i = 0; $i -lt 60 -and (Test-Path $exe); $i++) { Start-Sleep 1 }

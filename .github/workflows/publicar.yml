@@ -1,0 +1,88 @@
+# Prepara una Release. Solo se lanza a mano y solo desde main. Construye y prueba los paquetes en el momento, y los deja en un
+# borrador que nadie más ve: publicarlo es un botón que pulsa una persona. Es el único workflow que puede escribir, y solo en
+# el último trabajo, que no descarga ni ejecuta código del proyecto.
+name: Preparar Release
+"on":
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Versión exacta de package.json, para confirmar que es la que quieres publicar
+        type: string
+        required: true
+      mac:
+        description: Incluir el DMG (sin notarizar, macOS lo bloqueará en otros equipos)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: publicar
+  cancel-in-progress: false
+
+jobs:
+  comprobar:
+    name: Versión y rama
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - id: version
+        env:
+          PEDIDA: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main || { echo '::error::Las Releases salen solo de main'; exit 1; }
+          real="$(node -p "require('./package.json').version")"
+          test "$PEDIDA" = "$real" || { echo "::error::package.json dice $real"; exit 1; }
+          echo "version=$real" >> "$GITHUB_OUTPUT"
+
+  paquetes:
+    name: Paquetes
+    needs: comprobar
+    uses: ./.github/workflows/paquetes.yml
+    with: { destino: todos, conservar: true, intel: true }
+
+  borrador:
+    name: Borrador de la Release
+    needs: [comprobar, paquetes]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        # Solo los paquetes: las capturas y los informes de la prueba son otros artefactos.
+        with: { path: paquetes, pattern: '*-sin-*', merge-multiple: true }
+      - name: Comprobar las sumas y crear el borrador
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.comprobar.outputs.version }}
+          MAC: ${{ inputs.mac }}
+        run: |
+          set -euo pipefail
+          cd paquetes
+          rm -f ./*.blockmap
+          [ "$MAC" = true ] || rm -f ./*.dmg ./*.dmg.sha256
+          for suma in *.sha256; do sha256sum -c "$suma"; done
+          cat ./*.sha256 > SHA256SUMS.txt && rm ./*.sha256
+          {
+            echo 'Trama es un cliente Git de escritorio que usa el Git que ya tienes. Necesita Git 2.50 o posterior.'
+            echo
+            echo 'Propone mensajes de commit y textos de pull request con un modelo que va dentro del instalador: sin conexión, sin cuenta y sin clave.'
+            echo
+            echo '| Sistema | Archivo | Aviso |'
+            echo '| --- | --- | --- |'
+            for f in *.exe; do echo "| Windows 11 x64 | \`$f\` | Sin firma: SmartScreen dirá que no conoce al editor |"; done
+            for f in *.rpm; do echo "| Fedora x86_64 | \`$f\` | Sin firma de editor. \`sudo dnf install ./$f\` |"; done
+            if [ "$MAC" = true ]; then for f in *.dmg; do echo "| macOS | \`$f\` | Sin notarizar: macOS lo bloqueará. Es mejor compilarlo en tu Mac |"; done; fi
+            echo
+            echo 'Comprueba la suma antes de instalar. Si tu antivirus detecta una amenaza, no sigas y cuéntalo en un issue.'
+            echo
+            echo '```'; cat SHA256SUMS.txt; echo '```'
+          } > ../notas.md
+          previa=(); case "$VERSION" in *-*) previa=(--prerelease);; esac
+          gh release create "v$VERSION" ./* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft "${previa[@]}" --title "Trama $VERSION" --notes-file ../notas.md --generate-notes
+          echo "Borrador listo: revísalo y publícalo en https://github.com/$GITHUB_REPOSITORY/releases" >> "$GITHUB_STEP_SUMMARY"

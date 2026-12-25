@@ -6,6 +6,9 @@ directories: { buildResources: build, output: dist }
 files: ['out/**', 'package.json', '!node_modules']
 extraResources:
   - { from: AVISOS-DE-TERCEROS.txt, to: AVISOS-DE-TERCEROS.txt }
+  # El modelo y el programa que lo ejecuta van fuera del ASAR: uno se lee del disco y el otro se arranca. Los deja listos
+  # `npm run ia:preparar`, y cada script de empaquetado comprueba antes que están y que el modelo es el fijado.
+  - { from: 'recursos-ia/${platform}-${arch}', to: ia }
 asar: true
 npmRebuild: false
 publish: null
@@ -43,6 +46,10 @@ mac:
   icon: build/icon.png
   target: [dir]
   hardenedRuntime: true
+  # Es solo para Intel, y va igual en las dos mitades. El otro auxiliar ya es universal.
+  x64ArchFiles: '**/ia/trama-ia-avx2'
+  # El modelo no es código. La firma de la aplicación ya lo cubre.
+  signIgnore: ['\.gguf$']
   entitlements: packaging/entitlements.mac.plist
   entitlementsInherit: packaging/entitlements.mac.plist
   # scripts/dist-mac.mjs controla notarytool y valida los tickets del .app y el .dmg.

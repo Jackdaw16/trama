@@ -1,8 +1,13 @@
 import { randomUUID } from 'node:crypto'
-import type { AiLanguage, AiPreview, AiState, AiSuggestion, Context } from '../../shared/types'
+import type { AiDraft, AiLanguage, AiPreview, AiState, AiSuggestion, Context } from '../../shared/types'
 import { AppError } from '../git/app-error'
 import type { Repo } from '../git/repo'
+import { compareEnds, resolveEnd } from '../git/compare'
 import type { RepoSession } from '../git/session'
+import { findSecret } from '../safety/secrets'
+import { collect, type Collected, type Scope } from './collect'
+import { draftLocally, type DraftRequest, type LocalModel } from './local/draft'
+import type { Phase } from './local/engine'
 import { ENDPOINT, REQUEST_TIMEOUT, SYSTEM_PROMPT, buildContent, collectStagedPatch, requestBody, sendRequest, type AiTransport } from './request'
 
 interface PreviewRecord {
@@ -14,28 +19,39 @@ interface PreviewRecord {
 }
 
 export interface AssistantSettings {
-  isEnabled(repo: Repo): boolean
+  /** El usuario ha elegido Anthropic en este repositorio. */
+  usesAnthropic(repo: Repo): boolean
   model(): string
   language(): AiLanguage
 }
 
+interface DraftRecord { session: RepoSession; createdAt: number; current: () => Promise<boolean> }
+/** Qué se pide al modelo local: lo preparado, o lo que aporta una rama a otra. */
+export type DraftTarget = { kind: 'commit'; ctx: Context } | { kind: 'pr'; ctx: Context; target: string; source: string }
+
 const PREVIEW_TTL = 15 * 60_000
+/** De un diff mayor solo se usa la lista de archivos: el modelo no iba a leerlo. */
+const LOCAL_PATCH_BYTES = 4 * 1024 * 1024
 
 /**
- * Asistente opcional. La clave vive solo en memoria de este proceso y nunca vuelve a la interfaz.
- * Cada envío exige una vista previa cuyo identificador queda ligado a HEAD, rama e índice.
+ * Propone textos, nunca los usa. El modelo local lee lo que haga falta sin que nada salga del equipo. Anthropic es otra
+ * vía, que se elige a propósito: su clave vive solo en memoria de este proceso y nunca vuelve a la interfaz, y cada envío
+ * exige una vista previa ligada a HEAD, rama e índice. Un fallo de una nunca lleva a la otra.
  */
 export class Assistant {
   #key: string | null = null
   readonly #previews = new Map<string, PreviewRecord>()
   readonly #running = new Map<string, AbortController>()
 
-  constructor(private readonly settings: AssistantSettings, private readonly transport: AiTransport) {}
+  readonly #drafts = new Map<string, DraftRecord>()
+  readonly #drafting = new Map<AbortController, RepoSession>()
+
+  constructor(private readonly settings: AssistantSettings, private readonly transport: AiTransport, private readonly local: LocalModel | null = null) {}
 
   state(session: RepoSession | null): AiState {
     return {
-      enabled: session !== null && this.settings.isEnabled(session.repo),
-      hasKey: this.#key !== null, model: this.settings.model(), language: this.settings.language(), provider: 'Anthropic'
+      engine: session !== null && this.settings.usesAnthropic(session.repo) ? 'anthropic' : 'local',
+      language: this.settings.language(), local: this.local?.name ?? null, hasKey: this.#key !== null, model: this.settings.model()
     }
   }
 
@@ -47,11 +63,79 @@ export class Assistant {
 
   clearKey(): void {
     this.#key = null
-    this.cancelAll()
+    for (const c of this.#running.values()) c.abort('cancelled')
+    this.#previews.clear()
   }
 
+  // ── Modelo local ─────────────────────────────────────────────────────────
+
+  async draft(session: RepoSession, what: DraftTarget, language: AiLanguage, outer: AbortSignal, onPhase: (phase: Phase) => void): Promise<AiDraft> {
+    if (!this.local) throw new AppError('AI_NO_MODEL', 'Esta copia de Trama no lleva el modelo local. Reinstálala o escribe el texto.')
+    const controller = new AbortController()
+    const abort = (): void => controller.abort(outer.reason)
+    if (outer.aborted) abort(); else outer.addEventListener('abort', abort, { once: true })
+    this.#drafting.set(controller, session)
+    const { signal } = controller
+    try {
+      const { request, range, current } = what.kind === 'commit' ? await this.#staged(session, what.ctx, signal) : await this.#range(session, what, signal)
+      const made = await draftLocally(this.local, { ...request, language }, signal, onPhase)
+      if (signal.aborted) throw new AppError('CANCELLED', 'Propuesta cancelada.')
+      if (!(await current())) throw staleDraft(what.kind)
+      // Una propuesta por repositorio y tipo: la nueva sustituye a la que no se usó.
+      for (const [id, r] of this.#drafts) if (r.session === session && id.startsWith(what.kind)) this.#drafts.delete(id)
+      const draftId = `${what.kind}:${randomUUID()}`
+      this.#drafts.set(draftId, { session, createdAt: Date.now(), current })
+      return { draftId, kind: what.kind, ...made, range }
+    } finally {
+      outer.removeEventListener('abort', abort)
+      this.#drafting.delete(controller)
+    }
+  }
+
+  /** Justo antes de aplicar: lo que describe sigue siendo lo que hay. */
+  async confirmDraft(session: RepoSession, draftId: string): Promise<null> {
+    const record = this.#drafts.get(draftId)
+    this.#drafts.delete(draftId)
+    if (record?.session !== session || Date.now() - record.createdAt > PREVIEW_TTL || !(await record.current())) throw staleDraft(draftId.startsWith('pr') ? 'pr' : 'commit')
+    return null
+  }
+
+  #read(session: RepoSession, scope: Scope, signal: AbortSignal): Promise<Collected> {
+    return collect(session.runner, session.repo, scope, { maxBytes: LOCAL_PATCH_BYTES, whole: false, nothing: 'El modelo no lee nada' }, signal)
+  }
+  async #staged(session: RepoSession, ctx: Context, signal: AbortSignal): Promise<Material> {
+    const state = await session.verifyIndex(ctx)
+    const collected = await this.#read(session, { kind: 'index' }, signal)
+    await session.verifyIndex(ctx)
+    return {
+      request: { kind: 'commit', collected }, range: null,
+      current: async () => { const now = await session.peek(); return now.headKey === state.headKey && now.indexKey === state.indexKey }
+    }
+  }
+  async #range(session: RepoSession, { ctx, target, source }: { ctx: Context; target: string; source: string }, signal: AbortSignal): Promise<Material> {
+    if (ctx.repoId !== session.id) throw new AppError('STALE_STATE', 'Ese repositorio ya no está abierto.')
+    const state = await session.peek()
+    const found = await compareEnds(session.runner, session.repo, state, target, source, signal)
+    const [base] = found.bases
+    if (!base) throw new AppError('NOT_FOUND', state.shallow.length > 0 ? 'A este clon le falta historia para encontrar la base común de las dos ramas. Haz un Fetch completo o escribe el texto.' : 'Las dos ramas no tienen ninguna base común: no se puede saber qué aporta una a la otra.')
+    const commits = found.sourceOnly.rows.map((c) => c.subject)
+    if (commits.some((c) => findSecret(c))) throw new AppError('AI_BLOCKED', 'El asunto de un commit parece contener credenciales. El modelo no lee nada.')
+    const collected = await this.#read(session, { kind: 'range', from: base, to: found.source.oid }, signal)
+    return {
+      // Del más antiguo al más nuevo, que es como se cuenta un cambio.
+      request: { kind: 'pr', collected, commits: [...commits].reverse() }, range: { base, from: found.target.oid, to: found.source.oid },
+      current: async () => {
+        const now = await session.peek()
+        const ends = await Promise.all([target, source].map((end) => resolveEnd(session.runner, session.repo, now, end).then((r) => r.oid, () => null)))
+        return ends[0] === found.target.oid && ends[1] === found.source.oid
+      }
+    }
+  }
+
+  // ── Anthropic ────────────────────────────────────────────────────────────
+
   async preview(session: RepoSession, ctx: Context, language: AiLanguage): Promise<AiPreview> {
-    if (!this.settings.isEnabled(session.repo)) throw new AppError('AI_DISABLED', 'El asistente está desactivado en este repositorio.')
+    if (!this.settings.usesAnthropic(session.repo)) throw new AppError('AI_DISABLED', 'Anthropic no está activado en este repositorio.')
     const state = await session.verifyIndex(ctx)
     const collected = await collectStagedPatch(session.runner, session.repo)
     // El índice pudo cambiar entre ambas lecturas: se comprueba que lo recogido es lo que se está viendo.
@@ -71,7 +155,7 @@ export class Assistant {
   async #validate(previewId: string): Promise<PreviewRecord> {
     const record = this.#previews.get(previewId)
     if (!record || Date.now() - record.createdAt > PREVIEW_TTL) throw new AppError('AI_STALE', 'Esta vista previa ha caducado. Vuelve a prepararla.')
-    if (!this.settings.isEnabled(record.session.repo)) throw new AppError('AI_DISABLED', 'El asistente está desactivado en este repositorio.')
+    if (!this.settings.usesAnthropic(record.session.repo)) throw new AppError('AI_DISABLED', 'Anthropic no está activado en este repositorio.')
     const now = await record.session.peek()
     if (now.headKey !== record.headKey || now.indexKey !== record.indexKey || this.settings.model() !== record.preview.model) {
       this.#previews.delete(previewId)
@@ -118,11 +202,20 @@ export class Assistant {
 
   /** Al cerrar una pestaña o retirar el permiso solo se cancela lo de ese repositorio. */
   cancelFor(session: RepoSession): void {
+    for (const [controller, owner] of this.#drafting) if (owner === session) controller.abort('cancelled')
+    for (const [id, r] of this.#drafts) if (r.session === session) this.#drafts.delete(id)
     for (const id of this.#forget(session)) this.cancel(id)
   }
 
-  cancelAll(): void {
-    for (const c of this.#running.values()) c.abort('cancelled')
+  /** Al cerrar la aplicación. El auxiliar se cierra aquí mismo: no puede sobrevivir a Trama. */
+  dispose(): void {
+    for (const c of [...this.#running.values(), ...this.#drafting.keys()]) c.abort('cancelled')
     this.#previews.clear()
+    this.#drafts.clear()
+    this.local?.engine.dispose()
   }
 }
+
+interface Material { request: Omit<DraftRequest, 'language'>; range: AiDraft['range']; current: () => Promise<boolean> }
+const staleDraft = (kind: AiDraft['kind']): AppError =>
+  new AppError('AI_STALE', kind === 'commit' ? 'Lo preparado ha cambiado desde que se hizo la propuesta. Pídela otra vez.' : 'Las ramas se han movido desde que se hizo la propuesta. Pídela otra vez.')

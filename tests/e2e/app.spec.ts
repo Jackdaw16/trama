@@ -109,8 +109,8 @@ test('remotos: clonar, publicar, traer y simular una fusión desde la interfaz',
 
   writeFileSync(join(copy, 'nuevo.ts'), 'export {}\n')
   await page.keyboard.press('Control+2'); await page.keyboard.press('Control+r')
-  await page.getByRole('option', { name: /^nuevo\.ts/ }).dblclick()
-  await expect(page.getByRole('listbox', { name: 'Preparados' }).getByRole('option')).toHaveCount(1)
+  await page.getByRole('option', { name: /^nuevo\.ts/ }).waitFor(); await t.idle(); await page.getByRole('option', { name: /^nuevo\.ts/ }).dblclick()
+  await expect(page.getByRole('listbox', { name: 'Preparados' }).getByRole('option')).toHaveCount(1); await t.idle()
   await page.getByLabel('Asunto del commit').fill('feat: nuevo')
   await page.keyboard.press('Control+Enter')
   await expect(page.getByText(/creado en main/)).toBeVisible()
@@ -148,6 +148,8 @@ test('ramas y stash desde la interfaz', async () => {
   expect(readFileSync(join(dir, 'price.ts'), 'utf8')).toBe('export const price = 1\n')
   t.git(dir, 'clean', '-fdq')
   await page.keyboard.press('Control+r')
+  // «Cambiar a ella» sale marcado solo si el árbol ya se ve limpio al abrir el diálogo.
+  await expect(page.getByRole('status').getByText(/limpio/)).toBeVisible(); await t.idle()
   await page.getByRole('button', { name: 'Crear rama' }).click()
   await page.getByLabel('Nombre').fill('feat')
   await page.getByRole('dialog').getByRole('button', { name: 'Crear rama' }).click()
@@ -243,7 +245,7 @@ test('menús contextuales con teclado, y Escape vuelve del diff histórico', asy
   await expect(page.getByRole('menuitem', { name: 'Copiar ruta relativa' })).toBeVisible()
   await page.keyboard.press('Escape')
   await page.keyboard.press('Control+1')
-  await page.getByRole('listbox', { name: 'Historial de commits' }).focus()
+  await page.getByRole('listbox', { name: 'Historial de commits' }).getByRole('option').first().waitFor(); await page.getByRole('listbox', { name: 'Historial de commits' }).focus()
   await page.keyboard.press('Shift+F10')
   await page.getByRole('menuitem', { name: 'Crear rama desde aquí…' }).press('Enter')
   await expect(page.getByRole('dialog', { name: 'Crear rama' })).toBeVisible()

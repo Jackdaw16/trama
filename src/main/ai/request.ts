@@ -1,12 +1,10 @@
 import { z } from 'zod'
-import type { AiLanguage, AiPreview, AiSuggestion } from '../../shared/types'
+import type { AiLanguage, AiPreview } from '../../shared/types'
 import { AppError } from '../git/app-error'
-import { classifyFailure } from '../git/classify'
-import { PATCH_OPTIONS, decodeText } from '../git/diff'
 import type { GitRunner } from '../git/exec'
-import { parseNameStatus, parseNumstat } from '../git/parse-names'
 import type { Repo } from '../git/repo'
-import { findSecret, sensitivePath } from '../safety/secrets'
+import { collect } from './collect'
+import { badResponse, checkSuggestion } from './suggestion'
 
 export const ENDPOINT = 'https://api.anthropic.com/v1/messages'
 export const API_VERSION = '2026-10-21'
@@ -41,50 +39,15 @@ export function requestBody(model: string, content: string): Record<string, unkn
 
 export interface PatchForAi { patch: string; files: AiPreview['files']; warnings: string[] }
 
-/** Lee el diff completo del índice y lo rechaza entero si algo no debe salir del equipo. Nunca recorta. */
+/** Lo que se va a enviar: el diff completo del índice, o nada. */
 export async function collectStagedPatch(runner: GitRunner, repo: Repo): Promise<PatchForAi> {
-  const blocked = (message: string, detail?: string[]): AppError =>
-    new AppError('AI_BLOCKED', message, detail?.length ? { detail: [...new Set(detail)].slice(0, 40).join('\n') } : {})
-  const opts = { cwd: repo.root, quiet: true }
-  const [patchOut, namesOut, statsOut] = await Promise.all([
-    runner.run({ ...opts, args: ['-c', 'core.quotePath=false', 'diff', '--cached', ...PATCH_OPTIONS, '--'], limits: { maxBytes: MAX_PATCH_BYTES } }),
-    runner.run({ ...opts, args: ['diff', '--cached', '--no-color', '--no-ext-diff', '--no-textconv', '--no-relative', '--name-status', '-z', '-M', '--'] }),
-    runner.run({ ...opts, args: ['diff', '--cached', '--no-color', '--no-ext-diff', '--no-textconv', '--no-relative', '--numstat', '-z', '-M', '--'] })
-  ])
-  if (namesOut.code !== 0) throw classifyFailure(namesOut, 'Git no ha podido leer los cambios preparados.')
-  const files = parseNameStatus(namesOut.stdout).map((f) => ({ path: f.path, ...(f.origPath ? { origPath: f.origPath } : {}), status: f.status as string }))
-  if (files.length === 0) throw new AppError('NOTHING_STAGED', 'No hay cambios preparados que describir.')
-
-  const sensitive = files.flatMap((f) => [f.path, f.origPath ?? '']).filter(Boolean).flatMap((p) => {
-    const what = sensitivePath(p)
-    return what ? [`${p} (${what})`] : []
-  })
-  if (sensitive.length > 0) throw blocked('Hay archivos sensibles entre los cambios preparados. No se envía nada, ni siquiera el resto.', sensitive)
-  if (patchOut.limit) throw blocked(`Los cambios preparados superan ${MAX_PATCH_BYTES / 1024} KiB. Trama no envía una parte en silencio: prepara menos archivos.`)
-  if (patchOut.code !== 0) throw classifyFailure(patchOut, 'Git no ha podido leer los cambios preparados.')
-  const binaries = [...parseNumstat(statsOut.stdout)].filter(([, s]) => s.additions === null).map(([path]) => path)
-  if (binaries.length > 0) throw blocked('Hay archivos binarios preparados. No se envía nada.', binaries)
-  if (/^(?:new file mode|deleted file mode|old mode|new mode) 160000$|^index \S+ 160000$/m.test(patchOut.stdout.toString('latin1')))
-    throw blocked('Hay un submódulo preparado. No se envía nada.')
-
-  const { text, encoding } = decodeText(patchOut.stdout)
-  if (Buffer.byteLength(text, 'utf8') > MAX_PATCH_BYTES) throw blocked(`Los cambios preparados superan ${MAX_PATCH_BYTES / 1024} KiB.`)
-  // Se revisan líneas añadidas, eliminadas y de contexto: borrar un secreto también lo enviaría.
-  const hits: string[] = []
-  let path = ''
-  for (const line of text.split('\n')) {
-    if (line.startsWith('diff --git ')) path = line.slice(11)
-    const hit = findSecret(/^[ +-]/.test(line) ? line.slice(1) : line)
-    if (hit) hits.push(`${path}: ${hit.label}`)
-  }
-  if (hits.length > 0) throw blocked('Los cambios parecen contener credenciales. No se envía nada.', hits)
-
+  const { patch, files, converted } = await collect(runner, repo, { kind: 'index' }, { maxBytes: MAX_PATCH_BYTES, whole: true, nothing: 'No se envía nada' })
   return {
-    patch: text, files,
+    patch: patch!, files: files.map(({ path, origPath, status }) => ({ path, ...(origPath ? { origPath } : {}), status })),
     warnings: [
       'El contenido saldrá de tu equipo hacia Anthropic. Comprueba que las normas de tu empresa lo permiten.',
       'La detección de secretos es orientativa y puede fallar. Revisa el contenido antes de enviarlo.',
-      ...(encoding === 'windows-1252' ? ['Hay texto que no está en UTF-8. Se envía convertido, tal como lo ves aquí.'] : [])
+      ...(converted ? ['Hay texto que no está en UTF-8. Se envía convertido, tal como lo ves aquí.'] : [])
     ]
   }
 }
@@ -98,12 +61,9 @@ const responseSchema = z.object({
   content: z.array(z.looseObject({ type: z.string(), text: z.string().optional() }))
 })
 const suggestionSchema = z.strictObject({ subject: z.string(), body: z.string() })
-// eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069]/
-
 /** Valida la respuesta entera. Una salida dudosa se rechaza; no se intenta arreglar. */
-export function parseSuggestion(payload: unknown): AiSuggestion {
-  const bad = (why: string): AppError => new AppError('AI_BAD_RESPONSE', `La respuesta del modelo no es válida: ${why}. Tu mensaje no ha cambiado.`)
+export function parseSuggestion(payload: unknown): { subject: string; body: string } {
+  const bad = badResponse
   const response = responseSchema.safeParse(payload)
   if (!response.success) throw bad('formato inesperado')
   if (response.data.stop_reason !== 'end_turn') throw bad(response.data.stop_reason === 'max_tokens' ? 'ha llegado cortada' : 'no ha terminado con normalidad')
@@ -118,19 +78,13 @@ export function parseSuggestion(payload: unknown): AiSuggestion {
   }
   const parsed = suggestionSchema.safeParse(json)
   if (!parsed.success) throw bad('faltan subject o body')
-  const subject = parsed.data.subject.trim()
-  const body = parsed.data.body.replace(/\r\n/g, '\n').trim()
-  if (subject === '') throw bad('el asunto está vacío')
-  if (/[\r\n]/.test(subject)) throw bad('el asunto ocupa varias líneas')
-  if (subject.length > 200 || body.length > 8000) throw bad('es demasiado larga')
-  if (CONTROL.test(subject) || CONTROL.test(body)) throw bad('contiene caracteres de control')
-  return { subject, body }
+  return checkSuggestion(parsed.data)
 }
 
 export type AiTransport = (url: string, init: RequestInit) => Promise<Response>
 
 /** Un único POST, sin herramientas, sin streaming y sin reintentos. */
-export async function sendRequest(transport: AiTransport, key: string, model: string, content: string, signal: AbortSignal): Promise<AiSuggestion> {
+export async function sendRequest(transport: AiTransport, key: string, model: string, content: string, signal: AbortSignal): Promise<{ subject: string; body: string }> {
   let response: Response
   try {
     response = await transport(ENDPOINT, {

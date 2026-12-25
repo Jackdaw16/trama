@@ -1,0 +1,43 @@
+# Compara los modelos candidatos de la IA local con los mismos ejemplos. Pesa y tarda: solo a mano.
+name: Comparar modelos
+"on":
+  workflow_dispatch:
+    inputs:
+      modelos:
+        description: Identificadores de native/ia.json, separados por espacios
+        type: string
+        default: qwen2.5-coder-0.5b granite-4.0-350m qwen3.5-0.8b
+permissions:
+  contents: read
+concurrency:
+  group: modelo-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  comparar:
+    name: Mismos ejemplos, varios modelos
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      MODELOS: ${{ inputs.modelos }}
+      TRAMA_IA_CACHE: ${{ github.workspace }}/.cache/ia
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - name: Preparar, evaluar y medir cada modelo
+        run: |
+          set -uo pipefail
+          for modelo in $MODELOS; do
+            echo "::group::$modelo"
+            npm run --silent ia:preparar -- --modelo "$modelo" || exit 1
+            npm run --silent ia:evaluar || echo "::warning::$modelo no cumple alguna exigencia"
+            npm run --silent ia:medir || echo "::warning::$modelo no se ha podido medir"
+            echo '::endgroup::'
+          done
+          cat test-results/ia/*.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Lo que ha leído y lo que ha contestado cada uno, sin revisar
+        if: always()
+        run: cat test-results/ia/evaluacion-*.json

@@ -463,12 +463,30 @@ export interface PrCreated { planId: string; number: number; url: string; draft:
 export interface CloneRequest { url: string; parentToken: string; folder: string; operationId: string }
 
 // ── Asistente ──────────────────────────────────────────────────────────────
+/** Dónde se genera el texto. Anthropic se elige a propósito y repositorio a repositorio; en todo lo demás, el modelo local. */
+export type AiEngine = 'local' | 'anthropic'
 export interface AiState {
-  enabled: boolean
+  engine: AiEngine
+  language: AiLanguage
+  /** Nombre del modelo que lleva esta copia de Trama, o null si no lo lleva. */
+  local: string | null
+  /** Solo para Anthropic. */
   hasKey: boolean
   model: string
-  language: AiLanguage
-  provider: 'Anthropic'
+}
+/** Propuesta del modelo local. No cambia nada hasta que se aplica, y para aplicarla hay que comprobar que sigue valiendo. */
+export interface AiDraft {
+  draftId: string
+  kind: 'commit' | 'pr'
+  subject: string
+  body: string
+  /** `summary`: hecho solo con la lista de archivos, sin modelo. */
+  source: 'model' | 'summary'
+  /** Texto exacto que ha leído el modelo, si ha leído alguno. */
+  seen: string | null
+  notes: string[]
+  /** Entre qué commits se ha hecho una PR. */
+  range: { base: string; from: string; to: string } | null
 }
 export interface AiPreview {
   previewId: string
