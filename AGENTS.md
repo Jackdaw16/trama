@@ -40,7 +40,7 @@ Un cambio que rompa una de estas no entra, aunque pasen las pruebas:
 4. **Lo que se revisa es lo que se confirma.** El índice se prepara en una copia y se instala solo si nadie lo ha cambiado. No se copia el índice entero sobre el del usuario, no se tocan bloqueos ajenos.
 5. **Nada destructivo escondido.** Ni `reset --hard`, ni push forzado, ni escribir en `refs/remotes/*`, ni `git rm --cached` implícito, ni reintentos automáticos de una escritura.
 6. **No afirmar lo que no consta.** Si no se sabe si un envío, un commit o una PR llegó, el resultado es «incierto» y se explica. No se promete atomicidad donde no la hay.
-7. **Privacidad.** Sin telemetría ni servidor propio. Trama no lee ni guarda tokens. No se escriben en disco diffs, claves ni borradores de mensajes. La única dirección a la que puede ir la aplicación es `api.anthropic.com`, y solo en un repositorio donde se haya elegido Anthropic y tras ver lo que se envía.
+7. **Privacidad.** Sin telemetría ni servidor propio. Trama no lee ni guarda tokens. No se escriben en disco diffs, claves ni borradores de mensajes; la excepción es lo que se envía a Azure Boards, que `az` solo acepta en un archivo: privado, y se borra al acabar la orden. La única dirección a la que puede ir la aplicación es `api.anthropic.com`, y solo en un repositorio donde se haya elegido Anthropic y tras ver lo que se envía.
 8. **La IA solo propone.** No confirma, no publica y no toca el repositorio. Por defecto es el modelo local; si falla, se dice, y nunca se pasa a la nube. Lo que lee es lo preparado o el rango de la PR, y nada más. El contenido va al auxiliar por su entrada estándar: ni en argumentos, ni en registros, ni en disco.
 
 ## Pruebas
@@ -56,7 +56,7 @@ Un cambio que rompa una de estas no entra, aunque pasen las pruebas:
 Node 24.15 o posterior de la rama 24 y Git 2.50 o posterior. En Linux sin pantalla, `xvfb-run -a npm run test:e2e`, con un usuario normal.
 
 - Las pruebas usan **solo** repositorios temporales, `HOME` aislado, remotos locales y credenciales ficticias. Nunca un repositorio, una cuenta ni una papelera de nadie.
-- GitHub se simula con `tests/fixtures/gh-falso.mjs`, y el motor de IA, con `tests/fixtures/ia-falsa.mjs`: las pruebas corrientes no necesitan el modelo. Ninguna llama al `gh` de verdad ni a la API de Anthropic.
+- GitHub se simula con `tests/fixtures/gh-falso.mjs`, Azure con `tests/fixtures/az-falso.mjs`, y el motor de IA, con `tests/fixtures/ia-falsa.mjs`: las pruebas corrientes no necesitan el modelo. Ninguna llama al `gh` ni al `az` de verdad, ni a la API de Anthropic. Los dos falsos rechazan lo que no conocen: una orden nueva se mira antes en la documentación de la herramienta, y no se da por probada la integración real.
 - Con el modelo de verdad: `npm run ia:preparar` y luego `npm run ia:evaluar` o `npm run ia:medir`. Si cambias las instrucciones, el contexto o la revisión de lo que escribe, repite la evaluación y actualiza `docs/IA-LOCAL.md` con lo que salga, también lo que salga mal.
 - Un fallo se corrige empezando por una prueba que falle. No subas tiempos de espera ni añadas reintentos para tapar una intermitencia: busca la causa.
 - En una E2E, tras una escritura y antes de la siguiente orden, `await t.idle()`: la lista cambia un instante antes de que la operación acabe, y lo que se pide en ese hueco no se hace.
@@ -69,17 +69,19 @@ Node 24.15 o posterior de la rama 24 y Git 2.50 o posterior. En Linux sin pantal
 | --- | --- |
 | `src/main/git` | Todo lo de Git, sin conocer Electron. `exec` (ejecutor), `env`, `locate`, `session`, `state`, `index-file` (borrador del índice), `index-ops`, `commit`, `head-hold` (retener la rama), `landing` (en qué rama ha quedado), `merge`, `merge-abort`, `conflicts`, `compare`, `discard`, `ignore`, `remotes`, `stash` |
 | `src/main/github` | `slug` (de una dirección a un repositorio), `cli` (ejecutar `gh`), `pulls` (revisar, crear y encontrar una PR) |
+| `src/main/cli` | `run`: lanzar `gh` o `az` sin intérprete, con límites y cancelación |
+| `src/main/tasks` | `service` (espacios, listas, escrituras, empezar una tarea y su PR), `provider` (lo que se le pide a un proveedor), `github`, `azure`, `az` (localizar y ejecutar `az`), `remotes`, `cache`, `names` |
 | `src/main/ipc`, `src/preload` | Validación de cada llamada y un método expuesto por operación |
 | `src/main/workspace.ts` | Sesiones abiertas y su cola de escrituras |
 | `src/main/ai`, `src/main/safety` | `collect` (qué se lee y qué se bloquea, común a los dos motores), `assistant`, `request` y `suggestion` (Anthropic), y el detector de posibles secretos |
 | `src/main/ai/local` | `engine` (el proceso auxiliar: cargar, cancelar, soltar), `context` (de un diff a hechos), `prompt`, `faithful` (qué parte de lo escrito se sostiene), `summary` (sin modelo) y `draft` |
 | `native` | El auxiliar en C++ sobre llama.cpp, y `ia.json`: versión del motor, modelos, orígenes y hashes. Los pesos no se suben a Git |
 | `src/shared` | Tipos, errores y contrato entre procesos |
-| `src/renderer/src/state` | `store` (ventana y pestañas), `app` (acciones), `integrate`, `history`, `compare`, `assistant` |
-| `src/renderer/src/features` | `workspace`, `history`, `changes`, `commit`, `diff`, `compare`, `settings` |
+| `src/renderer/src/state` | `store` (ventana y pestañas), `app` (acciones), `integrate`, `tasks`, `history`, `compare`, `assistant` |
+| `src/renderer/src/features` | `workspace`, `history`, `changes`, `commit`, `diff`, `compare`, `tasks`, `settings` |
 | `packaging`, `scripts` | Paquetes de los tres sistemas y sus pruebas de instalación |
 
-Si algo falla solo en un sistema, empieza por lo que depende de él: `replace` y `acquire` en `index-file.ts`, `pathIdentity` en `repo.ts`, `rewrite` en `conflicts.ts`, `env.ts`, `locate.ts`, `locateGh` en `github/cli.ts` y `kill` en `exec.ts`. `GIT_INDEX_FILE` llega a los hooks con barras normales a propósito.
+Si algo falla solo en un sistema, empieza por lo que depende de él: `replace` y `acquire` en `index-file.ts`, `pathIdentity` en `repo.ts`, `rewrite` en `conflicts.ts`, `env.ts`, `locate.ts`, `locateGh` en `github/cli.ts`, `locateAz` en `tasks/az.ts` y `kill` en `exec.ts`. `GIT_INDEX_FILE` llega a los hooks con barras normales a propósito.
 
 `landing.ts` lee dos trazas de Git, `GIT_TRACE2_PERF` y `GIT_TRACE_REFS`. Si una versión futura cambia su formato, Trama deja de afirmar lo que ya no puede leer, y lo avisa la prueba «una rama sin registro».
 

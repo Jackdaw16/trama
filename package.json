@@ -1,7 +1,7 @@
 {
   "name": "trama",
   "productName": "Trama",
-  "version": "1.1.0-rc.1",
+  "version": "1.2.0-rc.1",
   "private": true,
   "type": "module",
   "description": "Cliente Git de escritorio para Windows, macOS y Linux que usa el Git del equipo",

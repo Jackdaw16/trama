@@ -93,7 +93,7 @@ function Views() {
   const { counts } = useSnapshot()
   const comparing = useTab((s) => s.compare !== null)
   const views: { id: View; label: string; keys: string; count?: number; note?: string }[] = [
-    { id: 'history', label: 'Historial', keys: 'Ctrl 1' }, { id: 'changes', label: 'Cambios', keys: 'Ctrl 2', count: counts.paths, note: countLabel(counts) }, { id: 'compare', label: 'Comparar', keys: 'Ctrl 3' }
+    { id: 'history', label: 'Historial', keys: 'Ctrl 1' }, { id: 'changes', label: 'Cambios', keys: 'Ctrl 2', count: counts.paths, note: countLabel(counts) }, { id: 'compare', label: 'Comparar', keys: 'Ctrl 3' }, { id: 'tasks', label: 'Tareas', keys: 'Ctrl 4' }
   ]
   const onKeyDown = (event: KeyboardEvent): void => {
     const delta = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0

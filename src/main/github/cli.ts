@@ -1,7 +1,7 @@
-import { spawn } from 'node:child_process'
 import { existsSync, statSync } from 'node:fs'
 import { delimiter, isAbsolute, posix, win32 } from 'node:path'
 import type { OperationRecord } from '../../shared/types'
+import { runTool, type Launcher, type ToolOutput } from '../cli/run'
 import { AppError } from '../git/app-error'
 import { redactSecrets, safeDetail } from '../git/redact'
 
@@ -9,10 +9,10 @@ import { redactSecrets, safeDetail } from '../git/redact'
  * GitHub CLI como único camino a la API. La sesión y el token son suyos: Trama no los pide, no los lee y no los guarda.
  * Siempre contra github.com, sin intérprete, con los argumentos separados y el contenido por la entrada estándar.
  */
-export interface GhLauncher { file: string; prefix?: string[]; env?: Record<string, string> }
+export type GhLauncher = Launcher
+export type GhMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE'
 export interface ApiResult { status: number; body: unknown }
 
-const MAX = 32 * 1024 * 1024
 const TIMEOUT = 30_000
 
 /** Solo rutas absolutas: nunca se ejecuta un `gh` que esté en la carpeta del repositorio. */
@@ -65,9 +65,9 @@ export class GithubCli {
    * Una petición. Si GitHub contesta, devuelve su código aunque sea un error. Si no se sabe si contestó, falla con
    * `NETWORK`, `TIMEOUT` o `CANCELLED`, y quien llama decide si lo que pidió puede haberse hecho.
    */
-  async api(gh: GhLauncher, method: 'GET' | 'POST', endpoint: string, body?: unknown, signal?: AbortSignal): Promise<ApiResult> {
+  async api(gh: GhLauncher, method: GhMethod, endpoint: string, body?: unknown, signal?: AbortSignal): Promise<ApiResult> {
     const args = ['api', '--hostname', 'github.com', '--method', method, endpoint, ...(body === undefined ? [] : ['--input', '-'])]
-    const { code, stdout, stderr } = await this.#run(gh, args, body === undefined ? undefined : JSON.stringify(body), signal)
+    const { code, stdout, stderr } = await this.run(gh, args, body === undefined ? undefined : JSON.stringify(body), signal)
     let parsed: unknown = null
     try { parsed = JSON.parse(stdout) } catch { /* sin cuerpo o con otra cosa */ }
     if (code === 0) return { status: method === 'POST' ? 201 : 200, body: parsed }
@@ -78,37 +78,23 @@ export class GithubCli {
     throw new AppError('NETWORK', 'No se ha podido hablar con GitHub.', { ...(detail ? { detail } : {}) })
   }
 
-  #run(gh: GhLauncher, args: string[], stdin: string | undefined, signal: AbortSignal | undefined): Promise<{ code: number; stdout: string; stderr: string }> {
-    const at = Date.now()
-    const t0 = performance.now()
-    return new Promise((resolve, reject) => {
-      if (signal?.aborted) { reject(new AppError('CANCELLED', 'Operación cancelada.')); return }
-      const child = spawn(gh.file, [...(gh.prefix ?? []), ...args], { cwd: this.options.neutralDir, env: { ...buildGhEnv(this.options.env), ...gh.env }, shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
-      const chunks: Buffer[] = []
-      let bytes = 0
-      let stderr = ''
-      let why: AppError | null = null
-      const stop = (error: AppError): void => { why ??= error; child.kill('SIGKILL') }
-      const onAbort = (): void => stop(new AppError('CANCELLED', 'Operación cancelada.'))
-      signal?.addEventListener('abort', onAbort, { once: true })
-      const timer = setTimeout(() => stop(new AppError('TIMEOUT', 'GitHub no ha respondido a tiempo.')), TIMEOUT)
-      const done = (code: number | null, error?: AppError): void => {
-        clearTimeout(timer)
-        signal?.removeEventListener('abort', onAbort)
-        const failed = error ?? why
-        this.options.onRecord?.({
-          at, kind: 'transport', folder: 'github.com', command: `gh ${args.join(' ')}`, ms: Math.round(performance.now() - t0), exitCode: code,
-          outcome: failed?.code === 'CANCELLED' ? 'cancelled' : failed?.code === 'TIMEOUT' ? 'timeout' : failed || code !== 0 ? 'failed' : 'ok'
-        })
-        if (failed) reject(failed)
-        else resolve({ code: code ?? -1, stdout: Buffer.concat(chunks).toString('utf8'), stderr })
-      }
-      child.stdout.on('data', (c: Buffer) => { bytes += c.length; if (bytes > MAX) stop(new AppError('NETWORK', 'La respuesta de GitHub es demasiado grande.')); else chunks.push(c) })
-      child.stderr.on('data', (c: Buffer) => { if (stderr.length < 64 * 1024) stderr += c.toString('utf8') })
-      child.on('error', (cause) => done(null, new AppError('GH_MISSING', 'No se ha podido ejecutar GitHub CLI.', { cause })))
-      child.on('close', (code) => done(code))
-      child.stdin.on('error', () => undefined)
-      child.stdin.end(stdin ?? '')
+  /** Una orden de `gh` con sus argumentos. Los textos van siempre por la entrada: lo que hay aquí queda en el registro. */
+  run(gh: GhLauncher, args: string[], stdin?: string, signal?: AbortSignal): Promise<ToolOutput> {
+    return runTool({
+      launcher: gh, args, shown: `gh ${args.join(' ')}`, where: 'github.com', cwd: this.options.neutralDir, env: buildGhEnv(this.options.env), stdin, timeout: TIMEOUT, signal, onRecord: this.options.onRecord,
+      words: { slow: 'GitHub no ha respondido a tiempo.', big: 'La respuesta de GitHub es demasiado grande.', missing: 'No se ha podido ejecutar GitHub CLI.', code: 'GH_MISSING' }
     })
+  }
+
+  /**
+   * La cuenta activa según la configuración de `gh`, sin preguntar a GitHub. Con un token en el entorno manda ese token, y
+   * de quién es no se sabe sin conexión.
+   */
+  async localLogin(gh: GhLauncher, signal?: AbortSignal): Promise<string | null> {
+    const env = buildGhEnv(this.options.env)
+    if (['GH_TOKEN', 'GITHUB_TOKEN'].some((k) => env[k])) return null
+    const { code, stdout } = await this.run(gh, ['config', 'get', '--host', 'github.com', 'user'], undefined, signal)
+    const login = stdout.trim()
+    return code === 0 && /^[A-Za-z0-9][A-Za-z0-9-]{0,99}$/.test(login) ? login : null
   }
 }

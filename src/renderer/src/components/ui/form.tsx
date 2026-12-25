@@ -6,6 +6,9 @@ import { cn } from '@/lib/utils'
 export function Input({ className, ...props }: ComponentProps<'input'>) {
   return <input spellCheck={false} autoComplete="off" className={cn('h-8 w-full rounded-md border border-line-strong bg-base px-2.5 text-fg outline-none focus-visible:border-accent focus-visible:outline-1 focus-visible:outline-offset-0 aria-invalid:border-danger', className)} {...props} />
 }
+export function Select({ className, ...props }: ComponentProps<'select'>) {
+  return <select className={cn('h-7.5 max-w-full min-w-0 rounded-md border border-line-strong bg-base px-2 text-fg outline-none focus-visible:border-accent disabled:text-fg-3', className)} {...props} />
+}
 export function Field({ label, hint, error, children }: { label: ReactNode; hint?: ReactNode; error?: ReactNode; children: (props: { id: string; 'aria-describedby': string | undefined; 'aria-invalid': true | undefined }) => ReactNode }) {
   const id = useId()
   const note = error ?? hint

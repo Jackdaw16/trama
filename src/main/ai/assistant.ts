@@ -8,6 +8,8 @@ import { findSecret } from '../safety/secrets'
 import { collect, type Collected, type Scope } from './collect'
 import { draftLocally, type DraftRequest, type LocalModel } from './local/draft'
 import type { Phase } from './local/engine'
+import { isOrder } from './local/context'
+import { contentFor, nameGrammar, namePrefix } from './local/prompt'
 import { ENDPOINT, REQUEST_TIMEOUT, SYSTEM_PROMPT, buildContent, collectStagedPatch, requestBody, sendRequest, type AiTransport } from './request'
 
 interface PreviewRecord {
@@ -90,6 +92,22 @@ export class Assistant {
       outer.removeEventListener('abort', abort)
       this.#drafting.delete(controller)
     }
+  }
+
+  /**
+   * Palabras del título de una tarea para nombrar su rama, siempre con el modelo local. Lo que lee lo ha escrito cualquiera:
+   * si parece una orden o lleva credenciales, no lo lee. Y solo valen palabras que estén en el título.
+   */
+  async nameWords(title: string, signal: AbortSignal): Promise<string | null> {
+    const { local } = this
+    if (!local) throw new AppError('AI_NO_MODEL', 'Esta copia de Trama no lleva el modelo local. Escribe el nombre o usa el que propone la regla.')
+    const text = title.replace(/\s+/g, ' ').trim().slice(0, 300)
+    if (isOrder(text) || findSecret(text)) return null
+    const answer = await local.engine.use(signal, () => undefined, ({ generate }) => generate({ prefix: namePrefix(local.template), content: contentFor(text, local.template), grammar: nameGrammar, maxTokens: 32 }))
+    if (signal.aborted) throw new AppError('CANCELLED', 'Propuesta cancelada.')
+    const plain = (s: string): string[] => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+    const [words, known] = [plain(answer.text), new Set(plain(text))]
+    return words.length >= 2 && words.every((w) => known.has(w)) ? words.join('-') : null
   }
 
   /** Justo antes de aplicar: lo que describe sigue siendo lo que hay. */

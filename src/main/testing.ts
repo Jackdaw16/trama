@@ -8,6 +8,8 @@ import type { AiTransport } from './ai/request'
 import type { LocalModel } from './ai/local/draft'
 import { LocalEngine } from './ai/local/engine'
 import { githubSlug } from './github/slug'
+import type { AzLocation } from './tasks/az'
+import { azureRepo } from './tasks/azure-remote'
 
 export const fakeAiTransport: AiTransport = async (_url, init) => {
   const body = JSON.parse(String(init.body)) as { messages: { content: string }[] }
@@ -54,5 +56,16 @@ export const fakeGithub = {
   slugOf: (url: string): string | null => {
     const map = JSON.parse(process.env['TRAMA_E2E_SLUGS'] ?? '{}') as Record<string, string>
     return map[url] ?? githubSlug(url)
+  }
+}
+/** `az` de mentira. Sin guion, como un equipo que no lo tiene. */
+export const fakeAzure = {
+  locate: (): AzLocation => {
+    const [file, script, state] = [process.env['TRAMA_E2E_NODE'], process.env['TRAMA_E2E_AZ'], process.env['TRAMA_E2E_AZURE']]
+    return file && script && state ? { state: 'ready', launcher: { file, prefix: [script, state] } } : { state: 'missing' }
+  },
+  repoOf: (url: string) => {
+    const map = JSON.parse(process.env['TRAMA_E2E_AZURE_REPOS'] ?? '{}') as Record<string, { org: string; project: string; repo: string }>
+    return map[url] ?? azureRepo(url)
   }
 }

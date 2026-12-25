@@ -1,6 +1,8 @@
 # Validación
 
-Versión **1.1.0-rc.1**, 25-12-2026. Es una candidata para un piloto pequeño. Pasa todas sus pruebas en Windows, macOS y Fedora, en máquinas de CI, también con el modelo local instalado y sin conexión. **Nadie la ha usado todavía en un equipo real, ningún paquete está firmado y ninguna pull request se ha creado en GitHub desde Trama.**
+Versión **1.2.0-rc.1**, 25-12-2026. Es una candidata para un piloto pequeño, y añade Tareas a 1.1.0-rc.1. **Nadie la ha usado todavía en un equipo real, ningún paquete está firmado, y desde Trama no se ha creado ninguna pull request ni se ha leído o escrito ninguna tarea en GitHub ni en Azure.**
+
+Las cifras por sistema y las de la IA local son de **1.1.0-rc.1**, que pasó todas sus pruebas en Windows, macOS y Fedora, en máquinas de CI. Las de 1.2.0-rc.1 son las del equipo de desarrollo; las de la CI están en su PR.
 
 Lo comprobado en rc.2 a rc.6 está en [docs/VALIDACION-ANTERIOR.md](docs/VALIDACION-ANTERIOR.md), y el rendimiento, en [docs/MEDICIONES.md](docs/MEDICIONES.md). Sus cifras no son del piloto.
 
@@ -30,8 +32,9 @@ Ubuntu 24.04, Node 24.24.0, Git 2.56.1, usuario sin privilegios y sandbox de Chr
 
 | Orden | Resultado |
 | --- | --- |
-| `npm run verify` | Correcto: tipos y lint sin errores, 61 unitarias, 409 de integración y 47 E2E |
-| `npm run test:packaging` | 10 de 10 |
+| `npm run verify`, con 1.2.0-rc.1 | Correcto: tipos y lint sin errores, 67 unitarias, 449 de integración y 51 E2E |
+| `npm run test:packaging` | 11 de 11 |
+| 18 operaciones de Tareas con Azure CLI 2.94.1 y la extensión 1.0.13 de verdad, con la red sustituida | Acepta los argumentos y pide la dirección y el cuerpo esperados. No dice qué contestaría Azure |
 | Ventana en Wayland, 12 arranques | 0 con el paquete recibido, 12 con el arreglo |
 | Firma del RPM con una clave desechable | Se firma y se verifica. Falla sin clave, con una huella corta, con el paquete manipulado y con una clave desconocida |
 
@@ -73,16 +76,17 @@ Cada paquete se genera con su `.sha256`. No hay sumas en este documento: valen p
 | | Qué |
 | --- | --- |
 | **Real** | Git, en repositorios temporales: fusiones, hooks, conflictos, abortar, descartar, ignorar, worktrees y push a remotos locales |
-| **Simulado** | GitHub. Un `gh` de prueba recibe los mismos argumentos y el mismo JSON, y responde como la API documentada. En las pruebas de integración y E2E también son de mentira la papelera, el gestor de archivos y el navegador |
+| **Simulado** | GitHub y Azure. Un `gh` y un `az` de prueba reciben los mismos argumentos y el mismo JSON, y responden como la API documentada. Función a función, en [docs/TAREAS.md](docs/TAREAS.md#qué-es-real-y-qué-es-simulado). En las pruebas de integración y E2E también son de mentira la papelera, el gestor de archivos y el navegador |
 | **Sin probar** | Todo lo de la lista siguiente |
 
 ## Pendiente antes de llamarla estable
 
 1. **Un equipo real de cada sistema**, con la guía de [docs/PILOTO.md](docs/PILOTO.md): Windows 11 con su antivirus, un Mac y Fedora con GNOME, Wayland y SELinux. La CI usa máquinas recién creadas, sin nada de eso. En el Mac, también con Intel.
 2. **Una PR de verdad** desde Trama, en un repositorio de pruebas acordado: normal, en borrador, encontrar la que ya existe y desde un fork. Hay que mirar cuenta, origen, destino, dirección devuelta y que no se duplique.
-3. **Firmas de distribución:** Authenticode con sello de tiempo, Developer ID con notarización, y una clave OpenPGP propia para el RPM.
-4. **Autenticación real:** Git Credential Manager, agente SSH de Windows, llavero de macOS y firma de commits con ventana de PIN.
-5. **«Mostrar en el Explorador»** y su equivalente en Finder y GNOME, que hay que mirar a mano, y cuánto tarda un lote grande en ir a la papelera en Windows.
-6. **API real de Anthropic.** El formato sigue la documentación; ninguna petición ha salido.
-7. **La IA local en un equipo con 4 GB** y en uno sin AVX2. La orden está en [docs/IA-LOCAL.md](docs/IA-LOCAL.md#un-equipo-con-4-gb).
-8. **Lector de pantalla.** Se han comprobado nombres, roles y teclado, no el uso con NVDA, VoiceOver u Orca.
+3. **Tareas de verdad**, en un repositorio y un proyecto de Azure DevOps de pruebas acordados: leer, crear, comentar, asignar y cambiar de estado, y mirar en la web que queda una sola vez. En Windows, con Azure CLI instalado con su instalador.
+4. **Firmas de distribución:** Authenticode con sello de tiempo, Developer ID con notarización, y una clave OpenPGP propia para el RPM.
+5. **Autenticación real:** Git Credential Manager, agente SSH de Windows, llavero de macOS y firma de commits con ventana de PIN.
+6. **«Mostrar en el Explorador»** y su equivalente en Finder y GNOME, que hay que mirar a mano, y cuánto tarda un lote grande en ir a la papelera en Windows.
+7. **API real de Anthropic.** El formato sigue la documentación; ninguna petición ha salido.
+8. **La IA local en un equipo con 4 GB** y en uno sin AVX2. La orden está en [docs/IA-LOCAL.md](docs/IA-LOCAL.md#un-equipo-con-4-gb).
+9. **Lector de pantalla.** Se han comprobado nombres, roles y teclado, no el uso con NVDA, VoiceOver u Orca.

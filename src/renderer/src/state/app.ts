@@ -36,6 +36,9 @@ export const otherDrafts = (s: TabState): { key: string; label: string; draft: D
   Object.entries(s.drafts).filter(([key, d]) => key !== draftKey(s.snapshot) && written(d)).map(([key, draft]) => ({ key, draft, label: key.startsWith('@') ? `HEAD en ${key.slice(1, 9)}` : key.replace('refs/heads/', '') }))
 export const hasDrafts = (tab: RepoTab): boolean => Object.values(tab.state.drafts).some(written) || (tab.state.mergeMessage ?? '').trim() !== ''
 
+/** Lo escrito para una tarea y no enviado. Vive en memoria, como los mensajes de commit. */
+export const hasTaskDrafts = (tab: RepoTab): boolean => Object.values(tab.state.tasks.drafts).some((d) => d && (d.title.trim() !== '' || d.body.trim() !== ''))
+
 // ── Archivos ───────────────────────────────────────────────────────────────
 export const isStaged = (f: FileRow): boolean => f.kind !== 'untracked' && f.kind !== 'unmerged' && f.index !== '.'
 export const isUnstaged = (f: FileRow): boolean => f.kind === 'untracked' || f.kind === 'unmerged' || f.worktree !== '.'
@@ -151,6 +154,8 @@ function pending(tab: RepoTab): string[] {
     busy && !moving && `Hay una escritura en marcha (${busy.toLowerCase()}). Git la terminará, pero no verás el resultado.`,
     uncertain && `No se sabe si el envío de ${uncertain.branch} llegó. Al cerrar se pierde lo necesario para comprobarlo.`,
     Object.values(tab.state.resolutions).some((r) => r?.picks.some(Boolean)) && 'Tienes tramos de un conflicto decididos y sin guardar en el disco.',
+    tab.state.tasks.writing && 'Se está escribiendo en una tarea: si se corta, no sabrás si ha llegado.',
+    hasTaskDrafts(tab) && 'Tienes una tarea o un comentario a medio escribir.',
     hasDrafts(tab) && 'Tienes un mensaje de commit sin usar. Los borradores solo se guardan mientras la pestaña está abierta.'
   ].filter((x): x is string => Boolean(x))
 }
@@ -163,6 +168,7 @@ function dropTab(tab: RepoTab): void {
   const { tabs, active } = shell()
   if (!tabs.includes(tab)) return
   if (tab.state.transport) void call('cancelOperation', tab.state.transport.id).catch(() => undefined)
+  for (const op of [tab.state.tasks.op, tab.state.tasks.detailOp]) if (op) void call('cancelOperation', op).catch(() => undefined)
   tab.reading++
   const at = tabs.indexOf(tab)
   const rest = tabs.filter((t) => t !== tab)

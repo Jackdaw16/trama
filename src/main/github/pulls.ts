@@ -52,7 +52,7 @@ export class PullRequests {
     const remotes = await this.#remotes(session, state)
     const plan: PrPlan = {
       planId: randomUUID(), session: { state: 'ready', login: '' }, base: null, head: null, choices: { base: [], head: [] }, fork: false,
-      existing: null, compare: null, publish: null, notes: [], problem: null
+      existing: null, compare: null, publish: null, notes: [], defaultBranch: null, problem: null
     }
     const record: PrRecord = { plan, repoId: session.id, createdAt: Date.now(), base: null, head: null, login: null, existing: null, created: null }
     for (const [id, r] of this.#records) if (r.repoId === session.id && !r.created) this.#records.delete(id)
@@ -127,6 +127,7 @@ export class PullRequests {
     record.base!.repo = base.repo; record.head!.repo = head.repo
     plan.fork = !sameSlug(base.repo, head.repo)
     if (plan.fork && from && network(to.body) !== network(from.body)) { plan.problem = `${head.repo} no es un fork de ${base.repo} ni al revés: GitHub no admite una PR entre ellos.`; return }
+    plan.defaultBranch = str(to.body, 'default_branch')
     if (field(to.body, 'archived') === true) { plan.problem = `${base.repo} está archivado y no admite PR.`; return }
 
     const [baseSha, headSha] = await Promise.all([tip(get, base), tip(get, head)])

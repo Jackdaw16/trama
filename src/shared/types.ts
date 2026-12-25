@@ -454,11 +454,167 @@ export interface PrPlan {
   /** La rama local tiene algo que GitHub no. `commits` null: no se sabe cuántos. */
   publish: { status: 'absent' | 'different'; commits: number | null; remote: string; branch: string; destination: string } | null
   notes: string[]
+  /** Rama predeterminada del repositorio que recibe. Las palabras de cierre solo valen hacia ella. */
+  defaultBranch: string | null
   /** Por qué no se puede crear. */
   problem: string | null
 }
 export interface PrDraft { title: string; body: string; draft: boolean }
 export interface PrCreated { planId: string; number: number; url: string; draft: boolean; repo: string; notes: string[] }
+
+// ── Tareas ─────────────────────────────────────────────────────────────────
+export type TaskProvider = 'github' | 'azure'
+/** De dónde salen las tareas. No depende del remoto: un repositorio de GitHub puede tener las suyas en Azure Boards. */
+export interface GithubSource {
+  provider: 'github'
+  /** `OWNER/REPO`. */
+  repo: string
+  /** Identificador de GitHub, que no cambia al renombrar. Falta hasta la primera consulta. */
+  stableId: string | null
+}
+export interface AzureSource {
+  provider: 'azure'
+  org: string
+  project: string
+  stableId: string | null
+  /** Equipo y áreas acotan la lista. No forman parte de la identidad de una tarea. */
+  team: string | null
+  areas: { path: string; children: boolean }[]
+  /** Consulta guardada plana. Sustituye a equipo y áreas. */
+  query: { id: string; name: string } | null
+}
+export type TaskSource = GithubSource | AzureSource
+export interface SourceView { id: string; label: string; source: TaskSource }
+/** Repositorio de un espacio. `repoId` solo si está abierto en una pestaña. */
+export interface SpaceRepo { /** Identifica la carpeta sin enseñar su ruta como argumento. */ id: string; name: string; path: string; repoId: string | null; current: boolean; member: boolean }
+export interface TaskSpace {
+  /** Null: este repositorio todavía no pertenece a ninguno. */
+  id: string | null
+  name: string
+  repos: SpaceRepo[]
+  sources: SourceView[]
+}
+/** Lo que dicen los remotos. Es una sugerencia: nada se consulta hasta que se elige. */
+export interface SourceCandidate { remote: string; source: TaskSource; label: string }
+export interface TaskSetup { space: TaskSpace; candidates: SourceCandidate[]; others: { id: string; name: string }[] }
+export interface SpaceDraft { id: string | null; name: string; repos: string[]; sources: TaskSource[] }
+
+export type TaskScope = 'mine' | 'space'
+export type TaskStateFilter = 'open' | 'closed' | 'all'
+export interface TaskQuery { scope: TaskScope; state: TaskStateFilter; /** Páginas de 50 pedidas a cada origen. */ pages: number }
+/** Qué hace falta para que un origen conteste. La interfaz explica cada caso con sus palabras. */
+export type TaskHint = 'gh-missing' | 'gh-login' | 'az-missing' | 'az-unsafe' | 'az-extension' | 'az-login'
+export interface TaskProblem { code: string; message: string; detail?: string; hint: TaskHint | null }
+export interface SourceStatus {
+  id: string
+  label: string
+  provider: TaskProvider
+  /** `cache`: lo último que se guardó, con su fecha. */
+  from: 'remote' | 'cache' | 'none'
+  at: number | null
+  account: string | null
+  count: number
+  more: boolean
+  note: string | null
+  error: TaskProblem | null
+}
+export interface TaskRow {
+  /** Proveedor, organización o repositorio y número: dos organizaciones pueden repetir el número. */
+  key: string
+  sourceId: string
+  provider: TaskProvider
+  /** `OWNER/REPO#12` o `AB#4521`. */
+  ref: string
+  number: number
+  title: string
+  type: string | null
+  /** Estado con las palabras del proveedor. */
+  state: string
+  /** Null: el proveedor no ha dicho si ese estado es de los terminados. */
+  open: boolean | null
+  people: string[]
+  mine: boolean | null
+  /** Repositorio de GitHub o proyecto de Azure. */
+  place: string
+  updatedAt: string | null
+  links: TaskLink[]
+}
+/**
+ * Asociación que guarda Trama en este equipo entre una tarea y una rama. No dice nada de lo que consta en el proveedor:
+ * eso es `pull`, y solo tras preguntarlo.
+ */
+export interface TaskLink {
+  id: string
+  repo: string
+  /** Pestaña que tiene abierto ese repositorio, si la hay. */
+  repoId: string | null
+  branch: string
+  /** Null: no se sabe, porque el repositorio no está abierto. */
+  exists: boolean | null
+  base: string | null
+  createdAt: number
+  pull: TaskPull | null
+}
+export interface TaskPull {
+  provider: TaskProvider
+  repo: string
+  number: number
+  title: string
+  state: string
+  /** Lo que dice el texto de la PR. */
+  text: 'none' | 'mention' | 'closes'
+  /** Lo que dice el proveedor de las tareas. `unknown`: no se ha podido comprobar, o no lo aclara. */
+  relation: 'confirmed' | 'absent' | 'unknown'
+  note: string | null
+  checkedAt: number
+}
+export interface TaskList { rows: TaskRow[]; sources: SourceStatus[] }
+export interface TaskComment { author: string; at: string | null; text: string }
+export interface TaskDetail {
+  row: TaskRow
+  body: string
+  /** El texto tiene formato que Trama no sabe conservar: se edita en el proveedor. */
+  richBody: boolean
+  comments: TaskComment[]
+  commentsTotal: number
+  /** Con qué versión se comparará al guardar. */
+  revision: string
+  /** A qué estados puede pasar ahora mismo. */
+  moves: string[]
+  can: { edit: boolean; comment: boolean; assign: boolean; move: boolean }
+  fields: { name: string; value: string }[]
+  notes: string[]
+  account: string | null
+}
+export interface TaskField { id: string; name: string; help: string | null; options: string[] }
+/** Qué se puede crear en un origen: tipos con sus campos obligatorios, tal como los define cada proyecto. */
+export interface TaskTypes { types: { name: string; required: TaskField[] }[]; account: string | null }
+export interface TaskDraft { type: string | null; title: string; body: string; mine: boolean; fields: Record<string, string> }
+export type TaskChange =
+  | { kind: 'edit'; title: string; body: string | null }
+  | { kind: 'assign'; me: boolean }
+  | { kind: 'move'; state: string }
+export interface TaskWritten { ref: string; sourceId: string; number: number; notes: string[] }
+export interface AzureOption { id: string; name: string }
+
+/** Una rama de un repositorio abierto con la que se empieza la tarea. */
+export interface StartTarget { repoId: string; mode: 'create' | 'link'; base: string | null; name: string; switchTo: boolean }
+export interface StartStep {
+  repoId: string
+  repo: string
+  mode: 'create' | 'link'
+  branch: string
+  base: string | null
+  baseOid: string | null
+  switchTo: boolean
+  /** Por qué no se puede hacer en este repositorio. Los demás siguen adelante. */
+  problem: string | null
+  notes: string[]
+}
+export interface StartPlan { planId: string; key: string; steps: StartStep[] }
+export interface BranchIdea { name: string; source: 'rule' | 'model'; note: string | null }
+/** Qué añadir a la descripción de una PR para que la tarea conste en ella. */
+export interface TaskReference { key: string; ref: string; title: string; mention: string; closes: string | null }
 
 export interface CloneRequest { url: string; parentToken: string; folder: string; operationId: string }
 

@@ -309,6 +309,51 @@ De rc.6 a `1.0.0-rc.6.pilot.2`. El objetivo es que otras personas la prueben en 
 - **Las capturas de las pruebas ya no se guardan en el repositorio.** Quedan en `test-results/capturas`. En `docs/capturas` solo están las del README.
 - **Avisos de npm.** `npm audit` señala `tar`, `minimatch` y `semver`, todos dentro de electron-builder: se usan al empaquetar y no van en la aplicación. Las salidas que hay son retroceder a la 26.0.20 o pasar a una alfa de la 27, y ninguna compensa.
 
+# Iteración 1.2
+
+De `1.1.0-rc.1` a `1.2.0-rc.1`. Tareas de GitHub Issues y Azure Boards. Cómo se usa, qué guarda y qué límites tiene está en [TAREAS.md](TAREAS.md); aquí, por qué está hecho así.
+
+## Tres cosas que no son la misma
+
+- **El código, las tareas y lo que se mira junto van aparte.** Un remoto dice dónde está el código. Un origen dice de dónde salen las tareas. Un espacio dice qué repositorios y qué orígenes se miran a la vez. Por eso el código en GitHub puede tener su tablero en Azure, y tres repositorios pueden compartir uno.
+- **Los remotos sugieren y la persona elige.** Hasta que se elige, no se consulta nada. En un fork, `upstream` sale el primero, pero `origin` sigue ahí.
+- **Una tarea es su proveedor, su organización o repositorio y su número.** El equipo, el área y la consulta son filtros, no identidad: la misma tarea puede llegar por dos caminos y sale una vez. En GitHub la clave usa el identificador del repositorio, que no cambia al renombrarlo.
+- **La abstracción es pequeña.** `provider.ts` tiene lo que se le pide a un proveedor de tareas, y nada de Git. GitLab entraría ahí.
+
+## Lo que se dice de un vínculo
+
+Asociar una rama aquí, nombrar la tarea en una PR y que el proveedor lo sepa son tres hechos distintos. La interfaz los enseña por separado, y el tercero solo después de preguntar. `AB#4521` en una PR de GitHub no crea ningún vínculo si el proyecto no está conectado; y cuando lo crea, Azure guarda el número de la PR sin decir de qué repositorio es, así que ahí la respuesta es «no se sabe».
+
+`Closes` no se escribe solo. Se ofrece cuando la PR va a la rama predeterminada, que es cuando GitHub hace caso.
+
+## Azure CLI, por dentro
+
+Mirado en el código de la extensión `azure-devops` 1.0.13 y de Azure CLI 2.94.1, y comprobado ejecutándolas con la red sustituida:
+
+- **`@project` no sirve en `az boards query`**, aunque se pase `--project`: la extensión envía la consulta sin proyecto y Azure rechazaría la macro. Trama escribe el nombre, con sus comillas escapadas.
+- **`az` cambia por el contenido de un archivo cualquier valor que empiece por `@`.** Un título como `@/etc/passwd` acabaría publicando ese archivo. Ningún texto libre va en los argumentos, y un valor que empiece así se rechaza antes de lanzar nada.
+- **`az boards work-item update` no comprueba si alguien ha cambiado la tarea.** Con `az devops invoke` tampoco se llega a la ruta de una tarea por su número, porque la extensión elige siempre la de crear. La edición por lotes, `$batch`, sí se puede invocar y admite `test` sobre la revisión: comparar y escribir es un solo paso en Azure. Asignar usa la orden normal, que resuelve quién eres, y compara la revisión antes y después.
+- **El cuerpo va en un archivo**, porque la extensión no lee la entrada estándar. Es privado, dura lo que la orden y, si Trama muere en medio, se borra al volver a abrirla.
+- **En Windows, `az` es un guion `.cmd`.** Node no lo lanza sin intérprete, y con él un título podría ejecutar algo. Trama llama al Python que el guion usaría, con los mismos argumentos. Si no está a su lado, lo dice y no prueba otra cosa.
+- **Quién eres no siempre se puede saber.** La extensión prueba tus cuentas y después un token personal, y no dice con cuál ha entrado. Con una sola cuenta y sin token se sabe. Si no, Trama trabaja igual, pero no guarda nada para verlo sin conexión.
+
+## Caché y escrituras
+
+- **La clave lleva la cuenta.** Otra identidad no llega al archivo. Solo se enseña sin conexión: con la sesión caducada o sin permiso, lo guardado puede ser algo que esa persona ya no deba ver.
+- **No hay cola de escrituras.** Sin conexión se pueden crear ramas. Comentar o asignar falla en el momento, y el texto se queda en su sitio.
+- **Reintentar es el mismo intento.** Si se pierde la respuesta al crear o comentar, Trama pregunta una vez y no reenvía. Al pulsar otra vez mira primero si ya consta.
+- **GitHub no admite «solo si no ha cambiado».** Trama vuelve a leer justo antes de escribir, y queda un instante sin cubrir. En Azure no queda.
+
+## La IA y las tareas
+
+El título de una tarea dice qué se quería hacer, no qué se ha hecho. Por eso **no** entra en la propuesta de un commit ni de una PR, que siguen saliendo del diff. El modelo local solo lo lee para acortar el nombre de la rama, y ahí solo puede elegir palabras que estén en el título: el prefijo, el número y la forma los pone una regla que siempre da lo mismo.
+
+## Lo que queda abierto
+
+- **Nada se ha probado con una cuenta real** de GitHub ni de Azure.
+- El tablero Kanban, GitLab, Azure DevOps Server y crear PR en Azure Repos.
+- Crear en Azure con un proceso que exija campos según una regla, no siempre: Azure lo rechaza y Trama enseña su motivo.
+
 # Iteración 1.1
 
 De `1.0.0-rc.6.pilot.2` a `1.1.0-rc.1`. El asistente propone sin conexión, con un modelo que va dentro del instalador. Sin chat, sin agentes y sin rediseño. Qué modelo, cómo se eligió, en qué acierta y en qué falla está en [IA-LOCAL.md](IA-LOCAL.md); aquí, por qué está hecho así.

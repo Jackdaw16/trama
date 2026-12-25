@@ -4,13 +4,13 @@
 
 Cliente Git de escritorio para Windows 11, macOS y Fedora. Usa el Git que ya tienes instalado, con tu configuración, tus credenciales, tus hooks y tu firma. Sin cuentas, sin telemetría y sin servidor propio.
 
-**Estado: candidata 1.1.0-rc.1, para un piloto pequeño.** Todavía no hay una versión estable ni paquetes firmados. Qué está comprobado en cada sistema y qué falta: [VALIDATION.md](VALIDATION.md).
+**Estado: candidata 1.2.0-rc.1, para un piloto pequeño.** Todavía no hay una versión estable ni paquetes firmados. Qué está comprobado en cada sistema y qué falta: [VALIDATION.md](VALIDATION.md).
 
 ![Soltar una rama sobre otra: fusionar, crear una PR o comparar](docs/capturas/menu-al-soltar.png)
 
 ## Instalar
 
-Necesitas Git 2.50 o posterior. Para crear PR desde Trama, también [GitHub CLI](https://cli.github.com) con la sesión iniciada una vez: `gh auth login --hostname github.com --web`. Sin ella, Trama prepara el texto y abre la página de GitHub.
+Necesitas Git 2.50 o posterior. Para crear PR desde Trama, también [GitHub CLI](https://cli.github.com) con la sesión iniciada una vez: `gh auth login --hostname github.com --web`. Sin ella, Trama prepara el texto y abre la página de GitHub. Para ver tareas de Azure Boards, [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) con su extensión `azure-devops`.
 
 | Sistema | Paquete | Aviso |
 | --- | --- | --- |
@@ -31,6 +31,7 @@ Cuando haya una candidata publicada estará en [Releases](https://github.com/Jac
 | Comparar | Dos ramas, tags o commits: qué aporta uno al otro o en qué se diferencian, con archivos y diffs. Arrastrando, con el teclado o desde el menú |
 | Fusionar | Una rama en otra, con revisión previa: commits, archivos, conflictos y mensaje. Avance rápido o commit de fusión. Se puede abortar |
 | Pull requests | Crearlas en GitHub.com con la sesión de GitHub CLI, normales o en borrador. Encuentra la que ya esté abierta para el mismo par |
+| Tareas | GitHub Issues y Azure Boards en una sola vista: buscar, leer, crear, editar, asignarse, cambiar de estado y comentar. Empezar una tarea con una rama en uno o varios repositorios |
 | Conflictos | Resolver una fusión de texto tramo a tramo. Guardar, marcar como resuelto y terminar son tres pasos aparte |
 | Ramas y stash | En árbol por carpetas o en lista. Crear (también desde cualquier commit), cambiar con árbol limpio, guardar y aplicar conservando índice y disco |
 | Remotos | Clonar por HTTPS o SSH, Fetch, Pull solo si es avance rápido, Push con destino confirmado. Nunca fuerza |
@@ -47,6 +48,18 @@ Cuando haya una candidata publicada estará en [Releases](https://github.com/Jac
 3. Revisa y confirma. Si estás en la rama que aporta los cambios, el botón dice **Cambiar a main y fusionar**. Al terminar te quedas en `main` y no se publica nada.
 
 Si hay conflictos se abre el primero. **Abortar fusión…** vuelve al punto de partida; si ya habías decidido algo, antes lo guarda en un stash.
+
+### Empezar una tarea
+
+![Una tarea de Azure Boards con sus ramas en dos repositorios y su PR](docs/capturas/tareas.png)
+
+<sub>Captura de las pruebas, con datos inventados y sin conexión con GitHub ni con Azure.</sub>
+
+1. Abre **Tareas** (Ctrl+4) y elige de dónde salen. Trama sugiere lo que dicen tus remotos, y puede ser otro sitio: el código en GitHub y el tablero en Azure, por ejemplo.
+2. Junta en un **espacio** los repositorios que comparten tablero. Cada tarea sale una vez aunque afecte a tres.
+3. En la tarea, **Empezar…** crea una rama en cada repositorio que elijas, con su propia base. Si una falla, las demás se quedan y repites solo esa.
+
+Asignártela, cambiar su estado y nombrarla o cerrarla en una PR son decisiones aparte. Qué necesita cada proveedor, qué se guarda y qué no se puede hacer: [docs/TAREAS.md](docs/TAREAS.md).
 
 ### Lo que la distingue
 
@@ -65,7 +78,7 @@ Si hay conflictos se abre el primero. **Abortar fusión…** vuelve al punto de 
 
 ## Atajos
 
-En Mac, ⌘ en lugar de Ctrl, salvo en Ctrl+Tab. Ctrl+K busca ramas, archivos, commits y acciones. Ctrl+O abre, Ctrl+R actualiza, Ctrl+W cierra la pestaña, Ctrl+Tab pasa a la siguiente, Ctrl+1, Ctrl+2 y Ctrl+3 cambian de vista, Ctrl+Intro confirma desde el mensaje, Ctrl+Z deshace la última preparación, Espacio prepara o retira el archivo elegido y Mayús+F10 abre el menú del archivo, de la rama o de la pestaña. En el árbol de ramas, las flechas izquierda y derecha pliegan y despliegan. La lista completa está en Ajustes.
+En Mac, ⌘ en lugar de Ctrl, salvo en Ctrl+Tab. Ctrl+K busca ramas, archivos, commits y acciones. Ctrl+O abre, Ctrl+R actualiza, Ctrl+W cierra la pestaña, Ctrl+Tab pasa a la siguiente, Ctrl+1 a Ctrl+4 cambian de vista, Ctrl+Intro confirma desde el mensaje, Ctrl+Z deshace la última preparación, Espacio prepara o retira el archivo elegido y Mayús+F10 abre el menú del archivo, de la rama o de la pestaña. En el árbol de ramas, las flechas izquierda y derecha pliegan y despliegan. La lista completa está en Ajustes.
 
 ## Límites de esta versión
 
@@ -73,6 +86,7 @@ En Mac, ⌘ en lugar de Ctrl, salvo en Ctrl+Tab. Ctrl+K busca ramas, archivos, c
 - Descartar no se puede deshacer: Ctrl+Z solo recupera el índice. Trama lo dice antes de confirmar.
 - Fusionar exige el árbol limpio, también sin archivos nuevos. Los submódulos que cambien se actualizan después con Git.
 - Las PR son solo para GitHub.com. Un alias de SSH, como `git@github-trabajo:`, no se reconoce como GitHub. El inicio de sesión se hace en un terminal, con la orden que Trama te da para copiar.
+- Las tareas son de GitHub.com y de Azure DevOps Services. Ni GitLab, ni Azure DevOps Server, ni tablero Kanban todavía. Las PR de Azure Repos se encuentran y se asocian, pero no se crean.
 - Solo resuelve conflictos de texto en UTF-8 de una fusión normal o de un stash. Borrado contra modificado, binarios, enlaces, rebase y cherry-pick se explican y se terminan con Git.
 - Los submódulos se ven, pero no se administran. Con uno preparado no deja confirmar.
 - No opera con remotos mirror, con varias direcciones de push ni con flujos triangulares. Lo explica en cada caso.
@@ -95,7 +109,7 @@ Prepara cambios y pulsa las estrellas junto al mensaje. Trama propone un asunto 
 
 **Anthropic es una alternativa**, solo para el mensaje del commit, y se elige repositorio a repositorio en Ajustes. Antes de enviar ves el texto exacto. La clave vive en memoria hasta que cierras Trama, y esa API se factura aparte de una suscripción. Trama nunca pasa del modelo local a Anthropic por su cuenta, tampoco si el local falla.
 
-La pila de red de la aplicación solo puede resolver `api.anthropic.com`. Las conexiones con tus remotos las hace Git, y las de GitHub, `gh`. Al crear una PR se envían solo el título, la descripción, las dos ramas y si es un borrador. Trama no lee ni guarda el token de `gh`.
+La pila de red de la aplicación solo puede resolver `api.anthropic.com`. Las conexiones con tus remotos las hace Git, y las de GitHub y Azure, `gh` y `az`. Al crear una PR se envían solo el título, la descripción, las dos ramas y si es un borrador. Trama no lee ni guarda el token de `gh` ni el de `az`. El texto de una tarea no va a ningún servicio de IA.
 
 ## Desarrollo
 

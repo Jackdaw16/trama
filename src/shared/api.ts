@@ -32,6 +32,16 @@ const preferencesPatch = z.strictObject({
   folds: z.strictObject({ path: text(4096), state: z.record(text(1100), z.boolean()).refine((r) => Object.keys(r).length <= 2000) }).optional()
 })
 
+const taskNumber = z.number().int().min(1).max(2_147_483_647)
+/** Un origen se describe con nombres. El servidor lo pone el proceso principal. */
+const taskSource = z.discriminatedUnion('provider', [
+  z.strictObject({ provider: z.literal('github'), repo: text(201), stableId: text(64).nullable() }),
+  z.strictObject({
+    provider: z.literal('azure'), org: text(100), project: text(100), stableId: text(64).nullable(), team: text(100).nullable(),
+    areas: z.array(z.strictObject({ path: text(400), children: z.boolean() })).max(100), query: z.strictObject({ id: text(64), name: text(500) }).nullable()
+  })
+])
+
 export const requestSchemas = {
   bootstrap: z.tuple([]),
   setPreferences: z.tuple([preferencesPatch]),
@@ -103,6 +113,32 @@ export const requestSchemas = {
   planPr: z.tuple([context, ref, ref, z.strictObject({ base: id.nullable(), head: id.nullable() }), id]),
   createPr: z.tuple([id, id, z.strictObject({ title: text(1000), body: text(65_536), draft: z.boolean() }), id]),
   openGithub: z.tuple([id, id, z.enum(['pr', 'compare', 'cli'])]),
+
+  taskSetup: z.tuple([id]),
+  saveTaskSpace: z.tuple([id, z.strictObject({ id: id.nullable(), name: text(200), repos: z.array(id).max(200), sources: z.array(taskSource).max(50) })]),
+  joinTaskSpace: z.tuple([id, id]),
+  removeTaskSpace: z.tuple([id, id]),
+  azureOptions: z.tuple([z.enum(['projects', 'teams', 'queries']), text(100), text(100).nullable(), id]),
+  azureAreas: z.tuple([text(100), text(100), text(100), id]),
+  listTasks: z.tuple([id, z.strictObject({ scope: z.enum(['mine', 'space']), state: z.enum(['open', 'closed', 'all']), pages: z.number().int().min(1).max(20) }), z.enum(['cache', 'remote']), id]),
+  clearTaskCache: z.tuple([]),
+  taskDetail: z.tuple([id, taskNumber, id]),
+  taskTypes: z.tuple([id, id]),
+  createTask: z.tuple([id, z.strictObject({ type: text(128).nullable(), title: text(255), body: text(60_000), mine: z.boolean(), fields: z.record(text(200), text(4000)).refine((r) => Object.keys(r).length <= 40) }), id, id]),
+  commentTask: z.tuple([id, taskNumber, text(60_000), id, id]),
+  changeTask: z.tuple([id, taskNumber, text(100), z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('edit'), title: text(255), body: text(60_000).nullable() }), z.strictObject({ kind: z.literal('assign'), me: z.boolean() }), z.strictObject({ kind: z.literal('move'), state: text(128) })
+  ]), id]),
+  openTask: z.tuple([id, taskNumber]),
+  openTaskGuide: z.tuple([z.enum(['gh-missing', 'gh-login', 'az-missing', 'az-unsafe', 'az-extension', 'az-login'])]),
+  suggestBranch: z.tuple([id, z.boolean(), id]),
+  planStart: z.tuple([id, z.array(z.strictObject({ repoId: id, mode: z.enum(['create', 'link']), base: ref.nullable(), name: text(250), switchTo: z.boolean() })).min(1).max(40)]),
+  confirmStart: z.tuple([id, id]),
+  unlinkTask: z.tuple([id]),
+  checkTaskLink: z.tuple([id, id]),
+  attachTaskPull: z.tuple([id, id]),
+  openTaskPull: z.tuple([id]),
+  taskReferences: z.tuple([id, ref]),
 
   aiState: z.tuple([id.nullable()]),
   aiConfigure: z.tuple([id.nullable(), z.strictObject({ engine: z.enum(['local', 'anthropic']).optional(), model: text(120).optional(), language: language.optional() })]),
@@ -182,6 +218,29 @@ export interface MethodResults {
   planPr: T.PrPlan
   createPr: T.PrCreated
   openGithub: null
+  taskSetup: T.TaskSetup
+  saveTaskSpace: T.TaskSetup
+  joinTaskSpace: T.TaskSetup
+  removeTaskSpace: T.TaskSetup
+  azureOptions: T.AzureOption[]
+  azureAreas: T.AzureSource['areas']
+  listTasks: T.TaskList
+  clearTaskCache: null
+  taskDetail: T.TaskDetail
+  taskTypes: T.TaskTypes
+  createTask: T.TaskWritten
+  commentTask: T.TaskWritten
+  changeTask: T.TaskWritten
+  openTask: null
+  openTaskGuide: null
+  suggestBranch: T.BranchIdea
+  planStart: T.StartPlan
+  confirmStart: T.TaskLink
+  unlinkTask: null
+  checkTaskLink: T.TaskLink
+  attachTaskPull: T.TaskLink
+  openTaskPull: null
+  taskReferences: T.TaskReference[]
   aiState: T.AiState
   aiConfigure: T.AiState
   aiSetKey: T.AiState

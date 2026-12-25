@@ -91,6 +91,7 @@ async function start(): Promise<void> {
   let trash = (path: string): Promise<void> => shell.trashItem(path)
   let openExternal = (url: string): void => void shell.openExternal(url)
   let github: ConstructorParameters<typeof Workspace>[0]['github']
+  let azure: ConstructorParameters<typeof Workspace>[0]['azure']
   let reveal = (path: string): void => shell.showItemInFolder(path)
   let allowProtocol: string | undefined
   if (__TRAMA_E2E__) {
@@ -101,10 +102,11 @@ async function start(): Promise<void> {
     reveal = testing.fakeReveal
     openExternal = testing.fakeOpen
     github = testing.fakeGithub
+    azure = testing.fakeAzure
     policy = { allowLocal: true }
     allowProtocol = 'file'
   }
-  const workspace = new Workspace({ store, env: process.env, neutralDir, policy, ...(allowProtocol ? { allowProtocol } : {}), aiTransport, localModel, openExternal, ...(github ? { github } : {}), emit })
+  const workspace = new Workspace({ store, env: process.env, neutralDir, policy, ...(allowProtocol ? { allowProtocol } : {}), aiTransport, localModel, openExternal, ...(github ? { github } : {}), ...(azure ? { azure } : {}), taskCacheDir: join(userData, 'tareas'), emit })
   const located = workspace.locate()
 
   const handlers = createHandlers(workspace, store, {
