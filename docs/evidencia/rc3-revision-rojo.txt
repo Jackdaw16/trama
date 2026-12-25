@@ -1,0 +1,27 @@
+Prueba de la revisión de rc.3, tal cual, contra el código de rc.3:
+
+ RUN  v5.1.2 <proyecto>
+ ❯ |integration| tests/integration/commit-race.test.ts (27 tests | 1 failed) 11375ms
+   × no atribuye a main un commit que solo está en otra 207ms
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  |integration| tests/integration/commit-race.test.ts > no atribuye a main un commit que solo está en otra
+AssertionError: expected { branch: 'main', …(1) } to deeply equal { error: 'RESULT_UNKNOWN' }
+- Expected
++ Received
+  {
+-   "error": "RESULT_UNKNOWN",
++   "branch": "main",
++   "oid": "03913a2133fb6d56b1f72b7ddec8e994657ba095",
+  }
+ ❯ tests/integration/commit-race.test.ts:245:18
+    243|   expect(box.head(d, 'otra^')).toBe(base)
+    244|   expect(box.git(d, 'show', 'otra:f.txt').trim()).toBe('2')
+    245|   expect(result).toEqual({ error: 'RESULT_UNKNOWN' })
+       |                  ^
+    246| })
+    247|
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+ Test Files  1 failed (1)
+      Tests  1 failed | 26 passed (27)
+   Start at  11:30:59
+   Duration  11.85s (tests 97%, transform 2%, import 1%)

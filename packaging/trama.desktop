@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Trama
+Comment=Desktop Git client
+Comment[es]=Cliente Git de escritorio
+Exec=/opt/trama/trama
+TryExec=/opt/trama/trama
+Icon=trama
+Terminal=false
+StartupWMClass=Trama
+Categories=Development;RevisionControl;

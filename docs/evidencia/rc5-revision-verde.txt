@@ -1,0 +1,7 @@
+Las mismas cuatro pruebas de la revisión de rc.5, sin tocarlas, contra rc.6. Git 2.56.1, Linux.
+
+ ✓ |integration| tests/integration/files.test.ts > omite el segundo archivo si hay edición durante el primer traslado 98ms
+ ✓ |integration| tests/integration/commit-race.test.ts > amend sin reflog no deja preparada la baja del archivo que añadió el hook 189ms
+ ✓ |integration| tests/integration/files.test.ts > omite el segundo archivo si hay carpeta durante el primer traslado 73ms
+ ✓ |integration| tests/integration/files.test.ts > omite el segundo archivo si hay preparación durante el primer traslado 75ms
+      Tests  4 passed | 91 skipped (95)

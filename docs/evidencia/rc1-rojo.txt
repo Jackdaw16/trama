@@ -1,0 +1,23 @@
+   × una baja preparada y una alta sin seguimiento comparten ruta 144ms
+   × un segundo cliente prepara otra versión justo después de apply 99ms
+   × el push nunca publica un commit posterior al revisado 180ms
+   × al perder la respuesta de push verifica el destino de escritura 172ms
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 4 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  |integration| tests/integration/rc2-regressions.test.ts > una baja preparada y una alta sin seguimiento comparten ruta
+ FAIL  |integration| tests/integration/rc2-regressions.test.ts > un segundo cliente prepara otra versión justo después de apply
+AssertionError: expected '0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\…' to be 'externo\n' // Object.is equality
+ FAIL  |integration| tests/integration/rc2-regressions.test.ts > el push nunca publica un commit posterior al revisado
+AssertionError: expected '701d367431d3d06ea8963dd1a375616ba1bb4…' not to be '701d367431d3d06ea8963dd1a375616ba1bb4…' // Object.is equality
+ FAIL  |integration| tests/integration/rc2-regressions.test.ts > al perder la respuesta de push verifica el destino de escritura
+AssertionError: expected { published: false, …(1) } to match object { published: true, …(1) }
+ Test Files  1 failed (1)
+      Tests  4 failed (4)
+
+
+--- Quinto fallo, encontrado en rc.2 por la prueba diferencial y ejecutado contra el código de rc.1 ---
+
+× una ruta que nadie eligió no cambia en el índice > retirar la baja de un archivo no expulsa lo preparado en la carpeta que lo sustituye
+Error: Se esperaba un fallo
+Tests  1 failed (1)
+
+En rc.1 la operación se daba por buena y df/dentro.txt salía del índice sin aviso.

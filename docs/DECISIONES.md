@@ -1,0 +1,303 @@
+# Decisiones y cambios respecto a la especificación
+
+## Correcciones a la especificación
+
+| Punto | Decía | Hace | Motivo |
+| --- | --- | --- | --- |
+| §10.4 versión de la API | `2023-06-01` | `2026-10-21` | Es la vigente según la documentación consultada el 23-12-2026 |
+| §10.4 `max_tokens: 400` | Siempre | 400 con el razonamiento desactivado donde el modelo lo admite; 4 000 en el resto | Los modelos actuales razonan por defecto y ese gasto cuenta en `max_tokens`. Con 400 la respuesta llegaría cortada |
+| §8 color del grafo | El hilo que llega antes al padre se lo queda | Lo conserva el hilo que empezó antes, con su columna | Con el algoritmo original `main` cambiaba de color y de carril en cada bifurcación. La demo de §13 ya lo mostraba |
+| §5 huella del índice | `ls-files --stage` con SHA-256 | Huella de status v2 más HEAD | Status v2 da modo y blob de toda entrada que difiere de HEAD, así que ambas determinan el mismo índice. Ahorra un proceso por lectura |
+| §9 rama con árbol sucio | Bloqueada siempre | Se permite solo para rescatar un HEAD separado | La rama nace en el mismo commit: no cambia ningún archivo, y es justo cuando hace falta |
+| §4 tipografía | Segoe UI y Cascadia Mono | Hanken Grotesk y Commit Mono, empaquetadas (OFL) | Lo que se revisa en las capturas es lo que se ve en Windows. Segoe UI queda como reserva |
+
+## Ampliaciones
+
+**Preparar por bloques.** La especificación lo dejaba fuera de v1. Es lo que más se echa en falta al dejar un cliente de pago, y se puede hacer sin arriesgar datos: solo escribe en el índice. Trama construye el parche con posiciones exactas, Git lo aplica con `apply --cached` y Trama calcula por su cuenta el blob esperado. Si no coinciden, el borrador del índice se tira (ver rc.2). No hay selección por líneas.
+
+**Deshacer sobre el índice.** Antes de cada cambio se guardan modo y blob de las rutas tocadas. Deshacer los restaura con `update-index --index-info`. Caduca en cuanto el índice o HEAD cambian.
+
+**Pronóstico de fusión.** `git merge-tree --write-tree` con un almacén de objetos temporal, para que el repositorio no reciba nada. Una prueba compara `count-objects` antes y después.
+
+**Lista blanca de red.** Chromium intenta descargar un diccionario de Google aunque el corrector esté desactivado. En lugar de perseguir servicios, `host-rules` impide resolver cualquier servidor que no sea la API del asistente. T13 lo comprueba con el registro de red.
+
+**Otras.** Imágenes antes y después reconocidas por su contenido, archivos en Windows-1252 legibles, revisión previa, registro de órdenes, paleta de acciones y fuses de Electron cerrados en el binario.
+
+## Decisiones menores
+
+- **TypeScript 6.0**, no 7: `typescript-eslint` todavía no admite la 7.
+- **Una sola lectura del estado** antes y otra después de cada escritura. Cada escritura compara solo lo que le afecta: un archivo ajeno que cambia no impide confirmar.
+- **Lecturas numeradas.** Un sondeo lento que empezó antes nunca pisa el estado posterior a una escritura.
+- **Huella de disco:** tamaño, mtime, inodo y modo. En Linux también ctime; en Windows no, porque cambia con el antivirus y el indexador.
+- **Sin repetición de escrituras.** Si un envío se corta, el resultado es «desconocido» y se ofrece preguntar al remoto.
+- **Transporte local y proveedor simulado** solo existen en la compilación `e2e`. Una prueba inspecciona la de producción.
+- **El instalador se puede generar desde Linux** sin Wine: usa el lector de desinstaladores que electron-builder trae para macOS.
+
+# Iteración rc.2
+
+## Lo que se corrigió de rc.1
+
+| Fallo | Causa | Ahora |
+| --- | --- | --- |
+| Una baja preparada y el archivo recreado hacían fallar toda la lectura | Las filas se identificaban solo por la ruta | La identidad es tipo de registro más bytes de la ruta. Se ven dos filas, dos diffs y una explicación |
+| Al preparar un bloque se pisaba lo que otro programa acabara de poner en el índice | «Leer, escribir y, si sale mal, restaurar» sobre el índice real | Comparación e intercambio. Ver abajo |
+| Un push podía publicar un commit que nadie había revisado | El refspec llevaba el nombre de la rama, y Git lo resuelve al final | Refspec `<oid>:<ref>`, URL fijada por entorno y plan de un solo uso |
+| «No se publicó» cuando sí se había publicado | La comprobación miraba la rama de seguimiento | Pregunta al destino de escritura, y distingue llegó, no llegó y no se sabe |
+| Retirar del índice la baja de un archivo expulsaba, sin decirlo, lo preparado en la carpeta que lo sustituye | Git lo hace así, y Trama no comprobaba las rutas ajenas. Lo encontró la prueba diferencial | Ningún borrador se instala si cambia una ruta que no se ha elegido |
+| Intro en la paleta podía ejecutar el resultado anterior si se tecleaba deprisa | La lista se calculaba con un valor diferido | Intro busca con lo que hay escrito |
+| Con varias etiquetas, el asunto del commit desaparecía y pisaba al autor | Las referencias iban delante y sin límite de anchura | El asunto manda; las referencias van a la derecha, y las que no caben se agrupan |
+
+## Escribir en el índice
+
+Trama copia el índice a una carpeta temporal y Git trabaja ahí con `GIT_INDEX_FILE`. Después Trama comprueba el resultado, crea `index.lock` en exclusiva, verifica **con el bloqueo en la mano** que el índice real sigue siendo, byte a byte, el de partida, y renombra. Si alguien escribió entre medias, su versión se queda: se vuelve a comparar con lo que veía el usuario y, si difiere, no se hace nada. Es el mismo protocolo de Git, así que otros clientes lo respetan sin saberlo.
+
+Consecuencias que conviene conocer: el hook `post-index-change` se ejecuta sobre el borrador, y la copia conserva la marca de tiempo redondeada hacia abajo para no romper la detección de archivos cambiados en el mismo instante.
+
+Descartado: restaurar una copia antigua del índice si algo sale mal. Es justo lo que perdía el trabajo ajeno.
+
+## Pestañas
+
+- **Un proyecto es una carpeta física**, no una ruta escrita: dispositivo, inodo y fecha de creación de la carpeta y de `.git`. Abrir una subcarpeta o un reciente lleva a la pestaña que ya existe; dos worktrees son dos pestañas; una carpeta sustituida por otra no hereda la confianza ni el asistente.
+- **Las acciones llevan su pestaña desde el clic.** Nada consulta «cuál es la activa» al terminar, que es como una respuesta lenta acaba en el proyecto equivocado.
+- **Solo se dibuja y se consulta la que se ve.** Las demás conservan su estado en memoria, sin sondeo ni procesos. Las escrituras en marcha terminan.
+- **Las escrituras hacen cola por carpeta común de Git**, así que dos worktrees no compiten entre sí.
+- **Las pestañas no se restauran al reiniciar.** Siguen en recientes. Restaurarlas obligaría a lanzar Git sobre carpetas que quizá ya no existen o ya no son las mismas.
+
+## Comparar
+
+Los dos extremos se fijan a un OID al empezar. Si una rama se mueve, se avisa y se ofrece actualizar; lo que se está leyendo no cambia solo. «Qué aporta» parte de la base común y «Comparar estados» va de un extremo al otro: se nombran distinto porque responden a preguntas distintas. Arrastrar siempre compara, nunca fusiona.
+
+## Resolver conflictos
+
+- **Tres pasos separados.** Guardar solo escribe el archivo; marcar solo cambia el índice; terminar crea el commit. Ninguno arrastra al siguiente.
+- **Se escribe sobre lo que hay, si es lo que se enseñó.** La clave es una huella de las tres versiones y del archivo. Se compara al abrir, y otra vez por el mismo descriptor antes de escribir.
+- **El archivo nunca pasa por estar vacío.** Se escribe encima, se recorta al final y, si falla, se devuelve lo que había.
+- **La base se recalcula** con `merge-file` sobre los objetos, porque las marcas normales no la traen. Cómo se sabe cuál es la de cada tramo: ver rc.3.
+- **No se adivina.** Marcas incompletas, otro tamaño de marca, otra codificación, enlaces y borrado contra modificado se explican y se dejan para Git. En un rebase «actual» y «entrante» significan otra cosa: ahí solo se inspecciona.
+
+## Prueba diferencial
+
+La misma secuencia aleatoria se ejecuta en dos repositorios gemelos: en uno opera Trama y en el otro Git a secas, con otro cliente escribiendo antes o a la vez. Tras cada paso, índice, árbol y disco deben ser idénticos, y una operación rechazada no puede haber cambiado nada. La suite ejecuta seis secuencias; `TRAMA_SEMILLAS=desde-hasta` amplía el recorrido.
+
+## Anotado para más adelante, sin empezar
+
+Rebase interactivo, squash, integración con GitHub y Azure DevOps, y agentes. También cherry-pick, que era opcional en esta iteración y no se ha hecho.
+
+# Iteración rc.3
+
+Responde a la revisión independiente de rc.2. Sus dos defectos eran reales y se reprodujeron antes de tocar nada. La salida está en `docs/evidencia/rc2-revision-rojo.txt`.
+
+## Confirmar solo lo revisado
+
+**El fallo.** Trama comprobaba el estado y después volvía a leer el índice real para saber qué iba a confirmar. Lo que otro programa preparara en ese hueco entraba en el commit y además contaba como revisado, así que ni siquiera se avisaba. Peor: una prueba de rc.2 daba por buena la variante con aviso. Avisar después no es una garantía.
+
+**Ahora**
+
+1. Se fotografía el índice, se lee el estado y se compara con lo que vio el usuario.
+2. Git trabaja sobre un borrador privado (`GIT_INDEX_FILE`). Ruta a ruta, modo y blob tienen que coincidir con lo enseñado.
+3. HEAD y su rama se retienen con los bloqueos de Git (`update-ref --stdin`, `verify`, `prepare`) hasta que `git commit` ha leído HEAD. Desde ahí es Git quien exige que la rama no se mueva, tarden lo que tarden los hooks.
+4. Con la rama quieta se mira por última vez el índice real. Si su contenido ha cambiado, no hay commit: estado obsoleto, y se conservan borrador, disco e índice ajeno.
+5. Lo que llegue después no puede entrar, porque Git no lo ve. Se queda en el índice y se nombra en el aviso.
+6. Lo que un hook prepare en el borrador se lleva al índice real. Si otro programa tocó esa misma ruta, gana la suya.
+
+**Por qué hace falta retener HEAD.** Con un índice privado, un commit ajeno que llegara en medio quedaría debajo del nuestro, y el nuestro lo desharía. No es teoría: en la prueba de estrés, sin retener HEAD, 4 de 8 rondas acabaron con el padre equivocado. Reteniéndola, ninguna.
+
+**Cómo se sabe que Git ha leído HEAD.** Por su traza (`GIT_TRACE2_PERF`): lee HEAD antes que el índice. Se usa `PERF` y no `EVENT` para no desviar la telemetría que algunas empresas configuran. Si la señal no llegara, el bloqueo se suelta a los cinco segundos y queda la comprobación final del padre.
+
+**El mantenimiento va aparte.** `git commit` lanza `git maintenance` al terminar. Heredaría la ruta del borrador y podría borrar por huérfano un contenido que solo está en el índice real. Se desactiva en esa orden y se lanza después con el entorno normal, respetando `maintenance.auto`.
+
+**El commit propio se identifica por el OID que imprime Git**, no por dónde esté HEAD al acabar. Que otro confirme encima un instante después no es un error. En rc.3 también se creía el nombre de rama de esa misma línea, y eso era un fallo: ver rc.4.
+
+**Descartado**
+
+- Confirmar por rutas (`--only`): lee el disco, no lo preparado.
+- Rehacer el commit con `commit-tree` y `update-ref`: habría que imitar hooks, firma, limpieza del mensaje, autostash y rerere.
+- Retener `index.lock` durante todo el commit: un hook largo dejaría sin índice a los demás programas.
+- Deshacer el commit si algo no cuadra: nunca se reescribe la historia por cuenta propia.
+
+**Lo que queda abierto**
+
+- Si otro programa cancela la fusión (`git merge --abort`) en los milisegundos entre la última comprobación y el arranque de Git, el commit saldría con un solo padre. Git no ofrece un bloqueo para `MERGE_HEAD`. Se detecta y se avisa de que el resultado no es el esperado.
+- Un hook que borre a propósito `GIT_INDEX_FILE` escribe en el índice real, y eso cuenta como ajeno. Con `git commit -a` Git ya se comporta igual.
+- Si Trama se cierra a la fuerza después de crear el commit y antes de llevar al índice lo que cambió un hook, ese cambio se verá como pendiente al revés. No se pierde contenido.
+- Guardar un stash sigue usando el índice real. Si otro programa prepara algo en ese mismo instante, entra en el stash. No se pierde, pero Trama no lo distingue.
+
+## Qué base corresponde a cada tramo
+
+**El fallo.** La base se buscaba por el texto de los dos lados y se tomaba la primera coincidencia. Dos tramos iguales con orígenes distintos enseñaban la misma.
+
+**Ahora** Git rehace la fusión dos veces sin escribir nada: con las mismas marcas que el archivo y con la base incluida. La base solo se toma si el tramo ocupa exactamente las mismas líneas de las dos versiones. Después se busca qué conflicto original es cada uno de los que quedan, por su contenido, su orden y las líneas que lo rodean, aceptando cualquier texto donde había tramos ya resueltos. Si caben varios con bases distintas, se enseña «Base no identificada». Las bases que ya trae el archivo con `diff3` o `zdiff3` no se tocan.
+
+La prueba genera 20 000 archivos con líneas repetidas a propósito y exige que ninguna base sea errónea, y que en más del 60 % de los tramos se identifique.
+
+**El mismo error estaba en la interfaz, y era peor.** Al cambiar el archivo por fuera, las decisiones tomadas se recolocaban con la primera coincidencia: con dos tramos iguales, la del primero pasaba al segundo, y se podía guardar. Ahora los iguales se emparejan por orden y solo si siguen siendo los mismos. Si falta alguno, se vuelve a preguntar.
+
+## El siguiente paso, con las mismas palabras
+
+La cabecera del conflicto y el botón de terminar decían cosas distintas a la vez. Ahora salen del mismo dato: «1 de 2 decididos», «2 de 2 decididos · falta guardar», «Guardado · falta marcar como resuelto» y «Listo para terminar la fusión».
+
+# Iteración rc.4
+
+Responde a la revisión independiente de rc.3. El defecto era real. La salida está en `docs/evidencia/rc3-revision-rojo.txt`.
+
+## En qué rama ha quedado
+
+**El fallo.** Git imprime `[main 1a2b3c4]` al terminar, después de `post-commit`. Ese nombre es el de la rama que está puesta **en ese momento**, no el de la que recibió el commit. Si otro programa cambiaba de rama durante `pre-commit` y volvía antes del final, el commit quedaba en `otra` y Trama lo anunciaba en `main`. Quien publicara después `main` creería estar publicando ese cambio.
+
+**Ahora** se pregunta a las referencias: el commit tiene que estar en la historia de la rama revisada. No basta con mirar la punta, porque otro puede haber confirmado encima.
+
+**La comprobación sola no bastaba.** La revisión proponía `merge-base --is-ancestor`, y es la base de la solución. Al ponerla a prueba aparecieron dos casos más:
+
+- **Un hook `post-commit` que rehace el commit con `--amend`.** El original ya no está en la rama, así que cada commit de ese repositorio acabaría en error. Se consulta el registro de la rama: si el original pasó por ella y un `--amend` lo sustituyó, el commit bueno es el sustituto. De paso se corrige que rc.3 devolviera un OID que ya no estaba en la rama y no avisara de que el contenido había cambiado.
+- **Cambiar de rama justo después de confirmar.** rc.3 lo daba por dudoso, aunque el commit estaba en `main`. Ahora es un éxito.
+
+**Pull FF tenía el mismo fallo.** Comprobaba HEAD, no la rama: si otro programa cambiaba de rama en medio, avanzaba `otra` y Trama decía que había avanzado `main`. Usa la misma comprobación.
+
+**Si no se puede afirmar, no se afirma.** El resultado es dudoso, con el OID, la rama prevista, dónde está de verdad y un botón que lleva al historial. Trama no reintenta, no mueve ramas y no corrige nada. Lo mismo si la comprobación no se puede ejecutar: el commit ya existe, y un fallo de lectura posterior no puede sonar a que no se ha creado.
+
+**El índice solo se ajusta si HEAD lleva ese commit.** Si no, el índice real es el de otra rama, y lo que un hook preparó para este commit no pinta nada ahí.
+
+**Por qué se detecta y no se impide.** Git resuelve HEAD al escribir, después de los hooks, y para eso necesita su propio bloqueo sobre HEAD: Trama no puede retenerlo a la vez. Con Git a secas ocurre lo mismo, y además sin aviso.
+
+## La versión que entra y la que se queda
+
+Si otro programa prepara otra versión de un archivo que sí va en el commit, decir «no ha entrado» era falso a medias. El aviso separa los dos casos: archivos que se quedan fuera, y archivos de los que entra la versión revisada y queda preparada la nueva.
+
+## Una pérdida que es de Git
+
+`git commit --only` lee el índice **antes** de bloquearlo. Si otro programa prepara algo en ese hueco, Git lo pisa. Se comprobó en su código y con Git a secas, retrasando el bloqueo: lo preparado desaparece del índice, aunque sigue en el disco. Trama no puede evitarlo, pero su comprobación posterior nombra el archivo, y la prueba de estrés lo exige.
+
+# Iteración rc.5
+
+Fusionar y crear PR desde el arrastre, menú de archivo, reparto entre las dos listas, ramas por carpetas y textos breves. Sin arquitectura nueva y sin dependencias nuevas.
+
+## Fusionar
+
+**Un plan de un solo uso.** `planMerge` fija repositorio, worktree, ramas, OID, estado del índice y del disco, y el árbol que saldrá. `confirmMerge` lo comprueba todo antes de escribir y otra vez después de cambiar de rama. Si algo no cuadra, no fusiona: la propuesta se rehace y hay que confirmarla de nuevo.
+
+**Avance rápido:** `git merge --ff-only` con el OID revisado, y después la comprobación de `landing.ts`.
+
+**Con divergencia, dos pasos.** `git merge --no-ff --no-commit` calcula la fusión con HEAD retenida, y el commit lo crea el mismo camino que en rc.3 y rc.4: borrador privado del índice, árbol esperado igual al simulado y padres comprobados. Como `git merge` ya no llega a confirmar, los hooks `pre-merge-commit` y `post-merge` se lanzan con `git hook run`, en su momento.
+
+### Lo que Git no hace, aunque lo parezca
+
+Todo está comprobado con Git 2.50.1 y 2.56.1.
+
+- **`--no-overwrite-ignore` no protege en una fusión divergente.** Solo vale para el avance rápido. Con la estrategia `ort`, un `.env` ignorado se sustituye sin aviso ni copia si la otra rama trae uno. Trama compara antes las rutas que llegan con lo que hay en el disco, y se detiene.
+- **`git checkout-index --force` borra una carpeta entera** si ocupa el sitio del archivo que se restaura, y sustituye enlaces. Descartar lo comprueba antes, ruta a ruta.
+- **`git check-ignore` no admite `--literal-pathspecs`.** Un nombre como `día [1].log` se leería como un patrón. Se le pasa con `./` delante y por la entrada estándar.
+- **Dos `git commit` a la vez comparten `.git/COMMIT_EDITMSG`.** Sin Trama de por medio, 40 de 400 commits salieron con el mensaje del otro. Es de Git y no se puede evitar sin renunciar a los hooks. Trama compara el mensaje que ha quedado con el que se escribió, avisa y conserva el borrador.
+
+**Las marcas de conflicto llevan el nombre de la rama.** Al fusionar por OID, Git escribe `>>>>>>> 5d0c91…`, que no le dice nada a quien abre el archivo en su editor. Se le pasa `feature/busqueda-0-g5d0c91…`, el formato de `git describe`: Git lo lee como ese commit exacto, se mueva o no la rama, y es también lo que escribe en las marcas.
+
+**Prueba diferencial.** Historias al azar con altas, bajas, renombres y carpetas que sustituyen archivos. El índice y el árbol tienen que ser los mismos que deja `git merge`, y abortar tiene que devolverlo todo a su sitio.
+
+## Abortar
+
+`git merge --abort`, y nada más fuerte si falla. Antes se compara el disco con `AUTO_MERGE`, que es lo que Git dejó al empezar. Si hay diferencias, alguien ha tomado decisiones: se guardan en un stash, «Fusión abortada: feature/carrito en main», que se aplica desde la propia Trama. `git stash` no funciona con conflictos sin resolver, así que se construye a mano.
+
+## Pull requests
+
+**`gh`, y no una API propia.** Trama no pide, no lee y no guarda tokens. Se ejecuta sin intérprete, con los argumentos separados, el JSON por la entrada estándar, un directorio neutro y un entorno filtrado: sin `GH_HOST`, `GH_REPO` ni credenciales de otros servidores. `GH_TOKEN` se respeta, porque es una sesión válida de `gh`. La cuenta que responde se enseña en la revisión, y se comprueba que sigue siendo la misma antes de crear la PR.
+
+**La interfaz no elige direcciones.** Pide abrir «la PR», «la comparación» o «la página de GitHub CLI». Las direcciones se montan y se validan en el proceso principal.
+
+**Doble envío.** Se busca una PR abierta para el mismo par antes de crear. Si la respuesta se pierde, se consulta una sola vez: o aparece, o se dice que no se sabe. No se repite.
+
+**El origen sin publicar** usa el mismo push revisado de siempre, solo para esa rama aunque no sea la activa, y vuelve al formulario con lo escrito.
+
+**Iniciar sesión** se ofrece con la orden para copiar, no lanzándola: `gh auth login` necesita un terminal y Trama no abre intérpretes.
+
+## Archivos
+
+Descartar vuelve al índice y nunca a HEAD: con 1, 2 y 3 quedan 1, 2 y 2. La papelera es la del sistema. Si el sistema no puede, el archivo se queda donde está y se dice; no hay borrado permanente como alternativa.
+
+Antes de escribir en `.gitignore` se simula la regla con el propio Git, y la vista previa sale de ahí. Se escribe solo si el archivo sigue siendo el que se leyó, respetando sus saltos de línea.
+
+## Interfaz
+
+- El reparto entre las listas se guarda como proporción y se escribe al terminar el gesto. Plegar no la cambia.
+- El árbol de ramas se aplana antes de virtualizarlo: con mil ramas hay menos de 70 filas montadas.
+- **Pulsar una fila ya no mueve la lista.** Si se acababa de desplazar, la recolocación podía hacer que el segundo clic de un doble clic cayera en el archivo de al lado y preparase el que no era. Lo encontró una prueba de esta iteración, y el defecto venía de versiones anteriores.
+- En ventanas estrechas, el panel de ramas se cierra al cambiar de vista. Antes tapaba el conflicto recién abierto.
+
+## Lo que queda abierto
+
+- Un alias de SSH como `git@github-trabajo:` no se reconoce como GitHub: habría que leer la configuración de SSH. Se puede comparar y copiar el texto.
+- Entre la última comprobación de ignorados y el arranque de Git quedan unos milisegundos en los que otro programa podría crear un archivo que la fusión sustituya.
+- Con reftable no se puede retener solo una rama. Se suelta en cuanto Git ha leído HEAD, y queda la comprobación del padre.
+- La interfaz no comprueba el estado de una PR después de crearla: para eso está GitHub.
+
+# Iteración rc.6
+
+Parte de la revisión independiente de rc.5: dos fallos reproducidos y dos retoques de interfaz. Sin funciones nuevas ni dependencias nuevas.
+
+## La papelera, archivo a archivo
+
+rc.5 comprobaba toda la selección y después la movía. Mover el primero puede tardar, y entretanto otro programa podía guardar, sustituir por una carpeta o preparar el segundo. Se movía igual.
+
+Se ha aplicado el parche de la revisión: cada ruta se comprueba **justo antes** de moverla, con Git, las carpetas que la contienen, el tipo y la huella. Lo que no cuadra se queda y se nombra. Lo ya movido no se revierte.
+
+**Lo que cuesta.** Un proceso de Git por archivo:
+
+| Repositorio | 1 000 archivos en rc.5 | Ahora |
+| --- | --- | --- |
+| 5 archivos seguidos | 172 ms | 2 984 ms |
+| 20 000 archivos seguidos | 198 ms | 7 246 ms |
+
+Es sin contar la papelera, en Linux y con dos núcleos. En Windows crear un proceso cuesta más y habrá que medirlo. Se pensó en preguntar a Git solo si cambia el archivo del índice. Se descartó: no vería una regla nueva de `.gitignore`, un repositorio creado alrededor ni una rama movida.
+
+**No es atómico.** Comprobar y mover son dos pasos. El margen se reduce a ese instante, no desaparece.
+
+**Dos detalles más.** Un registro que otro programa vuelve a crear al momento cuenta como movido; antes se decía que seguía en su sitio. Y si el sistema da un error pero el archivo ya no está, no se afirma que esté en la papelera.
+
+## Un hook que rehace el commit sin dejar constancia
+
+Con `core.logAllRefUpdates=false`, un `post-commit` con `--amend` dejaba a Trama buscando un commit que ya no estaba en la rama. No llevaba al índice lo que el hook había añadido, y quedaba preparada su baja: el siguiente commit habría quitado el archivo.
+
+Son dos preguntas distintas y ahora se contestan por separado.
+
+**¿Es ese el commit?** Primero, el registro de la rama. Si no lo hay, Trama pone `GIT_TRACE_REFS` al lanzar el commit. Git anota ahí cada movimiento de rama, con el OID de antes y el de después, y esa variable solo la heredan los procesos que nacen del propio commit, hooks incluidos. Un `--amend` de otro programa no aparece. No se deduce nada de que coincidan el padre, el mensaje o el contenido: hay una prueba en la que coinciden los tres y no se da por propio.
+
+La traza solo se activa si la rama no tiene registro, vive en la carpeta privada del borrador y desaparece con él. No se crea ningún registro en el repositorio. Antes de usarla se compararon 62 órdenes de Git con y sin ella, en dos versiones, con `files` y `reftable`, y con registro y sin él: mismas salidas, mismos códigos y mismas referencias.
+
+**¿Cómo tiene que quedar el índice?** No depende de la respuesta anterior. Si no consta que HEAD lleve el commit, se llevan al índice solo las rutas en las que HEAD ya dice lo mismo que el borrador y que nadie ha tocado. Eso puede quitar un cambio preparado falso, pero no puede crear uno ni pisar el de otro. No se copia el índice entero ni se mueve ninguna referencia.
+
+**Lo que se dice.** El aviso ya no culpa a un cambio de rama que nadie hizo. Cuenta a qué apunta la rama y que no consta quién lo ha hecho. Si queda algo preparado, dice qué haría el siguiente commit: «Un commit nuevo eliminaría g.txt».
+
+## Interfaz
+
+- Un archivo que entra a medias se anuncia como «precio.ts · Solo se incluirá lo preparado». Si son varios, se cuentan y las rutas se despliegan. Los avisos de riesgo siguen aparte.
+- **Una orden que no se hace se dice.** Lo que se pedía con otra operación en marcha se ignoraba en silencio: confirmar «Descartar» mientras Trama actualizaba cerraba el diálogo y no pasaba nada. Sigue sin hacerse, y sin dejarse en cola, porque se haría sobre un estado que aún no se ha visto. Ahora se avisa.
+- **Actualizar no se pierde.** Ctrl+R pulsado mientras terminaba otra operación se descartaba. La lista se quedaba con lo leído a medias de lo que otro programa aún escribía, y lo siguiente que se pedía se rechazaba por estado obsoleto. Lo destapó la prueba del paquete, que fallaba una de cada veinte veces: 11 rechazos en 220 descartes seguidos antes, ninguno después. Como solo lee, espera su turno y se hace una vez.
+- El divisor entre Sin preparar y Preparados solo se encendía justo encima de su único píxel, aunque se podía coger a varios de distancia. Ahora se enciende en toda esa zona y con el foco del teclado, y en reposo deja ver un asidero discreto.
+
+## Lo que queda abierto
+
+- Un hook que rehace el commit con una herramienta que no usa Git por debajo, en una rama sin registro, acaba en «resultado incierto». El índice queda bien.
+- Lo mismo, con registro o sin él, si lo rehace con `reset --soft` y un commit nuevo: no es un `--amend` y no consta como reemplazo.
+
+# Iteración piloto
+
+De rc.6 a `1.0.0-rc.6.pilot.2`. El objetivo es que otras personas la prueben en Windows, macOS y Fedora, y que el proyecto viva en GitHub. Sin funciones nuevas ni rediseño.
+
+## La aplicación
+
+- **En Wayland podía no aparecer la ventana.** Trama la enseñaba al recibir `ready-to-show`. En Wayland ese aviso puede no llegar, y quedaba un proceso en marcha sin nada en pantalla: 0 de 12 arranques en un compositor sin pantalla ni GPU. Ahora se enseña también 300 ms después de cargar la página, o si la carga falla: 12 de 12. Por qué no llega el aviso no se ha determinado; no son el icono, el fondo, el menú ni el tema.
+- **Homebrew en Mac.** Finder y el Dock arrancan las aplicaciones sin las rutas de Homebrew. Trama encontraba su Git, pero un hook que llamara a `node` o a `gh` no. Se añaden `/opt/homebrew/bin` y `/usr/local/bin` si faltan. El idioma pasa a `en_US.UTF-8`, porque en macOS `C.UTF-8` puede no existir.
+- **La traza de referencias está siempre activa al confirmar.** En rc.6 solo se usaba si la rama no tenía registro. Pero el registro no distingue un `--amend` del propio hook de otro hecho a la vez por un programa ajeno, y la traza sí, porque solo la heredan los procesos del commit. Hay seis pruebas con un proceso separado.
+- **Los atajos dicen ⌘ en Mac**, salvo Ctrl+Tab, que allí también es Ctrl.
+
+## Los paquetes
+
+- **RPM propio, con `rpmbuild`.** Declara dependencias de Fedora, no ejecuta ningún guion al instalar y no ofrece a otros programas las bibliotecas privadas de Chromium. Los permisos no dependen de la `umask` de quien compila, y el nombre del equipo no viaja en el paquete.
+- **La vía firmada de Windows definía el instalador dos veces.** electron-builder ya lee `electron-builder.yml` cuando se le llama desde código; extenderlo de nuevo lo sumaba. Hay una prueba que lo vigila.
+- **El DMG de desarrollo va firmado ad hoc** y sin hardened runtime. Sirve para el Mac que lo compila y para la CI. El de distribución exige Developer ID y falla si falta.
+- **La prueba de humo pregunta a Wayland si hay ventana.** Por el puerto de Chromium todo parece visible aunque no se haya creado, y por eso el primer fallo no se veía.
+
+## El repositorio
+
+- **Es público, así que la CI no tiene nada que robar:** permiso de solo lectura, ningún secreto, acciones fijadas por SHA y nunca `pull_request_target`. `npm run test:packaging` falla si alguien cambia una de esas cosas.
+- **Los paquetes se construyen e instalan en cada cambio, y no se conservan.** Los artefactos de un repositorio público los descarga cualquiera con cuenta: guardarlos es una decisión que se toma a mano y dura 3 días.
+- **Las capturas de las pruebas ya no se guardan en el repositorio.** Quedan en `test-results/capturas`. En `docs/capturas` solo están las del README.
+- **Avisos de npm.** `npm audit` señala `tar`, `minimatch` y `semver`, todos dentro de electron-builder: se usan al empaquetar y no van en la aplicación. Las salidas que hay son retroceder a la 26.0.20 o pasar a una alfa de la 27, y ninguna compensa.

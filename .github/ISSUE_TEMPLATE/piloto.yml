@@ -1,0 +1,28 @@
+name: Resultado del piloto
+description: Algo que has probado en tu equipo, haya ido bien o mal
+title: "Piloto: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Este repositorio es público.** No pegues código, nombres de clientes, rutas personales ni capturas de proyectos privados. Repite el caso en el clon desechable de la guía antes de contarlo.
+  - type: dropdown
+    id: sistema
+    attributes: { label: Sistema, options: [Windows 11, macOS con Apple Silicon, macOS con Intel, Fedora Workstation, Otro Linux] }
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: Versiones, description: "Trama (en Ajustes), el sistema y `git --version`", placeholder: "1.0.0-rc.6.pilot.2 · Windows 11 25H2 · git 2.52.0" }
+    validations: { required: true }
+  - type: textarea
+    id: accion
+    attributes: { label: Qué has hecho, description: Paso a paso }
+    validations: { required: true }
+  - type: textarea
+    id: esperado
+    attributes: { label: Qué esperabas }
+    validations: { required: true }
+  - type: textarea
+    id: observado
+    attributes: { label: Qué ha pasado, description: "Copia el texto del aviso. Si el antivirus o el sistema ha avisado, el nombre exacto de la detección" }
+    validations: { required: true }

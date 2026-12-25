@@ -1,0 +1,39 @@
+import { contextBridge, ipcRenderer } from 'electron'
+
+/**
+ * Puente explícito: un método por operación. No expone `ipcRenderer`, ni canales libres, ni el
+ * evento interno. La lista se escribe aquí a mano para que el puente no dependa de nada más.
+ */
+const call = (method: string) => (...args: unknown[]): Promise<unknown> => ipcRenderer.invoke(`trama:${method}`, ...args)
+
+const api = {
+  bootstrap: call('bootstrap'), setPreferences: call('setPreferences'), locateGit: call('locateGit'), copyText: call('copyText'),
+  operationLog: call('operationLog'), allowClose: call('allowClose'),
+  chooseRepository: call('chooseRepository'), openRecent: call('openRecent'), removeRecent: call('removeRecent'),
+  confirmTrust: call('confirmTrust'), activateRepository: call('activateRepository'), closeRepository: call('closeRepository'), refresh: call('refresh'),
+  chooseCloneParent: call('chooseCloneParent'), clone: call('clone'), cancelOperation: call('cancelOperation'),
+  historyStart: call('historyStart'), historyNext: call('historyNext'), historyCancel: call('historyCancel'),
+  inspectCommit: call('inspectCommit'), readCommitDiff: call('readCommitDiff'), readDiff: call('readDiff'),
+  compare: call('compare'), compareFiles: call('compareFiles'), readCompareDiff: call('readCompareDiff'),
+  stage: call('stage'), unstage: call('unstage'), stageHunks: call('stageHunks'), unstageHunks: call('unstageHunks'),
+  undoIndex: call('undoIndex'), preflight: call('preflight'), commit: call('commit'),
+  discardFiles: call('discardFiles'), trashFiles: call('trashFiles'), planIgnore: call('planIgnore'), confirmIgnore: call('confirmIgnore'), revealFile: call('revealFile'), copyFilePath: call('copyFilePath'),
+  readConflict: call('readConflict'), saveConflict: call('saveConflict'), resolveConflict: call('resolveConflict'), mergeInfo: call('mergeInfo'), finishMerge: call('finishMerge'),
+  planMerge: call('planMerge'), confirmMerge: call('confirmMerge'), planAbort: call('planAbort'), confirmAbort: call('confirmAbort'),
+  createBranch: call('createBranch'), switchBranch: call('switchBranch'), forecastMerge: call('forecastMerge'),
+  planStash: call('planStash'), saveStash: call('saveStash'), applyStash: call('applyStash'),
+  fetchRemote: call('fetchRemote'), pullFF: call('pullFF'), planPush: call('planPush'), confirmPush: call('confirmPush'), verifyPush: call('verifyPush'),
+  planPr: call('planPr'), createPr: call('createPr'), openGithub: call('openGithub'),
+  aiState: call('aiState'), aiConfigure: call('aiConfigure'), aiSetKey: call('aiSetKey'), aiClearKey: call('aiClearKey'),
+  previewMessage: call('previewMessage'), generateMessage: call('generateMessage'), copyMessageRequest: call('copyMessageRequest'),
+  cancelMessage: call('cancelMessage'),
+  onEvent: (listener: (event: unknown) => void): (() => void) => {
+    const forward = (_event: unknown, payload: unknown): void => listener(payload)
+    ipcRenderer.on('trama:event', forward)
+    return () => { ipcRenderer.removeListener('trama:event', forward) }
+  }
+}
+
+contextBridge.exposeInMainWorld('trama', api)
+
+export type PreloadApi = typeof api

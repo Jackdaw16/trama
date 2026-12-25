@@ -1,0 +1,17 @@
+node_modules/
+out/
+out-e2e/
+dist/
+*.tsbuildinfo
+.eslintcache
+test-results/
+playwright-report/
+.env
+.env.*
+*.pfx
+*.p12
+*.p8
+*.key
+*.provisionprofile
+*.mobileprovision
+*.keychain*

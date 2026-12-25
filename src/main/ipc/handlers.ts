@@ -1,0 +1,198 @@
+import { existsSync } from 'node:fs'
+import type { MethodArgs, MethodName, MethodResults } from '../../shared/api'
+import type { Context } from '../../shared/types'
+import type { RepoSession } from '../git/session'
+import type { Workspace } from '../workspace'
+import type { PreferenceStore } from '../preferences/store'
+import { AppError } from '../git/app-error'
+
+export type Handlers = { [M in MethodName]: (...args: MethodArgs<M>) => Promise<MethodResults[M]> | MethodResults[M] }
+
+/** Lo que depende de Electron, separado para poder probar el resto sin ventana. */
+export interface Desktop {
+  chooseFolder(title: string, button: string): Promise<string | null>
+  chooseExecutable(): Promise<string | null>
+  copy(text: string): void
+  /** Papelera del sistema. Falla si no hay: nunca borra. */
+  trash(path: string): Promise<void>
+  /** Abre la carpeta del archivo y lo deja señalado. No ejecuta ni abre el archivo. */
+  reveal(path: string): void
+  applyTheme(theme: 'dark' | 'light'): void
+  allowClose(): void
+  version: string
+  platform: string
+}
+
+export function createHandlers(workspace: Workspace, store: PreferenceStore, desktop: Desktop): Handlers {
+  const at = (ctx: Context): RepoSession => workspace.session(ctx.repoId)
+  const ai = (repoId: string | null) => workspace.assistant.state(repoId === null ? null : workspace.session(repoId))
+  return {
+    bootstrap: () => ({
+      appVersion: desktop.version, platform: desktop.platform, git: workspace.git, recents: store.recents(),
+      preferences: store.view(), preferencesRecovered: store.recovered
+    }),
+    setPreferences: (patch) => {
+      store.update((d) => ({
+        ...d,
+        ...(patch.theme ? { theme: patch.theme } : {}),
+        ...(patch.diffStyle ? { diffStyle: patch.diffStyle } : {}),
+        ...(patch.wrapLines === undefined ? {} : { wrapLines: patch.wrapLines }),
+        ...(patch.layout ? { layout: patch.layout } : {}),
+        ...(patch.columns ? { columns: patch.columns } : {}),
+        ...(patch.changes ? { changes: patch.changes } : {}),
+        ...(patch.refsView ? { refsView: patch.refsView } : {}),
+        // Solo de repositorios de la lista: al olvidar uno se olvidan también sus carpetas.
+        ...(patch.folds && d.recents.some((r) => r.path === patch.folds!.path) ? { folds: { ...d.folds, [patch.folds.path]: patch.folds.state } } : {})
+      }))
+      if (patch.theme) desktop.applyTheme(patch.theme)
+      return store.view()
+    },
+    locateGit: async () => {
+      const path = await desktop.chooseExecutable()
+      return path === null ? workspace.git : workspace.locate(path)
+    },
+    copyText: (text) => {
+      desktop.copy(text)
+      return null
+    },
+    operationLog: () => workspace.log,
+    allowClose: () => {
+      desktop.allowClose()
+      return null
+    },
+
+    chooseRepository: async () => {
+      const folder = await desktop.chooseFolder('Abrir repositorio', 'Abrir')
+      return folder === null ? { status: 'cancelled' } : workspace.request(folder)
+    },
+    openRecent: (id) => workspace.openRecent(id),
+    removeRecent: (id) => {
+      store.forget(id)
+      return store.recents()
+    },
+    confirmTrust: (id) => workspace.confirmTrust(id),
+    activateRepository: (repoId) => {
+      workspace.activate(repoId)
+      return null
+    },
+    closeRepository: (repoId) => {
+      workspace.closeSession(repoId)
+      return null
+    },
+    refresh: (repoId) => workspace.session(repoId).refresh(),
+    chooseCloneParent: async () => {
+      const folder = await desktop.chooseFolder('Elegir dónde clonar', 'Elegir carpeta')
+      return folder === null ? null : workspace.registerCloneParent(folder)
+    },
+    clone: (request) => workspace.clone(request),
+    cancelOperation: (id) => {
+      workspace.cancelOperation(id)
+      return null
+    },
+
+    historyStart: (ctx) => at(ctx).historyStart(ctx),
+    historyNext: (repoId, cursor) => workspace.session(repoId).historyNext(cursor),
+    historyCancel: (repoId, cursor) => {
+      workspace.session(repoId).historyCancel(cursor)
+      return null
+    },
+    inspectCommit: (ctx, oid, parent) => at(ctx).inspectCommit(ctx, oid, parent),
+    readCommitDiff: (ctx, oid, parent, path) => at(ctx).readCommitDiff(ctx, oid, parent, path),
+    readDiff: (ctx, key) => at(ctx).readDiff(ctx, key),
+    compare: (ctx, target, source) => at(ctx).compare(ctx, target, source),
+    compareFiles: (ctx, from, to) => at(ctx).compareFiles(ctx, from, to),
+    readCompareDiff: (ctx, from, to, path) => at(ctx).readCompareDiff(ctx, from, to, path),
+    forecastMerge: (ctx, target, source) => at(ctx).forecastMerge(ctx, target, source),
+
+    stage: (ctx, ids, confirmed) => at(ctx).stage(ctx, ids, confirmed),
+    unstage: (ctx, ids, confirmed) => at(ctx).unstage(ctx, ids, confirmed),
+    stageHunks: (ctx, patchId, hunks) => at(ctx).hunks(ctx, patchId, hunks, 'worktree'),
+    unstageHunks: (ctx, patchId, hunks) => at(ctx).hunks(ctx, patchId, hunks, 'index'),
+    undoIndex: (ctx, id) => at(ctx).undoIndex(ctx, id),
+    preflight: (ctx) => at(ctx).preflight(ctx),
+    commit: (ctx, message) => at(ctx).commit(ctx, message),
+
+    discardFiles: (ctx, ids) => at(ctx).discard(ctx, ids),
+    trashFiles: (ctx, ids) => at(ctx).trash(ctx, ids, (path) => desktop.trash(path)),
+    planIgnore: (ctx, ids, request) => at(ctx).planIgnore(ctx, ids, request),
+    confirmIgnore: (repoId, planId) => workspace.session(repoId).confirmIgnore(planId),
+    revealFile: (ctx, id) => {
+      const path = at(ctx).pathOf(ctx, id)
+      if (!existsSync(path)) throw new AppError('NOT_FOUND', 'Ese archivo ya no está en el disco.')
+      desktop.reveal(path)
+      return null
+    },
+    copyFilePath: (ctx, id) => {
+      desktop.copy(at(ctx).pathOf(ctx, id))
+      return null
+    },
+
+    readConflict: (ctx, id) => at(ctx).readConflict(ctx, id),
+    saveConflict: (ctx, id, key, decisions) => at(ctx).saveConflict(ctx, id, key, decisions),
+    resolveConflict: (ctx, id, key) => at(ctx).resolveConflict(ctx, id, key),
+    mergeInfo: (ctx) => at(ctx).mergeInfo(ctx),
+    finishMerge: (ctx, message) => at(ctx).finishMerge(ctx, message),
+    planMerge: (ctx, target, source) => at(ctx).planMerge(ctx, target, source),
+    confirmMerge: (repoId, planId, message) => workspace.session(repoId).confirmMerge(planId, message),
+    planAbort: (ctx) => at(ctx).planAbort(ctx),
+    confirmAbort: (repoId, planId) => workspace.session(repoId).confirmAbort(planId),
+
+    createBranch: (ctx, name, start, switchTo) => at(ctx).createBranch(ctx, name, start, switchTo),
+    switchBranch: (ctx, ref) => at(ctx).switchBranch(ctx, ref),
+    planStash: (ctx) => at(ctx).planStash(ctx),
+    saveStash: (ctx, title) => at(ctx).saveStash(ctx, title),
+    applyStash: (ctx, oid) => at(ctx).applyStash(ctx, oid),
+
+    fetchRemote: (ctx, remote, operationId) => workspace.operation(operationId, (o) => at(ctx).fetch(ctx, remote, o)),
+    pullFF: (ctx, operationId) => workspace.operation(operationId, (o) => at(ctx).pullFF(ctx, o)),
+    planPush: (ctx, remote, target) => {
+      if (target && !target.destinationRef.startsWith('refs/heads/')) throw new AppError('BAD_REQUEST', 'El destino de un envío tiene que ser una rama.')
+      return at(ctx).planPush(ctx, remote, target)
+    },
+    confirmPush: (repoId, planId, operationId) => workspace.operation(operationId, (o) => workspace.session(repoId).confirmPush(planId, o)),
+    verifyPush: (repoId, planId, operationId) => workspace.operation(operationId, (o) => workspace.session(repoId).verifyPush(planId, o)),
+
+    planPr: (ctx, target, source, chosen, operationId) => workspace.operation(operationId, (o) => workspace.pulls.plan(at(ctx), ctx, target, source, chosen, o.signal!)),
+    createPr: (repoId, planId, draft, operationId) => workspace.operation(operationId, (o) => {
+      workspace.session(repoId)
+      return workspace.pulls.create(repoId, planId, draft, o.signal)
+    }),
+    openGithub: (repoId, planId, what) => workspace.pulls.open(repoId, planId, what),
+
+    aiState: (repoId) => ai(repoId),
+    aiConfigure: (repoId, change) => {
+      if (change.enabled !== undefined && repoId === null) throw new AppError('BAD_REQUEST', 'Falta el repositorio.')
+      const repo = change.enabled === undefined || repoId === null ? null : workspace.session(repoId).repo
+      if (change.model !== undefined && !/^[a-z0-9][a-z0-9.-]{2,100}$/i.test(change.model)) throw new AppError('BAD_REQUEST', 'El identificador del modelo no es válido.')
+      store.update((d) => ({
+        ...d,
+        ai: {
+          model: change.model ?? d.ai.model,
+          language: change.language ?? d.ai.language,
+          repositories: repo === null ? d.ai.repositories
+            : [...d.ai.repositories.filter((r) => r.root !== repo.root), ...(change.enabled ? [{ root: repo.root, identity: repo.identity }] : [])]
+        }
+      }))
+      if (change.enabled === false && repoId !== null) workspace.assistant.cancelFor(workspace.session(repoId))
+      return ai(repoId)
+    },
+    aiSetKey: (repoId, key) => {
+      workspace.assistant.setKey(key)
+      return ai(repoId)
+    },
+    aiClearKey: (repoId) => {
+      workspace.assistant.clearKey()
+      return ai(repoId)
+    },
+    previewMessage: (ctx, language) => workspace.assistant.preview(at(ctx), ctx, language),
+    generateMessage: (id) => workspace.assistant.generate(id),
+    copyMessageRequest: async (id) => {
+      desktop.copy(await workspace.assistant.requestText(id))
+      return null
+    },
+    cancelMessage: (id) => {
+      workspace.assistant.cancel(id)
+      return null
+    }
+  }
+}

@@ -1,0 +1,8 @@
+ RUN  v5.1.2 <proyecto>
+ ✓ |integration| tests/integration/rc2-review.test.ts > no confirma silenciosamente un archivo preparado por otro cliente 142ms
+ ✓ |integration| tests/integration/rc2-review.test.ts > identifica bases distintas con ambos lados idénticos en merge 171ms
+ ✓ |integration| tests/integration/rc2-review.test.ts > identifica bases distintas con ambos lados idénticos en diff3 150ms
+ Test Files  1 passed (1)
+      Tests  3 passed (3)
+   Start at  10:52:57
+   Duration  1.01s (tests 53%, transform 40%, import 7%)

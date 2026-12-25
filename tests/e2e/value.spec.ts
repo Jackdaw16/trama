@@ -1,0 +1,158 @@
+import { expect, test } from '@playwright/test'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { TramaApp, shots } from './app'
+
+mkdirSync(shots, { recursive: true })
+let t: TramaApp
+test.beforeEach(() => { t = new TramaApp() })
+test.afterEach(async () => { await t.close(); t.dispose() })
+
+/** Texto del diff visible, leído dentro del shadow root de la librería. */
+const diffText = async (): Promise<string> => {
+  await t.page.locator('diffs-container [data-line]').first().waitFor()
+  return (await t.page.locator('diffs-container [data-line]').allInnerTexts()).map((l) => l.trimEnd()).join('\n')
+}
+const list = (name: 'Preparados' | 'Sin preparar') => t.page.getByRole('listbox', { name, exact: true })
+
+test('T16 · prueba de valor completa, con reinicio', async () => {
+  const page = await t.launch({ width: 1366, height: 768 })
+  await page.screenshot({ path: join(shots, '01-inicio.png') })
+  const dir = t.demo()
+  await t.open(dir)
+
+  await page.keyboard.press('Control+1')
+  await expect(page.getByRole('option', { name: /Integra el impuesto.*HEAD.*Padres: \w{8}, \w{8}/ })).toBeVisible()
+  await expect(page.getByRole('option', { name: /feat: añade el impuesto.*rama feat\/tax/ })).toBeVisible()
+  await page.keyboard.press('Control+2')
+
+  await list('Preparados').getByRole('option', { name: /^price\.ts/ }).click()
+  await expect.poll(diffText).toBe('export const price = 1\nexport const price = 2')
+  await list('Sin preparar').getByRole('option', { name: /^price\.ts/ }).click()
+  await expect.poll(diffText).toBe('export const price = 2\nexport const price = 3')
+  await page.screenshot({ path: join(shots, '02-cambios-oscuro.png') })
+
+  // Asistente: desactivado por defecto, vista exacta y mensaje editable.
+  await page.getByRole('button', { name: 'Sugerir mensaje con IA' }).click()
+  await page.getByRole('button', { name: 'Ir a Ajustes' }).click()
+  await page.getByRole('switch', { name: /Activar en demo con espacios/ }).click()
+  await page.getByLabel('Clave de API').fill('clave-ficticia-de-prueba-0001')
+  await page.getByRole('button', { name: 'Usar', exact: true }).click()
+  await expect(page.getByLabel('Clave de API')).toHaveValue('')
+  // Al cerrar Ajustes se vuelve al asistente, que ya tiene permiso: no hay que buscarlo otra vez.
+  await page.getByRole('button', { name: 'Listo' }).click()
+  await expect(page.getByLabel('Contenido legible')).toContainText('rename to Guía rápida.md')
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: join(shots, '03-asistente.png') })
+  await page.getByRole('radio', { name: 'JSON exacto' }).click()
+  const exact = await page.getByLabel('Contenido exacto').innerText()
+  expect(exact).toContain('price = 2')
+  expect(exact).toContain('rename from README.md')
+  expect(exact).not.toContain('price = 3')
+  expect(exact).not.toMatch(/nota|sample/)
+  await page.getByRole('button', { name: 'Enviar a Anthropic' }).click()
+  await page.getByRole('button', { name: 'Usar mensaje' }).click()
+  await expect(page.getByLabel('Asunto del commit')).toHaveValue('chore: actualiza el precio y renombra la guía')
+
+  await page.getByRole('button', { name: 'Confirmar 2 archivos en main' }).click()
+  await expect(page.getByText(/Commit \w{8} creado en main/)).toBeVisible()
+  expect(t.git(dir, 'show', 'HEAD:price.ts')).toBe('export const price = 2\n')
+  expect(readFileSync(join(dir, 'price.ts'), 'utf8')).toBe('export const price = 3\n')
+  expect(t.git(dir, 'log', '-1', '--format=%B').trim()).toBe('chore: actualiza el precio y renombra la guía\n\nEl precio pasa de 1 a 2.')
+  await expect(page.getByLabel('Asunto del commit')).toHaveValue('')
+  expect(t.console).toEqual([])
+
+  await t.close()
+  await t.launch({ width: 1366, height: 768 })
+  await t.page.getByRole('button', { name: /^demo con espacios/ }).click()
+  await expect(list('Sin preparar').getByRole('option')).toHaveCount(3)
+  await expect(list('Preparados').getByRole('option')).toHaveCount(0)
+  await list('Sin preparar').getByRole('option', { name: /^price\.ts/ }).click()
+  await expect.poll(diffText).toBe('export const price = 2\nexport const price = 3')
+  await t.page.keyboard.press('Control+1')
+  await expect(t.page.getByRole('option', { name: /actualiza el precio y renombra.*HEAD/ })).toBeVisible()
+  expect(readFileSync(join(t.base, 'datos/preferences.json'), 'utf8')).not.toContain('clave-ficticia')
+})
+
+test('solo con el teclado: preparar, escribir y confirmar', async () => {
+  const page = await t.launch()
+  const dir = join(t.base, 'teclas'); mkdirSync(dir); t.git(dir, 'init', '-q')
+  writeFileSync(join(dir, 'a.txt'), 'a\n'); writeFileSync(join(dir, 'b.txt'), 'b\n')
+  await t.open(dir)
+  await list('Sin preparar').focus()
+  await page.keyboard.press('Home'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('Space')
+  await expect(list('Preparados').getByRole('option')).toHaveCount(1)
+  // Ctrl+Z fuera de un campo deshace la preparación; dentro de un campo no toca el índice.
+  await list('Sin preparar').focus()
+  await page.keyboard.press('Control+z')
+  await expect(list('Preparados').getByRole('option')).toHaveCount(0)
+  await list('Sin preparar').focus()
+  await page.keyboard.press('Control+a'); await page.keyboard.press('Space')
+  await expect(list('Preparados').getByRole('option')).toHaveCount(2)
+  await page.getByLabel('Asunto del commit').focus()
+  await page.keyboard.type('primer commit')
+  await page.keyboard.press('Control+z')
+  await expect(list('Preparados').getByRole('option')).toHaveCount(2)
+  await page.getByLabel('Asunto del commit').fill('primer commit')
+  await page.keyboard.press('Control+Enter')
+  await expect(page.getByText(/creado en main/)).toBeVisible()
+  expect(t.git(dir, 'ls-tree', '--name-only', 'HEAD').trim()).toBe('a.txt\nb.txt')
+  await expect(page.getByText('No hay nada que confirmar')).toBeVisible()
+  await page.screenshot({ path: join(shots, '04-limpio.png') })
+})
+
+test('bloques, versión sustituida con aviso y deshacer', async () => {
+  const page = await t.launch()
+  const dir = t.demo()
+  writeFileSync(join(dir, 'largo.txt'), Array.from({ length: 40 }, (_, i) => `línea ${i}`).join('\n') + '\n')
+  t.git(dir, 'add', 'largo.txt'); t.git(dir, 'commit', '-qm', 'largo', '--', 'largo.txt')
+  writeFileSync(join(dir, 'largo.txt'), Array.from({ length: 40 }, (_, i) => (i === 3 ? 'TRES' : i === 33 ? 'TREINTA' : `línea ${i}`)).join('\n') + '\n')
+  await t.open(dir)
+  await list('Sin preparar').getByRole('option', { name: /^largo\.txt/ }).click()
+  await page.getByRole('button', { name: 'Preparar bloque' }).nth(1).click()
+  await expect(page.getByText('Bloque preparado')).toBeVisible()
+  expect(t.git(dir, 'show', ':largo.txt')).toContain('TREINTA')
+  expect(t.git(dir, 'show', ':largo.txt')).not.toContain('TRES\n')
+  await page.getByRole('button', { name: 'Deshacer' }).click()
+  await expect.poll(() => t.git(dir, 'diff', '--cached', '--name-only', '--', 'largo.txt')).toBe('')
+
+  await list('Sin preparar').getByRole('option', { name: /^price\.ts/ }).dblclick()
+  await expect(page.getByRole('dialog', { name: 'Se sustituirá la versión preparada' })).toBeVisible()
+  await page.getByRole('button', { name: 'Cancelar' }).click()
+  expect(t.git(dir, 'show', ':price.ts')).toBe('export const price = 2\n')
+})
+
+test('un hook que rechaza conserva el mensaje; cerrar con borrador pregunta', async () => {
+  const page = await t.launch()
+  const dir = t.demo()
+  mkdirSync(join(dir, '.git/hooks'), { recursive: true })
+  writeFileSync(join(dir, '.git/hooks/pre-commit'), '#!/bin/sh\necho "<b>formato</b> incorrecto" >&2\nexit 1\n'); chmodSync(join(dir, '.git/hooks/pre-commit'), 0o755)
+  await t.open(dir)
+  await page.getByLabel('Asunto del commit').fill('no pasará')
+  await page.getByRole('button', { name: /Confirmar 2 archivos/ }).click()
+  await expect(page.getByRole('alert')).toContainText('<b>formato</b> incorrecto')
+  await page.screenshot({ path: join(shots, '05-error-hook.png') })
+  await expect(page.getByLabel('Asunto del commit')).toHaveValue('no pasará')
+  expect(t.git(dir, 'rev-list', '--count', 'HEAD').trim()).toBe('4')
+  await t.app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0]!.close() })
+  await expect(page.getByRole('dialog', { name: '¿Cerrar con un mensaje a medias?' })).toBeVisible()
+  await page.getByRole('button', { name: 'Cancelar' }).click()
+  await expect(page.getByLabel('Asunto del commit')).toHaveValue('no pasará')
+})
+
+test('un cambio externo se refleja sin perder el mensaje, y el commit obsoleto se rechaza', async () => {
+  const page = await t.launch()
+  const dir = t.demo()
+  await t.open(dir)
+  await page.getByLabel('Asunto del commit').fill('mensaje a medias')
+  // Se congela el sondeo para reproducir la carrera entre lo que se ve y lo que hay.
+  await t.app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0]!.emit('blur') })
+  t.git(dir, 'add', 'sample.bin')
+  await page.getByRole('button', { name: /Confirmar 2 archivos/ }).click()
+  await expect(page.getByText(/ha cambiado desde que lo estabas viendo/)).toBeVisible()
+  await expect(page.getByRole('button', { name: /Confirmar 3 archivos/ })).toBeVisible()
+  await expect(page.getByLabel('Asunto del commit')).toHaveValue('mensaje a medias')
+  expect(t.git(dir, 'rev-list', '--count', 'HEAD').trim()).toBe('4')
+  expect(existsSync(join(dir, '.git/index.lock'))).toBe(false)
+})

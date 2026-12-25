@@ -1,0 +1,200 @@
+import { z } from 'zod'
+import type { Result } from './errors'
+import type * as T from './types'
+
+/**
+ * Contrato IPC. Cada operación tiene método y esquema propios. No existe ningún canal que
+ * acepte un ejecutable, un cwd, argumentos de Git ni una ruta arbitraria. Lo que actúa sobre un
+ * repositorio lo nombra siempre: con varias pestañas, «el actual» no significa nada en el proceso principal.
+ */
+const id = z.string().min(1).max(200)
+const oid = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)
+const ref = z.string().min(6).max(1024).regex(/^refs\//)
+/** Extremo de una comparación: una ref completa o un OID completo. */
+const end = z.union([oid, ref])
+const context = z.strictObject({ repoId: id, generation: z.number().int().nonnegative() })
+const fileIds = z.array(id).min(1).max(200_000)
+const fileKey = z.strictObject({ fileId: id, side: z.enum(['index', 'worktree']) })
+const language = z.enum(['es', 'en'])
+const text = (max: number) => z.string().max(max)
+
+const preferencesPatch = z.strictObject({
+  theme: z.enum(['dark', 'light']).optional(),
+  diffStyle: z.enum(['unified', 'split']).optional(),
+  wrapLines: z.boolean().optional(),
+  layout: z.strictObject({ sidebar: z.number().min(0).max(2000), details: z.number().min(0).max(2000) }).optional(),
+  columns: z.strictObject({
+    graph: z.number().min(20).max(600).nullable(), author: z.number().min(40).max(600), date: z.number().min(40).max(600), oid: z.number().min(40).max(600),
+    hidden: z.array(z.enum(['author', 'date', 'oid'])).max(3)
+  }).optional(),
+  changes: z.strictObject({ share: z.number().min(0).max(1).nullable(), folded: z.enum(['index', 'worktree']).nullable() }).optional(),
+  refsView: z.enum(['tree', 'list']).optional(),
+  folds: z.strictObject({ path: text(4096), state: z.record(text(1100), z.boolean()).refine((r) => Object.keys(r).length <= 2000) }).optional()
+})
+
+export const requestSchemas = {
+  bootstrap: z.tuple([]),
+  setPreferences: z.tuple([preferencesPatch]),
+  locateGit: z.tuple([]),
+  copyText: z.tuple([text(200_000)]),
+  operationLog: z.tuple([]),
+  allowClose: z.tuple([]),
+
+  chooseRepository: z.tuple([]),
+  openRecent: z.tuple([id]),
+  removeRecent: z.tuple([id]),
+  confirmTrust: z.tuple([id]),
+  activateRepository: z.tuple([id.nullable()]),
+  closeRepository: z.tuple([id]),
+  refresh: z.tuple([id]),
+  chooseCloneParent: z.tuple([]),
+  clone: z.tuple([z.strictObject({ url: text(2048), parentToken: id, folder: text(255), operationId: id })]),
+  cancelOperation: z.tuple([id]),
+
+  historyStart: z.tuple([context]),
+  historyNext: z.tuple([id, id]),
+  historyCancel: z.tuple([id, id]),
+  inspectCommit: z.tuple([context, oid, z.number().int().min(0).max(1024)]),
+  readCommitDiff: z.tuple([context, oid, z.number().int().min(0).max(1024), text(32_768)]),
+  readDiff: z.tuple([context, fileKey]),
+
+  compare: z.tuple([context, end, end]),
+  compareFiles: z.tuple([context, oid, oid]),
+  readCompareDiff: z.tuple([context, oid, oid, text(32_768)]),
+  forecastMerge: z.tuple([context, end, end]),
+
+  stage: z.tuple([context, fileIds, z.boolean()]),
+  unstage: z.tuple([context, fileIds, z.boolean()]),
+  stageHunks: z.tuple([context, id, z.array(z.number().int().nonnegative()).min(1).max(5000)]),
+  unstageHunks: z.tuple([context, id, z.array(z.number().int().nonnegative()).min(1).max(5000)]),
+  undoIndex: z.tuple([context, id]),
+  preflight: z.tuple([context]),
+  commit: z.tuple([context, text(100_000)]),
+
+  discardFiles: z.tuple([context, fileIds]),
+  trashFiles: z.tuple([context, fileIds]),
+  planIgnore: z.tuple([context, fileIds, z.union([z.strictObject({ scope: z.enum(['file', 'folder', 'extension']) }), z.strictObject({ rules: text(20_000) })])]),
+  confirmIgnore: z.tuple([id, id]),
+  revealFile: z.tuple([context, id]),
+  copyFilePath: z.tuple([context, id]),
+
+  readConflict: z.tuple([context, id]),
+  saveConflict: z.tuple([context, id, id, z.array(z.array(text(100_000)).max(50_000).nullable()).max(5000)]),
+  resolveConflict: z.tuple([context, id, id]),
+  mergeInfo: z.tuple([context]),
+  finishMerge: z.tuple([context, text(100_000)]),
+  planMerge: z.tuple([context, ref, ref]),
+  confirmMerge: z.tuple([id, id, text(20_000).nullable()]),
+  planAbort: z.tuple([context]),
+  confirmAbort: z.tuple([id, id]),
+
+  createBranch: z.tuple([context, text(250), oid.nullable(), z.boolean()]),
+  switchBranch: z.tuple([context, ref]),
+  planStash: z.tuple([context]),
+  saveStash: z.tuple([context, text(200)]),
+  applyStash: z.tuple([context, oid]),
+
+  fetchRemote: z.tuple([context, id, id]),
+  pullFF: z.tuple([context, id]),
+  planPush: z.tuple([context, id.nullable(), z.strictObject({ ref, destinationRef: ref }).nullable()]),
+  confirmPush: z.tuple([id, id, id]),
+  verifyPush: z.tuple([id, id, id]),
+
+  planPr: z.tuple([context, ref, ref, z.strictObject({ base: id.nullable(), head: id.nullable() }), id]),
+  createPr: z.tuple([id, id, z.strictObject({ title: text(1000), body: text(65_536), draft: z.boolean() }), id]),
+  openGithub: z.tuple([id, id, z.enum(['pr', 'compare', 'cli'])]),
+
+  aiState: z.tuple([id.nullable()]),
+  aiConfigure: z.tuple([id.nullable(), z.strictObject({ enabled: z.boolean().optional(), model: text(120).optional(), language: language.optional() })]),
+  aiSetKey: z.tuple([id.nullable(), text(400)]),
+  aiClearKey: z.tuple([id.nullable()]),
+  previewMessage: z.tuple([context, language]),
+  generateMessage: z.tuple([id]),
+  copyMessageRequest: z.tuple([id]),
+  cancelMessage: z.tuple([id])
+} as const
+
+export type MethodName = keyof typeof requestSchemas
+export type MethodArgs<M extends MethodName> = z.infer<(typeof requestSchemas)[M]>
+
+export interface MethodResults {
+  bootstrap: T.Bootstrap
+  setPreferences: T.Preferences
+  locateGit: T.GitStatus
+  copyText: null
+  operationLog: T.OperationRecord[]
+  allowClose: null
+  chooseRepository: T.OpenOutcome
+  openRecent: T.OpenOutcome
+  removeRecent: T.RecentRepo[]
+  confirmTrust: T.OpenOutcome
+  activateRepository: null
+  closeRepository: null
+  refresh: T.RepoSnapshot
+  chooseCloneParent: { token: string; path: string } | null
+  clone: T.OpenOutcome
+  cancelOperation: null
+  historyStart: T.HistoryPage
+  historyNext: T.HistoryPage
+  historyCancel: null
+  inspectCommit: T.CommitDetails
+  readCommitDiff: T.DiffDoc
+  readDiff: T.DiffDoc
+  compare: T.Comparison
+  compareFiles: T.CompareFiles
+  readCompareDiff: T.DiffDoc
+  forecastMerge: T.MergeForecast
+  stage: T.IndexChange
+  unstage: T.IndexChange
+  stageHunks: T.IndexChange
+  unstageHunks: T.IndexChange
+  undoIndex: { review: string[] }
+  preflight: T.PreflightReport
+  commit: T.CommitOutcome
+  discardFiles: T.FileOutcome
+  trashFiles: T.FileOutcome
+  planIgnore: T.IgnorePlan
+  confirmIgnore: T.IgnoreOutcome
+  revealFile: null
+  copyFilePath: null
+  readConflict: T.ConflictDoc
+  saveConflict: null
+  resolveConflict: { review: string[] }
+  mergeInfo: T.MergeInfo
+  finishMerge: T.CommitOutcome
+  planMerge: T.MergePlan
+  confirmMerge: T.MergeOutcome
+  planAbort: T.AbortPlan
+  confirmAbort: T.AbortOutcome
+  createBranch: { name: string }
+  switchBranch: { name: string }
+  planStash: T.StashPlan
+  saveStash: { oid: string }
+  applyStash: null
+  fetchRemote: T.FetchOutcome
+  pullFF: T.PullOutcome
+  planPush: T.PushPlan
+  confirmPush: T.PushOutcome
+  verifyPush: T.PushCheck
+  planPr: T.PrPlan
+  createPr: T.PrCreated
+  openGithub: null
+  aiState: T.AiState
+  aiConfigure: T.AiState
+  aiSetKey: T.AiState
+  aiClearKey: T.AiState
+  previewMessage: T.AiPreview
+  generateMessage: T.AiSuggestion
+  copyMessageRequest: null
+  cancelMessage: null
+}
+
+export type TramaApi = {
+  [M in MethodName]: (...args: MethodArgs<M>) => Promise<Result<MethodResults[M]>>
+} & { onEvent: (listener: (event: T.AppEvent) => void) => () => void }
+
+export const METHOD_NAMES = Object.keys(requestSchemas) as MethodName[]
+export const CHANNEL_PREFIX = 'trama:'
+export const EVENT_CHANNEL = 'trama:event'
+/** Tamaño máximo aproximado de una petición del renderer. */
+export const MAX_REQUEST_BYTES = 12 * 1024 * 1024

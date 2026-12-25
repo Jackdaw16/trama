@@ -1,0 +1,117 @@
+# Genera los tres paquetes, los instala, los prueba y los desinstala. Sin firma de editor y sin crear ninguna Release.
+# La CI lo llama sin conservar nada. A mano, «conservar» deja los paquetes como artefactos durante 3 días.
+name: Paquetes de prueba
+"on":
+  workflow_call:
+    inputs:
+      destino: { type: string, default: todos }
+      conservar: { type: boolean, default: false }
+  workflow_dispatch:
+    inputs:
+      destino:
+        description: Sistema
+        type: choice
+        default: todos
+        options: [todos, windows, mac, fedora]
+      conservar:
+        description: Conservar los paquetes 3 días (cualquiera con cuenta de GitHub podrá descargarlos)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Instalador de Windows
+    if: inputs.destino == 'todos' || inputs.destino == 'windows'
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run dist:win
+      - name: Instalar en una ruta con espacios y tildes, probar y desinstalar
+        shell: pwsh
+        run: ./scripts/probar-instalador.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.conservar
+        with:
+          name: windows-x64-sin-firma
+          path: dist/Trama-*-instalador-x64.exe*
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with: { name: fallo-paquete-windows, path: test-results/, if-no-files-found: ignore, retention-days: 7 }
+
+  mac:
+    name: DMG de macOS
+    if: inputs.destino == 'todos' || inputs.destino == 'mac'
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run dist:mac:local
+      - name: Instalar desde el DMG y comprobar firma local y arquitecturas
+        run: |
+          set -euo pipefail
+          (cd dist && shasum -a 256 -c ./*.dmg.sha256)
+          vol="$(mktemp -d)"
+          hdiutil attach dist/*-mac-universal-local.dmg -mountpoint "$vol" -readonly -nobrowse
+          trap 'hdiutil detach "$vol"' EXIT
+          test -L "$vol/Applications"
+          ditto "$vol/Trama.app" /Applications/Trama.app
+          codesign --verify --deep --strict /Applications/Trama.app
+          lipo /Applications/Trama.app/Contents/MacOS/Trama -verify_arch x86_64 arm64
+          test -f /Applications/Trama.app/Contents/Resources/AVISOS-DE-TERCEROS.txt
+      - run: npm run smoke:mac -- --papelera
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.conservar
+        with:
+          name: mac-desarrollo-sin-notarizar
+          path: dist/*-mac-universal-local.dmg*
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with: { name: fallo-paquete-mac, path: test-results/, if-no-files-found: ignore, retention-days: 7 }
+
+  fedora:
+    name: RPM de Fedora
+    if: inputs.destino == 'todos' || inputs.destino == 'fedora'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: npm }
+      - run: sudo apt-get update && sudo apt-get install -y rpm desktop-file-utils
+      - run: npm ci
+      - run: npm run dist:fedora
+      - name: Instalar con DNF en un Fedora limpio, probar en X11 y en Wayland, y quitarlo
+        run: |
+          set -euo pipefail
+          # Ubuntu restringe los espacios de nombres de usuario que necesita el sandbox de Chromium. Fedora no lo hace.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          mkdir -p test-results && chmod 777 test-results
+          docker run --rm --shm-size=1g --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+            -v "$PWD:/trama:ro" -v "$PWD/test-results:/trama/test-results" -v "$(dirname "$(dirname "$(command -v node)")"):/node:ro" \
+            registry.fedoraproject.org/fedora:latest bash /trama/scripts/probar-rpm.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.conservar
+        with:
+          name: fedora-x86_64-sin-firma
+          path: dist/*.rpm*
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with: { name: fallo-paquete-fedora, path: test-results/, if-no-files-found: ignore, retention-days: 7 }

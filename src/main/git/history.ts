@@ -1,0 +1,176 @@
+import { randomUUID } from 'node:crypto'
+import type { CommitRow, HistoryPage } from '../../shared/types'
+import { AppError } from './app-error'
+import { classifyFailure } from './classify'
+import type { GitRunner, GitStream } from './exec'
+import { LOG_FORMAT, LogParser } from './parse-log'
+import type { Repo } from './repo'
+
+export const PAGE_SIZE = 400
+export const IDLE_MS = 60_000
+
+export function historyArgs(hasHead: boolean): string[] {
+  return [
+    'log', '--topo-order', '--branches', '--tags', '--remotes', ...(hasHead ? ['HEAD'] : []),
+    '--no-color', '--no-decorate', '--no-show-signature', '--no-notes', '-z', LOG_FORMAT, '--'
+  ]
+}
+
+/**
+ * Una sesión de historial es un único `git log` leído por lotes. Git se detiene solo cuando la
+ * tubería se llena, así que nada se acumula si la interfaz deja de pedir páginas.
+ */
+class HistorySession {
+  readonly id = randomUUID()
+  #stream: GitStream | null = null
+  #iterator: AsyncGenerator<Buffer, void, void> | null = null
+  #parser = new LogParser()
+  #ready: CommitRow[] = []
+  #ended = false
+  #delivered = 0
+  #lastOid = ''
+  #idle: NodeJS.Timeout | undefined
+  #busy: Promise<unknown> = Promise.resolve()
+
+  constructor(
+    private readonly runner: GitRunner,
+    private readonly repo: Repo,
+    private readonly hasTips: boolean,
+    private readonly hasHead: boolean,
+    private readonly refsKey: string,
+    private readonly shallow: string[],
+    private readonly idleMs: number
+  ) {}
+
+  next(): Promise<HistoryPage> {
+    const page = this.#busy.then(() => this.#read())
+    this.#busy = page.catch(() => undefined)
+    return page
+  }
+
+  async #read(): Promise<HistoryPage> {
+    clearTimeout(this.#idle)
+    const page = (rows: CommitRow[], done: boolean): HistoryPage => ({ cursor: this.id, rows, done, refsKey: this.refsKey, shallow: this.shallow })
+    if (!this.hasTips || (this.#ended && this.#ready.length === 0)) return page([], true)
+    if (!this.#ended && !this.#stream) {
+      this.#open()
+      if (this.#delivered > 0) await this.#resume()
+    }
+    await this.#fill(PAGE_SIZE + 1)
+    const rows = this.#ready.splice(0, PAGE_SIZE)
+    this.#delivered += rows.length
+    this.#lastOid = rows.at(-1)?.oid ?? this.#lastOid
+    const done = this.#ended && this.#ready.length === 0
+    if (!done && !this.#ended) {
+      this.#idle = setTimeout(() => this.#release(), this.idleMs)
+      this.#idle.unref?.()
+    }
+    return page(rows, done)
+  }
+
+  #open(): void {
+    this.#stream = this.runner.stream({ cwd: this.repo.root, args: historyArgs(this.hasHead) })
+    this.#iterator = this.#stream.stdout
+    this.#parser = new LogParser()
+    this.#ready = []
+  }
+
+  async #fill(count: number): Promise<void> {
+    while (this.#ready.length < count && !this.#ended && this.#iterator && this.#stream) {
+      const step = await this.#iterator.next()
+      if (!step.done) {
+        this.#ready.push(...this.#parser.push(step.value))
+        continue
+      }
+      const { code, stderr } = await this.#stream.done
+      if (code !== 0) throw classifyFailure({ code: code ?? -1, stderr }, 'Git no ha podido leer el historial.')
+      this.#ready.push(...this.#parser.end())
+      this.#ended = true
+      this.#stream = null
+      this.#iterator = null
+    }
+  }
+
+  /** Tras liberar el proceso por inactividad, avanza hasta el mismo punto y comprueba que coincide. */
+  async #resume(): Promise<void> {
+    let skipped = 0
+    let last = ''
+    while (skipped < this.#delivered) {
+      await this.#fill(1)
+      const take = this.#ready.splice(0, this.#delivered - skipped)
+      if (take.length === 0) break
+      skipped += take.length
+      last = take.at(-1)!.oid
+    }
+    if (skipped !== this.#delivered || last !== this.#lastOid) {
+      this.close()
+      throw new AppError('HISTORY_CHANGED', 'El historial ha cambiado. Se vuelve a cargar desde el principio.')
+    }
+  }
+
+  #release(): void {
+    this.#stream?.cancel()
+    this.#stream = null
+    this.#iterator = null
+    this.#ready = []
+  }
+
+  /** Termina el proceso sin perder la posición: la página siguiente lo reanuda en el mismo punto. */
+  pause(): void {
+    this.#busy = this.#busy.then(() => { if (!this.#ended) this.#release() })
+  }
+
+  close(): void {
+    clearTimeout(this.#idle)
+    this.#release()
+    this.#ended = true
+  }
+}
+
+export class HistoryReader {
+  readonly #sessions = new Map<string, HistorySession>()
+
+  constructor(private readonly runner: GitRunner, private readonly repo: Repo, private readonly idleMs = IDLE_MS) {}
+
+  async start(options: { hasTips: boolean; hasHead: boolean; refsKey: string; shallow: string[] }): Promise<HistoryPage> {
+    this.closeAll()
+    const session = new HistorySession(this.runner, this.repo, options.hasTips, options.hasHead, options.refsKey, options.shallow, this.idleMs)
+    this.#sessions.set(session.id, session)
+    return this.#track(session)
+  }
+
+  async next(cursor: string): Promise<HistoryPage> {
+    const session = this.#sessions.get(cursor)
+    if (!session) throw new AppError('CURSOR_EXPIRED', 'Esta lectura del historial ya no está vigente.')
+    return this.#track(session)
+  }
+
+  async #track(session: HistorySession): Promise<HistoryPage> {
+    try {
+      const page = await session.next()
+      if (!this.#sessions.has(session.id)) throw new AppError('CURSOR_EXPIRED', 'Esta lectura del historial ya no está vigente.')
+      if (page.done) this.cancel(session.id)
+      return page
+    } catch (error) {
+      this.cancel(session.id)
+      throw error
+    }
+  }
+
+  cancel(cursor: string): void {
+    this.#sessions.get(cursor)?.close()
+    this.#sessions.delete(cursor)
+  }
+
+  pauseAll(): void {
+    for (const s of this.#sessions.values()) s.pause()
+  }
+
+  closeAll(): void {
+    for (const id of [...this.#sessions.keys()]) this.cancel(id)
+  }
+
+  get size(): number {
+    return this.#sessions.size
+  }
+}

@@ -1,0 +1,248 @@
+import { createContext, use } from 'react'
+import { create, createStore, useStore, type StoreApi } from 'zustand'
+import type { ErrorInfo } from '../../../shared/errors'
+import type {
+  AiLanguage, AiPreview, AiSuggestion, Bootstrap, CommitDetails, CommitRow, CompareFiles, Comparison, Context, DiffSide, MergeForecast, PushCheck, PushPlan, RepoSnapshot, UndoToken
+} from '../../../shared/types'
+import { GraphModel } from '@/features/history/layout'
+import { toInfo } from '@/lib/api'
+
+/**
+ * Estado de la interfaz. Lo común a la ventana vive en `useShell`; todo lo que pertenece a un proyecto, en su
+ * `RepoTab`. Las acciones reciben la pestaña desde el clic y solo escriben en ella: una respuesta tardía no
+ * puede caer en otra. Nada de esto se guarda en disco.
+ */
+export type View = 'history' | 'changes' | 'compare'
+export interface Draft { subject: string; body: string }
+export interface Notice {
+  id: number
+  tone: 'ok' | 'warn' | 'error'
+  title: string
+  /** Explicación nuestra. */
+  text?: string
+  /** Salida de Git o lista de rutas, tal cual. */
+  detail?: string
+  action?: { label: string; run: () => void }
+  sticky: boolean
+}
+export type TransportKind = 'fetch' | 'pull' | 'push' | 'verify' | 'clone' | 'pr'
+export interface Transport { id: string; kind: TransportKind; phase: string; percent: number | null }
+
+interface Confirm { kind: 'confirm'; title: string; body: string; files?: string[]; confirm: string; danger?: boolean; run: () => void }
+/** Diálogos de la ventana. Mientras hay uno abierto no se cambia de pestaña. */
+export type ShellDialog =
+  | { kind: 'trust'; requestId: string; path: string; root: string; widened: boolean; reason: 'new' | 'moved' }
+  | { kind: 'clone' } | { kind: 'settings' } | { kind: 'log' } | { kind: 'palette' } | { kind: 'shortcuts' } | Confirm
+/** Diálogos de un proyecto. Se quedan en su pestaña: al volver siguen donde estaban. */
+export type TabDialog =
+  | { kind: 'branch'; start: string | null; label: string | null }
+  /** `back`: diálogo al que se vuelve al acabar o al cancelar. */
+  | { kind: 'stash'; back?: TabDialog }
+  | { kind: 'apply-stash'; oid: string; title: string }
+  | { kind: 'push'; publish?: Publish; back?: TabDialog }
+  | { kind: 'assistant' }
+  | { kind: 'pick'; other: End | null; goal?: Goal }
+  /** Texto suelto de una comparación que no es entre ramas. */
+  | { kind: 'draft' }
+  | { kind: 'pr'; route: Route }
+  /** `via`: se soltó sobre esta rama remota y se fusiona en la local que la sigue. */
+  | { kind: 'merge'; route: Route; via?: End }
+  | { kind: 'abort' }
+  | { kind: 'ignore'; files: { id: string; path: string }[]; context: Context }
+  | Confirm
+
+/** Qué se va a hacer con la rama que se elija. Sin nada, comparar. */
+export type Goal = 'route' | 'merge' | 'pr'
+/** De dónde salen los cambios y quién los recibe. Siempre referencias completas de este repositorio. */
+export interface Route { source: End; target: End }
+/** Publicar una rama concreta en un destino concreto, esté activa o no. */
+export interface Publish { ref: string; destinationRef: string; remote: string }
+
+/** Extremo elegido en la interfaz para comparar: una ref completa o un OID. */
+export interface End { end: string; label: string; kind: 'branch' | 'remote' | 'tag' | 'commit' }
+
+export interface PushFlow { remote: string | null; publish: Publish | null; plan: PushPlan | null; error: ErrorInfo | null; check: PushCheck | null }
+export interface AssistantFlow {
+  language: AiLanguage
+  preview: AiPreview | null
+  suggestion: AiSuggestion | null
+  error: ErrorInfo | null
+  waiting: boolean
+  /** Borrador al pedir la sugerencia: si cambia mientras tanto, no se pisa sin avisar. */
+  asked: string
+}
+export interface CompareState {
+  target: End
+  source: End
+  data: Comparison | null
+  error: ErrorInfo | null
+  mode: 'contributes' | 'states'
+  files: Partial<Record<'contributes' | 'states', CompareFiles>>
+  filesError: ErrorInfo | null
+  forecast: MergeForecast | null
+  forecastError: ErrorInfo | null
+  file: string | null
+}
+/** Decisiones sobre un archivo en conflicto, todavía sin escribir en el disco. */
+export interface Resolution { key: string; ids: string[]; picks: (Pick | null)[] }
+export type PickSource = 'ours' | 'theirs' | 'both' | 'reversed' | 'edit'
+/** `from: null` es un tramo sin decidir que conserva lo que se escribió en él. */
+export interface Pick { from: PickSource | null; text: string; written: string | null }
+/** Cómo estaba el repositorio al dejar la pestaña, para contar al volver qué ha cambiado. */
+export interface Away { oid: string | null; branch: string | null; files: ReadonlyMap<string, string>; where: string }
+
+export interface TabState {
+  snapshot: RepoSnapshot
+  lost: { code: string; message: string } | null
+  view: View
+  /** Archivo abierto en Cambios. La ruta permite seguirlo si su registro cambia de tipo. */
+  file: { fileId: string; side: DiffSide; path: string } | null
+  /** Bloques elegidos en la diferencia abierta. Solo valen para ese contenido exacto. */
+  picked: { key: string; hunks: number[] } | null
+  /** Un borrador por rama: cambiar de rama nunca arrastra el mensaje de otra. */
+  drafts: Readonly<Record<string, Draft>>
+  /** Escritura local en curso. Bloquea los botones para que un doble clic no la repita. */
+  busy: string | null
+  transport: Transport | null
+  dialog: TabDialog | null
+  notices: Notice[]
+  /** Aviso llegado mientras la pestaña no estaba a la vista. */
+  unseen: Notice['tone'] | null
+  undo: UndoToken | null
+  push: PushFlow | null
+  /** Envío cuyo resultado no se conoce. Se recuerda hasta comprobarlo o descartarlo. */
+  uncertain: PushPlan | null
+  assistant: AssistantFlow | null
+  /** Extremo marcado con «Seleccionar para comparar». */
+  marked: End | null
+  /** Menú de lo que se puede hacer con dos ramas, donde se soltó una sobre otra. */
+  route: (Route & { x: number; y: number }) | null
+  compare: CompareState | null
+  resolutions: Readonly<Record<string, Resolution | undefined>>
+  /** Tramos con marcas de cada archivo en conflicto, para la versión del disco que se leyó. */
+  marks: Readonly<Record<string, { worktreeKey: string; total: number } | undefined>>
+  /** Mensaje de la fusión en curso si se ha editado; null usa el que propone Git. */
+  mergeMessage: string | null
+  away: Away | null
+}
+
+export interface HistoryState {
+  refsKey: string | null
+  rows: CommitRow[]
+  graph: GraphModel
+  index: Map<string, number>
+  shallow: Set<string>
+  cursor: string | null
+  done: boolean
+  loading: boolean
+  error: ErrorInfo | null
+  selected: string | null
+  parentIndex: number
+  details: CommitDetails | null
+  detailsError: ErrorInfo | null
+  /** Archivo histórico abierto en el centro. */
+  file: string | null
+  /** Búsqueda incremental de una punta que aún no se ha cargado. */
+  seeking: { oid: string; label: string } | null
+  /** Orden de desplazar la lista hasta un commit. `tick` permite repetir el mismo destino. */
+  reveal: { oid: string; tick: number } | null
+  query: string
+  follow: boolean
+  /** Primera fila visible. Se guarda por OID para que los commits nuevos no muevan la lista. */
+  anchor: { oid: string; offset: number } | null
+}
+
+export const blankHistory = (): HistoryState => ({
+  refsKey: null, rows: [], graph: new GraphModel(), index: new Map(), shallow: new Set(), cursor: null, done: false, loading: false, error: null,
+  selected: null, parentIndex: 0, details: null, detailsError: null, file: null, seeking: null, reveal: null, query: '', follow: false, anchor: null
+})
+
+/** Un proyecto abierto. */
+export class RepoTab {
+  readonly id: string
+  readonly path: string
+  readonly store: StoreApi<TabState>
+  readonly history: StoreApi<HistoryState>
+  /** Restos de la interfaz: scroll, filtros, última diferencia. Solo en memoria. */
+  readonly memory = new Map<string, unknown>()
+  /** Lectura de historial vigente: una respuesta de otra se descarta. */
+  reading = 0
+  loadingMore: Promise<void> | null = null
+
+  constructor(snapshot: RepoSnapshot) {
+    this.id = snapshot.repoId
+    this.path = snapshot.path
+    this.history = createStore<HistoryState>()(blankHistory)
+    this.store = createStore<TabState>()(() => ({
+      snapshot, lost: null, view: snapshot.files.length > 0 ? 'changes' : 'history', file: null, picked: null, drafts: {}, busy: null, transport: null, dialog: null,
+      notices: [], unseen: null, undo: null, push: null, uncertain: null, assistant: null, marked: null, route: null, compare: null, resolutions: {}, marks: {}, mergeMessage: null, away: null
+    }))
+  }
+
+  get state(): TabState { return this.store.getState() }
+  set(patch: Partial<TabState> | ((s: TabState) => Partial<TabState>)): void { this.store.setState(patch) }
+  get context(): Context { return { repoId: this.id, generation: this.state.snapshot.generation } }
+}
+
+interface ShellState {
+  boot: Bootstrap | null
+  tabs: readonly RepoTab[]
+  active: string | null
+  dialog: ShellDialog | null
+  /** Avisos sin proyecto: la bienvenida o un fallo al abrir. */
+  notices: Notice[]
+  opening: boolean
+  /** Solo para clonar, que todavía no tiene pestaña. */
+  transport: Transport | null
+}
+export const useShell = create<ShellState>()(() => ({ boot: null, tabs: [], active: null, dialog: null, notices: [], opening: false, transport: null }))
+export const shell = useShell.getState
+
+export const findTab = (id: string): RepoTab | undefined => shell().tabs.find((t) => t.id === id)
+export const activeTab = (): RepoTab | null => { const { active } = shell(); return active === null ? null : (findTab(active) ?? null) }
+export const isActive = (tab: RepoTab): boolean => shell().active === tab.id
+
+// ── Acceso desde los componentes ───────────────────────────────────────────
+export const TabContext = createContext<RepoTab | null>(null)
+export function useRepoTab(): RepoTab {
+  const tab = use(TabContext)
+  if (!tab) throw new Error('Falta la pestaña')
+  return tab
+}
+export const useTab = <T,>(selector: (s: TabState) => T): T => useStore(useRepoTab().store, selector)
+export const useHistory = <T,>(selector: (s: HistoryState) => T): T => useStore(useRepoTab().history, selector)
+export const useSnapshot = (): RepoSnapshot => useTab((s) => s.snapshot)
+
+// ── Avisos y diálogos ──────────────────────────────────────────────────────
+let noticeId = 0
+/** Los avisos se quedan en el proyecto que los produjo. El tiempo de los que se cierran solos corre a la vista. */
+export function notify(tab: RepoTab | null, notice: Omit<Notice, 'id' | 'sticky'> & { sticky?: boolean }): void {
+  const next: Notice = { ...notice, id: ++noticeId, sticky: notice.sticky ?? notice.tone === 'error' }
+  // Un aviso de éxito releva al anterior: lo ya hecho no compite con lo que se acaba de hacer.
+  const superseded = (n: Notice): boolean => (n.title === next.title && n.tone === next.tone) || (n.tone === 'ok' && !n.sticky && !n.action && next.tone === 'ok')
+  const add = (list: Notice[]): Notice[] => [...list.filter((n) => !superseded(n)).slice(-3), next]
+  if (!tab) { useShell.setState((s) => ({ notices: add(s.notices) })); return }
+  tab.set((s) => ({ notices: add(s.notices), ...(isActive(tab) ? {} : { unseen: worst(s.unseen, next.tone) }) }))
+}
+const RANK = { ok: 0, warn: 1, error: 2 }
+const worst = (a: Notice['tone'] | null, b: Notice['tone']): Notice['tone'] => (a !== null && RANK[a] > RANK[b] ? a : b)
+export function dismiss(tab: RepoTab | null, id: number): void {
+  const without = (list: Notice[]): Notice[] => list.filter((n) => n.id !== id)
+  if (tab) tab.set((s) => ({ notices: without(s.notices) }))
+  else useShell.setState((s) => ({ notices: without(s.notices) }))
+}
+export function report(tab: RepoTab | null, error: unknown): ErrorInfo {
+  const info = toInfo(error)
+  if (info.code === 'CANCELLED') return info
+  if (info.code === 'STALE_STATE') notify(tab, { tone: 'warn', title: info.message })
+  else notify(tab, { tone: 'error', title: info.message, ...(info.detail ? { detail: info.detail } : {}) })
+  return info
+}
+
+export const openShell = (dialog: ShellDialog): void => useShell.setState({ dialog })
+export const closeShell = (): void => useShell.setState({ dialog: null })
+export const openDialog = (tab: RepoTab, dialog: TabDialog): void => tab.set({ dialog })
+export function closeDialog(tab: RepoTab): void {
+  for (const key of tab.memory.keys()) if (key.startsWith('dialog:')) tab.memory.delete(key)
+  tab.set({ dialog: null })
+}

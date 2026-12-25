@@ -1,0 +1,54 @@
+appId: es.trama.escritorio
+productName: Trama
+copyright: Trama
+directories: { buildResources: build, output: dist }
+# Todo va compilado en `out`: no hay node_modules, fuentes ni pruebas dentro del paquete.
+files: ['out/**', 'package.json', '!node_modules']
+extraResources:
+  - { from: AVISOS-DE-TERCEROS.txt, to: AVISOS-DE-TERCEROS.txt }
+asar: true
+npmRebuild: false
+publish: null
+electronLanguages: [es, en-US]
+# Puertas de Electron que esta aplicación no necesita, cerradas en el binario.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  enableCookieEncryption: true
+  grantFileProtocolExtraPrivileges: false
+win:
+  target: [{ target: nsis, arch: [x64] }]
+  icon: build/icon.ico
+  executableName: Trama
+nsis:
+  artifactName: Trama-${version}-instalador-x64.${ext}
+  # Por usuario, sin permisos de administrador, y con carpeta a elegir.
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  packElevateHelper: false
+  allowToChangeInstallationDirectory: true
+  installerLanguages: [es_ES]
+  language: '3082'
+  shortcutName: Trama
+  uninstallDisplayName: Trama
+  createDesktopShortcut: false
+  # Desinstalar quita la aplicación. Las preferencias se conservan y los repositorios nunca se tocan.
+  deleteAppDataOnUninstall: false
+mac:
+  category: public.app-category.developer-tools
+  icon: build/icon.png
+  target: [dir]
+  hardenedRuntime: true
+  entitlements: packaging/entitlements.mac.plist
+  entitlementsInherit: packaging/entitlements.mac.plist
+  # scripts/dist-mac.mjs controla notarytool y valida los tickets del .app y el .dmg.
+  notarize: false
+linux:
+  executableName: trama
+  target: [dir]
+  icon: build/icon.png
+  category: Development

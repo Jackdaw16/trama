@@ -1,0 +1,111 @@
+{
+  "equipo": {
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz × 2",
+    "ram": "8 GiB",
+    "sistema": "linux 6.18.44-fc-v5705",
+    "git": "git version 2.56.1",
+    "node": "v24.24.0",
+    "pasadas": 5
+  },
+  "git log, primeras 400 filas (ms)": {
+    "lineal": 583,
+    "ramas": 574
+  },
+  "arranque hasta interfaz usable (ms)": {
+    "primero": 759,
+    "mediana": 655
+  },
+  "abrir en caliente (ms)": {
+    "lineal": {
+      "proyecto usable (mediana)": 130,
+      "primera página pintada (mediana)": 742,
+      "primera pasada": 924
+    },
+    "ramas": {
+      "proyecto usable (mediana)": 113,
+      "primera página pintada (mediana)": 744,
+      "primera pasada": 754
+    }
+  },
+  "desplazamiento por 30 ramas a 1080p": {
+    "filas montadas (máx.)": 55,
+    "fotograma mediano (ms)": 17,
+    "fotograma p95 (ms)": 28.3,
+    "tareas > 100 ms": 0,
+    "tarea más larga (ms)": 55,
+    "commits recorridos": 8400
+  },
+  "memoria con recolección forzada (MB)": {
+    "inicial": {
+      "main": 169,
+      "renderer": 166,
+      "heap": 7
+    },
+    "tras recorrer 8 400 commits y cerrar": {
+      "main": 171,
+      "renderer": 177,
+      "heap": 7.6
+    },
+    "tras 5 ciclos más": {
+      "main": 170,
+      "renderer": 170,
+      "heap": 7.7
+    },
+    "tras 15": {
+      "main": 174,
+      "renderer": 172,
+      "heap": 7.9
+    }
+  },
+  "5 000 archivos modificados": {
+    "archivos": "5002",
+    "recorrer 60 archivos (ms)": 1131,
+    "hasta el último diff (ms)": 1177,
+    "tareas > 100 ms": 0,
+    "filas montadas": 45
+  },
+  "parche de 18 000 líneas, hasta verlo (ms)": 188,
+  "archivo por encima del límite, hasta el aviso (ms)": 204,
+  "preparar 5 002 archivos con comprobación (ms)": 1798,
+  "procesos Git vivos al terminar": 0,
+  "varias pestañas": {
+    "memoria (MB)": {
+      "sin pestañas": {
+        "main": 248,
+        "renderer": 286,
+        "heap": 12.2
+      },
+      "1 abierta": {
+        "main": 251,
+        "renderer": 275,
+        "heap": 11.9
+      },
+      "4 abiertas": {
+        "main": 246,
+        "renderer": 256,
+        "heap": 14.4
+      },
+      "8 abiertas": {
+        "main": 241,
+        "renderer": 243,
+        "heap": 15.2
+      }
+    },
+    "volver a una pestaña, hasta ver sus filas (ms)": {
+      "mediana": 74,
+      "peor caso": 143,
+      "cambios": 20
+    },
+    "12 s en reposo con 8 abiertas": {
+      "procesos Git vistos": 10,
+      "proyectos consultados": []
+    },
+    "proyectos": 8,
+    "tras cerrar las 8": {
+      "main": 188,
+      "renderer": 192,
+      "heap": 11.4,
+      "procesos Git": 0
+    }
+  }
+}

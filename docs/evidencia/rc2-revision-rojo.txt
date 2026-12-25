@@ -1,0 +1,52 @@
+ RUN  v5.1.2 <proyecto>
+ ❯ |integration| tests/integration/rc2-review.test.ts (3 tests | 2 failed) 500ms
+   × no confirma silenciosamente un archivo preparado por otro cliente 154ms
+   × identifica bases distintas con ambos lados idénticos en merge 170ms
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  |integration| tests/integration/rc2-review.test.ts > no confirma silenciosamente un archivo preparado por otro cliente
+AssertionError: expected 'first.txt\nother.txt' to be 'first.txt' // Object.is equality
+- Expected
++ Received
+  first.txt
++ other.txt
+ ❯ tests/integration/rc2-review.test.ts:40:75
+     38|   } else {
+     39|     expect(box.head(d)).toBe(result.value.oid)
+     40|     expect(box.git(d, 'show', '--format=', '--name-only', 'HEAD').trim…
+       |                                                                           ^
+     41|     expect(box.git(d, 'show', 'HEAD:first.txt')).toBe('2\n')
+     42|     expect(box.git(d, 'diff', '--cached', '--name-only').trim()).toBe(…
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+ FAIL  |integration| tests/integration/rc2-review.test.ts > identifica bases distintas con ambos lados idénticos en merge
+AssertionError: expected [ [ [ 'original A' ], …(1) ], …(1) ] to deeply equal [ [ [ 'original A' ], …(1) ], …(1) ]
+- Expected
++ Received
+@@ -2,14 +2,14 @@
+    [
+      [
+        "original A",
+      ],
+      [
+-       "original B",
++       "original A",
+      ],
+    ],
+    [
+      [
+-       "original B",
++       "original A",
+      ],
+    ],
+  ]
+ ❯ tests/integration/rc2-review.test.ts:71:39
+     69|   await s.saveConflict(ctx(s), id, before.key, [['ok'], null])
+     70|   const after = await read()
+     71|   expect([before.bases, after.bases]).toEqual([
+       |                                       ^
+     72|     [['original A'], ['original B']], [['original B']]
+     73|   ])
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+ Test Files  1 failed (1)
+      Tests  2 failed | 1 passed (3)
+   Start at  10:52:56
+   Duration  1.01s (tests 57%, transform 36%, import 7%)
