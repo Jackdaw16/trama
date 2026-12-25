@@ -6,7 +6,7 @@ afterEach(() => { document.body.replaceChildren() })
 
 it('los atajos se escriben como en cada sistema', () => {
   for (const platform of ['win32', 'linux', undefined]) expect(SHORTCUTS.map(([keys]) => shortcut(keys, platform))).toEqual(SHORTCUTS.map(([keys]) => keys))
-  expect(SHORTCUTS.map(([keys]) => shortcut(keys, 'darwin'))).toEqual(['⌘K', '⌘O', '⌘R', '⌘1, 2, 3', 'Ctrl Tab', '⌘W', '⌘ Intro', '← →', 'Mayús F10', '⌘Z', '↑ ↓', 'Espacio', 'Mayús + clic', 'Esc'])
+  expect(SHORTCUTS.map(([keys]) => shortcut(keys, 'darwin'))).toEqual(['⌘K', '⌘O', '⌘R', '⌘1, 2, 3, 4', 'Ctrl Tab', '⌘W', '⌘ Intro', '← →', 'Mayús F10', '⌘Z', '↑ ↓', 'Espacio', 'Mayús + clic', 'Esc'])
   expect(shortcut('Ctrl+Z', 'darwin')).toBe('⌘Z')
 })
 

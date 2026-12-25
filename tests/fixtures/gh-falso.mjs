@@ -4,6 +4,7 @@
  */
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
+import { command, issues } from './gh-tareas.mjs'
 
 const [file, ...args] = process.argv.slice(2)
 const state = JSON.parse(readFileSync(file, 'utf8'))
@@ -12,11 +13,13 @@ const input = args.includes('--input') ? readFileSync(0, 'utf8') : ''
 appendFileSync(`${file}.log`, `${JSON.stringify({ args, input: input ? JSON.parse(input) : null, cwd: process.cwd(), env: Object.keys(process.env).filter((k) => /^(GH_|GIT_|ANTHROPIC)/.test(k)) })}\n`)
 
 const out = (body, status = 200) => {
-  process.stdout.write(JSON.stringify(body))
+  // Escribir y salir a la vez cortaría una respuesta larga.
+  writeFileSync(1, JSON.stringify(body))
   if (status < 400) process.exit(0)
   process.stderr.write(`gh: ${body.message} (HTTP ${status})\n`); process.exit(1)
 }
 const broken = (text) => { process.stderr.write(`${text}\n`); process.exit(1) }
+command({ args, state, out, broken })
 if (args[0] !== 'api' || args[1] !== '--hostname' || args[2] !== 'github.com' || args[3] !== '--method') broken('argumentos inesperados')
 if (!state.login) { process.stderr.write('To get started with GitHub CLI, please run:  gh auth login\n'); process.exit(4) }
 if (state.mode === 'sin red') broken('error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com')
@@ -25,7 +28,7 @@ const [method, endpoint] = [args[4], args[5]]
 const { pathname, searchParams } = new URL(`https://api.github.com/${endpoint}`)
 const parts = pathname.slice(1).split('/').map(decodeURIComponent)
 if (endpoint === 'user') out({ login: state.login })
-const slug = Object.keys(state.repos).find((k) => k.toLowerCase() === `${parts[1]}/${parts[2]}`.toLowerCase())
+const slug = Object.keys(state.repos).find((k) => [k, state.repos[k].name].some((n) => n?.toLowerCase() === `${parts[1]}/${parts[2]}`.toLowerCase()))
 const repo = state.repos[slug]
 if (!repo) out({ message: 'Not Found' }, 404)
 const full = repo.name ?? slug
@@ -33,7 +36,8 @@ const git = (...a) => execFileSync('git', a, { cwd: repo.dir, encoding: 'utf8', 
 const sha = (r, branch) => { try { return execFileSync('git', ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { cwd: r.dir, encoding: 'utf8' }).trim() } catch { return null } }
 const rest = parts.slice(3)
 
-if (method === 'GET' && rest.length === 0) out({ full_name: full, fork: Boolean(repo.source), ...(repo.source ? { source: { full_name: repo.source } } : {}), archived: Boolean(repo.archived) })
+if (method === 'GET' && rest.length === 0) out({ full_name: full, fork: Boolean(repo.source), ...(repo.source ? { source: { full_name: repo.source } } : {}), archived: Boolean(repo.archived), id: repo.id ?? 1, default_branch: repo.main ?? 'main', has_issues: !repo.sinIssues, permissions: repo.permissions ?? { push: true, triage: true, pull: true } })
+if (rest[0] === 'issues') await issues({ method, rest, repo, full, state, save, out, broken, searchParams, input: input ? JSON.parse(input) : null })
 if (method === 'GET' && rest[0] === 'git') {
   const branch = rest.slice(3).join('/')
   const oid = sha(repo, branch)
@@ -47,6 +51,7 @@ if (method === 'GET' && rest[0] === 'compare') {
 }
 if (method === 'GET' && rest[0] === 'pulls') {
   if (state.mode === 'lista prohibida') out({ message: 'Resource not accessible by personal access token' }, 403)
+  if (searchParams.get('state') === 'all') out(state.pulls.filter((p) => p.base.repo.full_name === full && `${p.head.repo.full_name.split('/')[0]}:${p.head.ref}` === searchParams.get('head')).toReversed())
   // La API de verdad filtra por dueño y rama, no por repositorio: el resto le toca a Trama.
   out(state.pulls.filter((p) => p.state === 'open' && p.base.repo.full_name === full && `${p.head.repo.full_name.split('/')[0]}:${p.head.ref}` === searchParams.get('head') && p.base.ref === searchParams.get('base')))
 }

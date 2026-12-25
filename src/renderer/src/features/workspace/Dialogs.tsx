@@ -17,6 +17,9 @@ import { AbortDialog, MergeDialog } from '../compare/MergeDialog'
 import { PickDialog } from '../compare/PickDialog'
 import { DraftDialog, PrDialog } from '../compare/PrDialog'
 import { DragHint, RouteMenu } from '../compare/RouteMenu'
+import { SpaceDialog } from '../tasks/SpaceDialog'
+import { StartDialog } from '../tasks/StartDialog'
+import { TaskDialog } from '../tasks/TaskDialog'
 import { Palette } from './Palette'
 import { ThreadProgress } from './ThreadProgress'
 
@@ -61,6 +64,9 @@ function TabDialogs() {
     case 'abort': return <AbortDialog />
     case 'ignore': return <IgnoreDialog files={dialog.files} context={dialog.context} />
     case 'assistant': return <AssistantDialog />
+    case 'task-space': return <SpaceDialog />
+    case 'task-edit': return <TaskDialog key={dialog.key} task={dialog.key} />
+    case 'task-start': return <StartDialog key={dialog.key} task={dialog.key} />
     default: return null
   }
 }
@@ -308,7 +314,7 @@ function LogDialog() {
 }
 
 export const SHORTCUTS: [string, string][] = [
-  ['Ctrl K', 'Buscar ramas, archivos, commits y acciones'], ['Ctrl O', 'Abrir repositorio'], ['Ctrl R', 'Actualizar el estado'], ['Ctrl 1, 2, 3', 'Historial, Cambios y Comparar'],
+  ['Ctrl K', 'Buscar ramas, archivos, commits y acciones'], ['Ctrl O', 'Abrir repositorio'], ['Ctrl R', 'Actualizar el estado'], ['Ctrl 1, 2, 3, 4', 'Historial, Cambios, Comparar y Tareas'],
   ['Ctrl Tab', 'Proyecto siguiente; con Mayús, el anterior'], ['Ctrl W', 'Cerrar la pestaña del proyecto'],
   ['Ctrl Intro', 'Confirmar, desde el mensaje'], ['← →', 'Plegar y abrir carpetas de ramas'], ['Mayús F10', 'Menú del archivo, la rama o el commit elegido'], ['Ctrl Z', 'Deshacer la última preparación, fuera de campos de texto'], ['↑ ↓', 'Moverse por listas'], ['Espacio', 'Preparar o retirar el archivo elegido'], ['Mayús + clic', 'Elegir varios archivos'], ['Esc', 'Cerrar el diálogo o volver']
 ]

@@ -16,6 +16,8 @@ import { closeTab, cycleTab, handleEvent, openRepository, refresh, reopen, setPr
 import { openCompareFile } from '@/state/compare'
 import { openCommitFile } from '@/state/history'
 import { TabContext, activeTab, notify, openDialog, openShell, report, shell, useHistory, useRepoTab, useShell, useSnapshot, useTab, type View } from '@/state/store'
+import { TaskPanel } from '@/features/tasks/TaskPanel'
+import { TasksView } from '@/features/tasks/TasksView'
 import { Dialogs } from './Dialogs'
 import { Notices } from './Notices'
 import { Sidebar } from './Sidebar'
@@ -24,7 +26,7 @@ import { TopBar, countLabel } from './TopBar'
 import { Welcome } from './Welcome'
 
 const editing = (target: EventTarget | null): boolean => target instanceof HTMLElement && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
-const VIEWS: Record<string, View> = { 1: 'history', 2: 'changes', 3: 'compare' }
+const VIEWS: Record<string, View> = { 1: 'history', 2: 'changes', 3: 'compare', 4: 'tasks' }
 
 /** Atajos de la ventana. Los que cambian de proyecto funcionan también con un diálogo suyo abierto. */
 function onKey(event: KeyboardEvent): void {
@@ -144,12 +146,12 @@ function Workspace({ narrow }: { narrow: boolean }) {
           {!narrow && <><Panel id="sidebar" defaultSize={initial.sidebar} minSize={160} maxSize={420} groupResizeBehavior="preserve-pixel-size"><Sidebar /></Panel><Separator /></>}
           <Panel id="center" minSize={380}>
             <main id="panel-center" role="tabpanel" aria-labelledby={`tab-${view}`} className="h-full bg-panel">
-              {view === 'changes' ? <WorktreeDiff /> : view === 'compare' ? <CompareView /> : commitFile ? <CommitDiff path={commitFile} /> : <HistoryView wide={!narrow} />}
+              {view === 'changes' ? <WorktreeDiff /> : view === 'compare' ? <CompareView /> : view === 'tasks' ? <TasksView /> : commitFile ? <CommitDiff path={commitFile} /> : <HistoryView wide={!narrow} />}
             </main>
           </Panel>
           <Separator />
           <Panel id="details" defaultSize={initial.details} minSize={280} maxSize={560} groupResizeBehavior="preserve-pixel-size">
-            {view === 'changes' ? <ChangesPanel /> : view === 'compare' ? <ComparePanel /> : <CommitPanel />}
+            {view === 'changes' ? <ChangesPanel /> : view === 'compare' ? <ComparePanel /> : view === 'tasks' ? <TaskPanel /> : <CommitPanel />}
           </Panel>
         </Group>
       </div>

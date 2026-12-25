@@ -17,6 +17,11 @@ import { RepoSession } from './git/session'
 import { GithubCli, type GhLauncher } from './github/cli'
 import { PullRequests } from './github/pulls'
 import type { PreferenceStore } from './preferences/store'
+import { AzureCli, type AzLocation } from './tasks/az'
+import type { AzureRepo } from './tasks/azure-remote'
+import { TaskCache } from './tasks/cache'
+import { GithubTasks } from './tasks/github'
+import { Tasks } from './tasks/service'
 
 export interface WorkspaceOptions {
   store: PreferenceStore
@@ -30,6 +35,10 @@ export interface WorkspaceOptions {
   openExternal: (url: string) => void
   /** Solo en pruebas: un `gh` de mentira y remotos locales que hacen de repositorios de GitHub. */
   github?: { locate: () => GhLauncher | null; slugOf?: (url: string) => string | null }
+  /** Lo mismo con `az`. */
+  azure?: { locate: () => AzLocation; repoOf?: (url: string) => AzureRepo | null }
+  /** Carpeta de la última lista de tareas de cada origen. */
+  taskCacheDir: string
   emit: (event: AppEvent) => void
 }
 
@@ -49,6 +58,7 @@ export class Workspace {
   readonly #log: OperationRecord[] = []
   readonly assistant: Assistant
   readonly pulls: PullRequests
+  readonly tasks: Tasks
   #logId = 0
   #git: GitStatus = { available: false, reason: 'Git todavía no se ha comprobado.', searched: [] }
   #runner: GitRunner | null = null
@@ -64,8 +74,14 @@ export class Workspace {
       model: () => store.get().ai.model || DEFAULT_MODEL,
       language: () => store.get().ai.language
     }, options.aiTransport, options.localModel ?? null)
-    const { env, neutralDir, openExternal, github } = options
-    this.pulls = new PullRequests({ cli: new GithubCli({ env, neutralDir, onRecord: (r) => this.#record(r), ...(github ? { locate: github.locate } : {}) }), openExternal, ...(github?.slugOf ? { slugOf: github.slugOf } : {}) })
+    const { env, neutralDir, openExternal, github, azure } = options
+    const onRecord = (r: Omit<OperationRecord, 'id'>): void => this.#record(r)
+    const gh = new GithubCli({ env, neutralDir, onRecord, ...(github ? { locate: github.locate } : {}) })
+    this.pulls = new PullRequests({ cli: gh, openExternal, ...(github?.slugOf ? { slugOf: github.slugOf } : {}) })
+    this.tasks = new Tasks({
+      store, openExternal, cache: new TaskCache(options.taskCacheDir), github: new GithubTasks(gh), azure: new AzureCli({ env, neutralDir, onRecord, locate: azure?.locate }),
+      sessions: () => [...this.#sessions.values()], words: (title, signal) => this.assistant.nameWords(title, signal), readers: { slugOf: github?.slugOf, azureOf: azure?.repoOf }
+    })
   }
   #record(record: Omit<OperationRecord, 'id'>): void {
     this.#log.push({ id: ++this.#logId, ...record })

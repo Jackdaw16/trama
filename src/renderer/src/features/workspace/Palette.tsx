@@ -1,4 +1,4 @@
-import { ArrowDownToLine, ArrowUpFromLine, Archive, CloudDownload, FileDiff, FolderGit2, FolderOpen, GitBranch, GitBranchPlus, GitCommitHorizontal, GitCompareArrows, GitMerge, GitPullRequestArrow, History, Keyboard, LocateFixed, Moon, RefreshCw, ScrollText, Search, Settings2, Tag, Undo2, X, type LucideIcon } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpFromLine, Archive, CloudDownload, FileDiff, FolderGit2, FolderOpen, GitBranch, GitBranchPlus, GitCommitHorizontal, GitCompareArrows, GitMerge, GitPullRequestArrow, History, ListTodo, Keyboard, LocateFixed, Moon, RefreshCw, ScrollText, Search, Settings2, Tag, Undo2, X, type LucideIcon } from 'lucide-react'
 import { Dialog as D } from 'radix-ui'
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { cn, fuzzyScore, normalize, plural, shortOid, visibleName } from '@/lib/utils'
@@ -6,6 +6,7 @@ import { activate, closeTab, fetchNow, openFile, openRecent, openRepository, pul
 import { headEnd, refEnd, startCompare } from '@/state/compare'
 import { revealCommit } from '@/state/history'
 import { openMerge, openPr } from '@/state/integrate'
+import { selectTask } from '@/state/tasks'
 import { activeTab, closeShell, openDialog, openShell, useShell } from '@/state/store'
 
 /** `quiet`: solo aparece al escribir algo que la nombre. */
@@ -35,6 +36,9 @@ export function Palette() {
       const g = 'Acciones'
       add({ key: 'changes', icon: FileDiff, group: g, label: 'Ver cambios', keys: 'Ctrl 2', run: () => show(tab, 'changes') })
       add({ key: 'history', icon: History, group: g, label: 'Ver historial', keys: 'Ctrl 1', run: () => show(tab, 'history') })
+      add({ key: 'tasks', icon: ListTodo, group: g, label: 'Ver tareas', search: 'issues azure boards mis tareas', keys: 'Ctrl 4', run: () => show(tab, 'tasks') })
+      if (tab.state.tasks.setup?.space.sources.length) add({ key: 'task-new', icon: ListTodo, group: g, label: 'Nueva tarea…', search: 'issue crear work item', run: () => { show(tab, 'tasks'); openDialog(tab, { kind: 'task-edit', key: null }) } })
+      for (const t of tab.state.tasks.list?.rows ?? []) add({ key: `t:${t.key}:${t.sourceId}`, quiet: true, icon: ListTodo, group: 'Tareas', label: `${t.ref} ${t.title}`, detail: t.state, run: () => { show(tab, 'tasks'); selectTask(tab, t.key) } })
       const here = headEnd(snapshot)
       add({ key: 'compare', icon: GitCompareArrows, group: g, label: 'Comparar…', search: 'diferencias pronostico chocaria', keys: 'Ctrl 3', disabled: snapshot.head.kind === 'unborn' ? 'Falta el primer commit' : null, run: () => openDialog(tab, { kind: 'pick', other: here }) })
       if (here) for (const b of snapshot.branches) if (b.ref !== here.end) add({ key: `x-${b.ref}`, quiet: true, icon: GitCompareArrows, group: 'Comparar', label: `Comparar ${b.name} con ${here.label}`, detail: `qué aporta a ${here.label}`, run: () => void startCompare(tab, here, refEnd(b.ref)) })

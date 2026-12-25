@@ -2,7 +2,7 @@ import { createContext, use } from 'react'
 import { create, createStore, useStore, type StoreApi } from 'zustand'
 import type { ErrorInfo } from '../../../shared/errors'
 import type {
-  AiDraft, AiLanguage, AiPreview, AiSuggestion, Bootstrap, CommitDetails, CommitRow, CompareFiles, Comparison, Context, DiffSide, MergeForecast, PushCheck, PushPlan, RepoSnapshot, UndoToken
+  AiDraft, AiLanguage, AiPreview, AiSuggestion, Bootstrap, CommitDetails, CommitRow, CompareFiles, Comparison, Context, DiffSide, MergeForecast, PushCheck, PushPlan, RepoSnapshot, TaskDetail, TaskList, TaskProvider, TaskScope, TaskSetup, TaskStateFilter, UndoToken
 } from '../../../shared/types'
 import { GraphModel } from '@/features/history/layout'
 import { toInfo } from '@/lib/api'
@@ -12,7 +12,7 @@ import { toInfo } from '@/lib/api'
  * `RepoTab`. Las acciones reciben la pestaña desde el clic y solo escriben en ella: una respuesta tardía no
  * puede caer en otra. Nada de esto se guarda en disco.
  */
-export type View = 'history' | 'changes' | 'compare'
+export type View = 'history' | 'changes' | 'compare' | 'tasks'
 export interface Draft { subject: string; body: string }
 export interface Notice {
   id: number
@@ -48,6 +48,10 @@ export type TabDialog =
   /** `via`: se soltó sobre esta rama remota y se fusiona en la local que la sigue. */
   | { kind: 'merge'; route: Route; via?: End }
   | { kind: 'abort' }
+  | { kind: 'task-space' }
+  /** Sin tarea, una nueva. */
+  | { kind: 'task-edit'; key: string | null }
+  | { kind: 'task-start'; key: string }
   | { kind: 'ignore'; files: { id: string; path: string }[]; context: Context }
   | Confirm
 
@@ -96,6 +100,32 @@ export interface CompareState {
   forecastError: ErrorInfo | null
   file: string | null
 }
+/** Texto de una tarea a medio escribir. `attempt` identifica el envío: reintentarlo no lo duplica. */
+export interface TaskText { title: string; body: string; attempt: string; source: string | null; type: string | null; mine: boolean; fields: Record<string, string> }
+export interface TasksState {
+  setup: TaskSetup | null
+  scope: TaskScope
+  state: TaskStateFilter
+  pages: number
+  /** Filtros de lo ya cargado: no vuelven a preguntar. */
+  text: string
+  provider: TaskProvider | null
+  place: string | null
+  list: TaskList | null
+  /** Cuándo se preguntó por última vez, conteste o no. */
+  asked: number
+  /** Consulta vigente. Lo que conteste otra se descarta. */
+  op: string | null
+  error: ErrorInfo | null
+  selected: string | null
+  detail: TaskDetail | null
+  detailOp: string | null
+  detailError: ErrorInfo | null
+  /** Escritura en el proveedor. Aparte de `busy`: que Azure tarde no detiene Git. */
+  writing: string | null
+  /** `new`, `edit:` o `comment:` más la clave de la tarea. */
+  drafts: Readonly<Record<string, TaskText | undefined>>
+}
 /** Decisiones sobre un archivo en conflicto, todavía sin escribir en el disco. */
 export interface Resolution { key: string; ids: string[]; picks: (Pick | null)[] }
 export type PickSource = 'ours' | 'theirs' | 'both' | 'reversed' | 'edit'
@@ -138,6 +168,7 @@ export interface TabState {
   /** Mensaje de la fusión en curso si se ha editado; null usa el que propone Git. */
   mergeMessage: string | null
   away: Away | null
+  tasks: TasksState
 }
 
 export interface HistoryState {
@@ -189,7 +220,8 @@ export class RepoTab {
     this.history = createStore<HistoryState>()(blankHistory)
     this.store = createStore<TabState>()(() => ({
       snapshot, lost: null, view: snapshot.files.length > 0 ? 'changes' : 'history', file: null, picked: null, drafts: {}, busy: null, transport: null, dialog: null,
-      notices: [], unseen: null, undo: null, push: null, uncertain: null, assistant: null, proposals: {}, marked: null, route: null, compare: null, resolutions: {}, marks: {}, mergeMessage: null, away: null
+      notices: [], unseen: null, undo: null, push: null, uncertain: null, assistant: null, proposals: {}, marked: null, route: null, compare: null, resolutions: {}, marks: {}, mergeMessage: null, away: null,
+      tasks: { setup: null, scope: 'mine', state: 'open', pages: 1, text: '', provider: null, place: null, list: null, asked: 0, op: null, error: null, selected: null, detail: null, detailOp: null, detailError: null, writing: null, drafts: {} }
     }))
   }
 

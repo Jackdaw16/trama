@@ -16,7 +16,7 @@ function workspace(events: AppEvent[] = []): { ws: Workspace; store: PreferenceS
   const store = new PreferenceStore(join(box.base, 'datos'))
   const ws = new Workspace({
     store, env: { ...box.env, PATH: process.env['PATH'] }, neutralDir: box.home, policy: { allowLocal: true }, allowProtocol: 'file',
-    aiTransport: () => Promise.reject(new Error('sin red')), openExternal: () => undefined, emit: (e) => events.push(e)
+    aiTransport: () => Promise.reject(new Error('sin red')), openExternal: () => undefined, taskCacheDir: box.home, emit: (e) => events.push(e)
   })
   return { ws, store }
 }

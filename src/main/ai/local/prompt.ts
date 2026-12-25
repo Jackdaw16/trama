@@ -161,6 +161,17 @@ export function prefixFor(kind: DraftKind, language: AiLanguage, template: Templ
   const [system, examples] = kind === 'commit' ? [COMMIT[language], COMMIT_EXAMPLES[language]] : [PR[language], PR_EXAMPLES[language]]
   return [...say('system', system), ...examples.flatMap(([input, output]) => [...say('user', input), ...say('assistant', output)])]
 }
+/** Palabras para una rama. Del título de una tarea solo se eligen palabras: no describe lo que se ha hecho. */
+const NAME: { system: string; examples: Example[] } = {
+  system: 'Eliges las palabras clave del título de una tarea para el nombre de una rama. De dos a cinco palabras del propio título, en minúsculas, sin acentos y separadas por guiones.',
+  examples: [['El reloj de la cocina se atrasa cinco minutos cada noche', 'reloj-cocina-atrasa'], ['As a visitor I want to see the opening hours in the help page', 'opening-hours-help-page']]
+}
+export const nameGrammar = 'root ::= word ("-" word){1,4}\nword ::= [a-z0-9]{2,20}'
+export function namePrefix(template: Template): Segment[] {
+  const t = TEMPLATES[template]
+  const say = (role: Role, text: string): Segment[] => [{ text: t.open(role), special: true }, { text }, { text: t.close, special: true }]
+  return [...say('system', NAME.system), ...NAME.examples.flatMap(([input, output]) => [...say('user', input), ...say('assistant', output)])]
+}
 export function contentFor(brief: string, template: Template): Segment[] {
   const t = TEMPLATES[template]
   return [{ text: t.open('user'), special: true }, { text: brief }, { text: t.close + t.answer, special: true }]
