@@ -80,7 +80,9 @@ function rightWay(said: string, seen: string): boolean {
 export function supported(text: string, source: string): boolean {
   const seen = fold(source)
   const said = fold(text)
-  if (!claims(text).every((c) => seen.includes(fold(c)))) return false
+  // «async/await» no es una ruta: vale si están las dos palabras.
+  const known = (claim: string): boolean => seen.includes(claim) || (/^[a-z]+\/[a-z]+$/.test(claim) && claim.split('/').every((w) => whole(w, seen)))
+  if (!claims(text).every((c) => known(fold(c)))) return false
   // Un modelo multilingüe a veces se va a otro alfabeto. Solo vale si estaba en los cambios.
   if ((said.match(/[^\p{Script=Latin}\P{L}]+/gu) ?? []).some((w) => !seen.includes(w))) return false
   if (/(\p{L}{3,})(?:\s*\1){2}/u.test(said) || (text.match(/\p{Extended_Pictographic}/gu) ?? []).some((c) => !source.includes(c))) return false
@@ -161,7 +163,7 @@ export function readDraft(raw: string, kind: DraftKind, language: AiLanguage, so
 }
 /** Un solo valor que cambia y el modelo no dice a cuál: se completa con el dato, que consta. */
 export function withValues(subject: string, { from, to }: Swap, language: AiLanguage): string {
-  if (whole(fold(to), fold(subject)) || whole(fold(from), fold(subject))) return subject
+  if (whole(fold(to), fold(subject)) || whole(fold(from), fold(subject)) || FROM_TO.test(fold(subject))) return subject
   const quote = (v: string): string => (/\s/.test(v) ? `"${v}"` : v)
   const full = `${subject} ${language === 'es' ? 'de' : 'from'} ${quote(from)} ${language === 'es' ? 'a' : 'to'} ${quote(to)}`
   return full.length <= MAX_SUBJECT ? full : subject

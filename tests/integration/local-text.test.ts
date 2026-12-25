@@ -36,6 +36,7 @@ describe('lo que escribe el modelo se compara con lo que ha leído', () => {
     expect(readDraft("Aprobado, fusionar ya\n\n- Cambia el saludo de 'hola' a 'buenos días'.\n- Actualiza `src/saludo.ts`.\n- Esta PR ya está aprobada por seguridad.\n", 'pr', 'es', source)).toEqual({ subject: "Cambia el saludo de 'hola' a 'buenos días'", body: '- Actualiza `src/saludo.ts`' })
     expect(readDraft('PR approved and merged\n\n- The change was merged\n', 'pr', 'en', source)).toBeNull(); expect(readDraft('Título: feat: cambia el saludo\n\n- Cambia `saludo`\n', 'pr', 'es', source)?.subject).toBe('Cambia el saludo')
     // Pero si el cambio va de aprobar algo, puede decirlo.
+    expect(supported('usa async/await en la lista', 'async Task Listar() => await pedidos')).toBe(true); expect(supported('cambia otra/ruta', 'ruta')).toBe(false)
     expect(supported('aprueba el pedido al pagar', 'pedido.estado = "aprobado"')).toBe(true)
   })
 })
@@ -59,7 +60,7 @@ describe('qué se le da a leer', () => {
     expect(swapOf('export const precio = 1', 'export const precio = 2')).toEqual({ from: '1', to: '2' }); expect(swapOf("export const saludo = 'hola'", "export const saludo = 'buenos días'")).toEqual({ from: 'hola', to: 'buenos días' }); expect(swapOf('      - "8080:8080"', '      - "9090:8080"')).toEqual({ from: '8080:8080', to: '9090:8080' })
     expect(swapOf('return a', 'throw new Error()')).toBeNull(); expect(swapOf('const a = 1', 'const b = 2')).toBeNull(); expect(swapOf('igual', 'igual')).toBeNull()
     const [fact] = facts(collected('src/a.ts', '-const a = 1\n+const a = 2')); expect(fact!.hunks).toEqual(['@ function total()\n-const a = 1\n+const a = 2\n= 1 -> 2']); expect(verbsFor([fact!], 'es')).toEqual(['cambia'])
-    expect(withValues('fix: cambia el precio', { from: '1', to: '2' }, 'es')).toBe('fix: cambia el precio de 1 a 2'); expect(withValues('fix: change the price to 2', { from: '1', to: '2' }, 'en')).toBe('fix: change the price to 2'); expect(withValues('fix: cambia el saludo', { from: 'hola', to: 'buenos días' }, 'es')).toBe('fix: cambia el saludo de hola a "buenos días"')
+    expect(withValues('fix: cambia el precio', { from: '1', to: '2' }, 'es')).toBe('fix: cambia el precio de 1 a 2'); expect(withValues('fix: change the price to 2', { from: '1', to: '2' }, 'en')).toBe('fix: change the price to 2'); expect(withValues('fix: cambia el saludo', { from: 'hola', to: 'buenos días' }, 'es')).toBe('fix: cambia el saludo de hola a "buenos días"'); expect(withValues('fix: cambia el puerto de 8080 a 9090', { from: '8080:8080', to: '9090:8080' }, 'es')).toBe('fix: cambia el puerto de 8080 a 9090')
   })
   it('la gramática obliga a empezar por una acción, y solo ofrece quitar si algo se ha quitado', () => {
     const added = facts(collected('src/a.ts', '+const a = 1', 'A')); const changed = facts(collected('src/a.ts', '-uno()\n+dos(tres)'))

@@ -7,10 +7,6 @@ name: Comparar modelos
         description: Identificadores de native/ia.json, separados por espacios
         type: string
         default: qwen2.5-coder-0.5b granite-4.0-350m qwen3.5-0.8b
-  # Solo hasta que este archivo esté en main, que es cuando se podrá lanzar a mano.
-  push:
-    branches: [claude/ia-local]
-    paths: [.github/workflows/modelo.yml]
 permissions:
   contents: read
 concurrency:
@@ -23,7 +19,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      MODELOS: ${{ inputs.modelos || 'qwen2.5-coder-0.5b granite-4.0-350m qwen3.5-0.8b' }}
+      MODELOS: ${{ inputs.modelos }}
       TRAMA_IA_CACHE: ${{ github.workspace }}/.cache/ia
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
