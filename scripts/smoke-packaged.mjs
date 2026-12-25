@@ -104,6 +104,8 @@ try {
   const arbol = execFileSync('git', ['mktree'], { cwd: other, env, input: `${git(other, 'ls-tree', 'suya')}100644 blob ${blob}\tretales.txt\n`, encoding: 'utf8' }).trim()
   const aporta = git(other, 'commit-tree', arbol, '-p', 'suya', '-m', 'retales').trim(); git(other, 'update-ref', `refs/heads/${rama}`, aporta); const antes = git(other, 'rev-parse', 'main').trim()
   await refresh()
+  // En una ventana estrecha el panel de ramas está recogido: se abre con su botón y se cierra con Esc.
+  const side = page.getByRole('button', { name: 'Ramas y stashes' }); const narrow = await side.isVisible(); if (narrow) await side.click()
   const nav = page.getByRole('navigation', { name: 'Referencias' }); await expect(nav.locator('button[title="feature/telas"]')).toHaveAttribute('aria-expanded', 'true')
   const from = await nav.getByTitle(rama, { exact: true }).boundingBox(); const to = await nav.getByTitle('main', { exact: true }).boundingBox()
   await page.mouse.move(from.x + 60, from.y + 10); await page.mouse.down(); await page.mouse.move(from.x + 70, from.y + 16, { steps: 4 }); await page.mouse.move(to.x + 80, to.y + 12, { steps: 8 }); await page.mouse.up()
@@ -111,6 +113,7 @@ try {
   await page.getByRole('menuitem', { name: 'Fusionar en main…' }).click(); await page.getByText('Sin conflictos').waitFor(); await page.getByRole('button', { name: 'Fusionar en main', exact: true }).click()
   await expect.poll(() => git(other, 'log', '-1', '--format=%P', 'main').trim(), { timeout: 20_000 }).toBe(`${antes} ${aporta}`)
   expect(readFileSync(join(other, 'retales.txt'), 'utf8').trim()).toBe('retales'); expect(git(other, 'status', '--porcelain')).toBe('')
+  if (narrow) { await nav.getByLabel('Filtrar referencias').press('Escape'); await expect(side).toHaveAttribute('aria-expanded', 'false') }
   step('ramas en carpetas; arrastrar una sobre otra pregunta, revisa y fusiona con sus dos padres')
   // El menú de un archivo: descartar vuelve al índice y conserva lo preparado.
   writeFileSync(join(other, 'tela.txt'), 'preparado\n'); git(other, 'add', 'tela.txt'); writeFileSync(join(other, 'tela.txt'), 'en disco\n'); writeFileSync(join(other, 'sobra ñ.txt'), 'sobra\n')

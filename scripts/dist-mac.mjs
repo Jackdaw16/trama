@@ -7,6 +7,8 @@ requireHost('darwin')
 const mode = process.argv[2]
 if (!['--local', '--signed'].includes(mode)) throw new Error('Elige --local o --signed')
 const local = mode === '--local'
+// En una pull request electron-builder se niega a firmar, para no exponer un certificado. La firma ad hoc no usa ninguno.
+if (local) process.env.CSC_FOR_PULL_REQUEST = 'true'
 const identity = local ? '' : required('TRAMA_MAC_IDENTITY')
 const profile = local ? '' : required('TRAMA_NOTARY_PROFILE')
 const options = macOptions(local, identity)

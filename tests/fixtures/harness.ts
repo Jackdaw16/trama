@@ -13,6 +13,8 @@ import { openRepo } from '../../src/main/git/repo'
 import { RepoSession } from '../../src/main/git/session'
 
 export const windows = process.platform === 'win32'
+/** Solo Linux deja crear nombres que no son UTF-8. APFS los rechaza con EILSEQ y Windows trabaja en UTF-16. */
+export const onlyUtf8 = process.platform !== 'linux'
 
 /** Espacio aislado: HOME, configuración global y de sistema propias, e identidad ficticia. */
 export class Sandbox {

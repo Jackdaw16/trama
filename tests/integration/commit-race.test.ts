@@ -228,13 +228,15 @@ it('no deja borradores en la carpeta temporal', async () => {
 
 it('estrés: con otro cliente confirmando sin parar, cada commit de Trama lleva solo lo suyo y no revierte a nadie', async () => {
   const d = repo(); box.git(d, 'reset', '-q', '--hard'); box.put(d, 'ajeno.txt', '0\n'); box.commitAll(d, 'dos'); const s = await box.open(d)
+  // El otro va al ritmo de este equipo. Con pausas fijas, donde crear un proceso cuesta más (Windows) no quedaba un hueco y Trama los rechazaba todos.
+  const started = performance.now(); box.put(d, 'mío.txt', 'antes\n'); await s.refresh(); await s.stage(ctx(s), ids(s, 'mío.txt'), true); await s.commit(ctx(s), 'antes'); const pace = performance.now() - started
   let stop = false; let theirs = 0
   const other = (async () => {
     for (let i = 1; !stop; i++) {
       box.put(d, 'ajeno.txt', `${i}\n`)
       const code = await new Promise<number | null>((r) => spawn(box.executable, ['commit', '-q', '--only', '-m', `ajeno ${i}`, '--', 'ajeno.txt'], { cwd: d, env: box.env, stdio: 'ignore' }).on('exit', r))
       if (code === 0) theirs++
-      await new Promise((r) => setTimeout(r, 20 + (i * 37) % 160))
+      await new Promise((r) => setTimeout(r, pace * (0.15 + ((i * 37) % 160) / 100)))
     }
   })()
   const made: { oid: string; i: number; messageChanged: boolean }[] = []; let refused = 0; let lost = 0
@@ -249,7 +251,7 @@ it('estrés: con otro cliente confirmando sin parar, cada commit de Trama lleva 
   }
   stop = true; await other
   const mine = made.length
-  if (process.env['TRAMA_SEMILLAS']) console.log({ mine, refused, lost, theirs, mixed: made.filter((m) => m.messageChanged).length })
+  if (process.env['TRAMA_SEMILLAS']) console.log({ pace: Math.round(pace), mine, refused, lost, theirs, mixed: made.filter((m) => m.messageChanged).length })
   expect(mine).toBeGreaterThan(0); expect(theirs).toBeGreaterThan(0)
   // Por OID, no por mensaje: dos `git commit` a la vez comparten COMMIT_EDITMSG y pueden cruzarse el texto. Es de Git; Trama tiene que contarlo.
   for (const m of made) { expect(names(d, m.oid), `mío ${m.i}`).toEqual(['"m\\303\\255o.txt"']); expect(box.git(d, 'log', '-1', '--format=%s', m.oid).trim() !== `mío ${m.i}`).toBe(m.messageChanged) }
