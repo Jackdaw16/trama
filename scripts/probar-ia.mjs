@@ -39,6 +39,8 @@ const helpers = () => {
     return execFileSync('pgrep', ['-f', '/ia/trama-ia'], { encoding: 'utf8' }).trim().split('\n').filter(Boolean).map(Number)
   } catch { return [] }
 }
+const resources = process.platform === 'darwin' ? join(executable, '..', '..', 'Resources') : join(executable, '..', 'resources')
+const level = execFileSync(join(resources, 'ia', process.platform === 'win32' ? 'trama-ia.exe' : 'trama-ia'), ['--nivel'], { encoding: 'utf8' }).trim()
 const before = helpers()
 const own = () => helpers().filter((p) => !before.includes(p))
 const port = await new Promise((done) => { const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => done(port)) }) })
@@ -56,13 +58,14 @@ try {
   expect(own()).toEqual([]); step('nada cargado hasta que se pide')
   const start = performance.now(); await page.getByRole('button', { name: 'Sugerir mensaje con IA' }).click()
   const dialog = page.getByRole('dialog', { name: 'Propuesta de mensaje' }); await expect(dialog.getByText('Local · sin conexión')).toBeVisible(); await expect(dialog.getByRole('status')).toBeVisible()
+  const loaded = dialog.getByText('Generando…').waitFor({ timeout: 90_000 }).then(() => performance.now() - start, () => null)
   const proposal = dialog.getByRole('group', { name: 'Propuesta' }); await proposal.waitFor({ timeout: 120_000 }); const cold = performance.now() - start
   const text = await proposal.innerText(); const [subject] = text.split('\n')
   if (picture) await page.screenshot({ path: picture })
   if (await dialog.getByText('Resumen automático, sin modelo').isVisible()) throw new Error(`El modelo no ha dado una propuesta válida; Trama ha ofrecido «${subject}»`)
   expect(subject).toMatch(/^(feat|fix|refactor|perf|docs|test|build|ci|style|chore): \S.{5,}/); expect(subject.length).toBeLessThanOrEqual(72)
   expect(text).toMatch(/precio/i); expect(text).toMatch(/2/); expect(text).not.toMatch(/\b3\b|99|borrador/i)
-  step(`propone «${subject}» en ${(cold / 1000).toFixed(1)} s en frío (${cpus()[0]?.model ?? '?'}, ${availableParallelism()} hilos, ${(totalmem() / 2 ** 30).toFixed(0)} GiB)`)
+  step(`propone «${subject}» en ${(cold / 1000).toFixed(1)} s en frío, ${((await loaded) / 1000).toFixed(1)} de ellos cargando (${cpus()[0]?.model.trim() ?? '?'}, variante ${level}, ${availableParallelism()} hilos, ${(totalmem() / 2 ** 30).toFixed(0)} GiB)`)
   const [pid] = own(); expect(pid).toBeGreaterThan(0)
   await dialog.getByRole('button', { name: 'Usar mensaje' }).click(); await expect(page.getByLabel('Asunto del commit')).toHaveValue(subject); expect(git('log', '--oneline', 'main').trim().split('\n')).toHaveLength(1); expect(git('show', ':src/precio.ts')).toBe('export const precio = 2\n'); step('queda en el mensaje, editable, y no confirma nada')
   await page.getByRole('button', { name: 'Sugerir mensaje con IA' }).click(); const warm = performance.now(); await proposal.waitFor({ timeout: 120_000 }); step(`otra vez, en caliente, en ${((performance.now() - warm) / 1000).toFixed(1)} s`); expect(own()).toEqual([pid]); expect((await proposal.innerText()).split('\n')[0]).toBe(subject); await dialog.getByRole('button', { name: 'Descartar' }).click()

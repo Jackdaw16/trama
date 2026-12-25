@@ -81,5 +81,6 @@ export async function checksum(file) {
   const line = hash.digest('hex') + '  ' + basename(file) + '\n'
   writeFileSync(file + '.sha256', line)
   console.log(line.trimEnd())
+  console.log(`${basename(file)}: ${(statSync(file).size / 1e6).toFixed(1)} MB`)
   return line
 }
