@@ -147,6 +147,8 @@ function createWindow(store: PreferenceStore, workspace: Workspace): void {
   window = new BrowserWindow({
     width: saved?.width ?? 1366, height: saved?.height ?? 820, minWidth: 900, minHeight: 600, show: false, title: 'Trama',
     backgroundColor: background(store.get().theme), autoHideMenuBar: true,
+    // macOS recorta la ventana a la pantalla, y las pruebas comprueban tamaños mayores que la de una máquina de CI.
+    ...(__TRAMA_E2E__ ? { enableLargerThanScreen: true } : {}),
     ...(process.platform === 'linux' ? { icon: join(__dirname, '../renderer/icon.png') } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true,

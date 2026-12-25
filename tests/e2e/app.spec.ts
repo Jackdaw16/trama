@@ -13,7 +13,9 @@ test('T13 · la interfaz no tiene Node, ni red, ni navegación, y el contenido e
   const log = join(t.base, 'red.json')
   const page = await t.launch(undefined, [`--log-net-log=${log}`])
   const dir = t.demo()
-  writeFileSync(join(dir, '<img src=x onerror=window.hacked=1>.txt'), '<script>window.hacked=1</script>\n')
+  // Windows no admite < ni > en un nombre. Allí el HTML va en el contenido y en el mensaje del commit.
+  const name = process.platform === 'win32' ? '&lt;img src=x onerror=window.hacked=1&gt;.txt' : '<img src=x onerror=window.hacked=1>.txt'
+  writeFileSync(join(dir, name), '<script>window.hacked=1</script>\n')
   t.git(dir, 'commit', '-q', '--allow-empty', '-m', '<img src=x onerror=window.hacked=1>', '--only')
   await t.open(dir)
   await page.getByRole('option', { name: /onerror/ }).click()

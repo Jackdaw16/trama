@@ -72,13 +72,13 @@ test('ignorar: vista previa del alcance, la fila se va cuando Git lo confirma y 
 
 test('varios elegidos: cada opción dice a cuántos afecta y el filtro no esconde a ninguno', async () => {
   changes(); for (const n of [1, 2, 3]) put(`relleno-${n}`, 'x\n'); const page = await t.launch({ width: 1366, height: 768 }); await t.open(d)
-  await item('Sin preparar', /^precio\.ts/).click(); await item('Sin preparar', /^ofertas\.ts/).click({ modifiers: ['Control'] }); await item('Sin preparar', /^local-dev/).click({ modifiers: ['Control'] })
+  await item('Sin preparar', /^precio\.ts/).click(); await item('Sin preparar', /^ofertas\.ts/).click({ modifiers: ['ControlOrMeta'] }); await item('Sin preparar', /^local-dev/).click({ modifiers: ['ControlOrMeta'] })
   await item('Sin preparar', /^ofertas\.ts/).click({ button: 'right' })
   await expect(page.getByRole('menuitem', { name: 'Descartar cambios sin preparar (2)…' })).toBeVisible(); await expect(page.getByRole('menuitem', { name: 'Mover a la papelera (1)…' })).toBeVisible(); await page.keyboard.press('Escape')
   // Con un filtro que oculta uno de los elegidos, ese deja de contar.
   await page.getByRole('button', { name: 'Filtrar archivos' }).click(); await page.getByPlaceholder('Filtrar archivos').fill('ofertas')
   await item('Sin preparar', /^ofertas\.ts/).click({ button: 'right' }); await expect(page.getByRole('menuitem', { name: 'Descartar cambios sin preparar…' })).toBeVisible(); await page.keyboard.press('Escape'); await page.getByRole('button', { name: 'Quitar filtro' }).click()
-  await item('Sin preparar', /^precio\.ts/).click(); await item('Sin preparar', /^ofertas\.ts/).click({ modifiers: ['Control'] }); await item('Sin preparar', /^ofertas\.ts/).click({ button: 'right' })
+  await item('Sin preparar', /^precio\.ts/).click(); await item('Sin preparar', /^ofertas\.ts/).click({ modifiers: ['ControlOrMeta'] }); await item('Sin preparar', /^ofertas\.ts/).click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Descartar cambios sin preparar (2)…' }).click()
   await expect(page.getByRole('dialog')).toContainText('Se conservará lo preparado en 1 archivo.'); await page.getByRole('dialog').getByRole('button', { name: 'Descartar cambios' }).click()
   await expect(page.getByText('Cambios sin preparar descartados en 2 archivos')).toBeVisible()

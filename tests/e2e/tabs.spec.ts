@@ -197,7 +197,8 @@ test('recientes y subcarpetas van a la pestaña abierta; dos worktrees son dos; 
   expect(t.git(uno, 'log', '-1', '--format=%s', 'main').trim()).toBe('en main'); expect(t.git(uno, 'log', '-1', '--format=%s', 'otra').trim()).toBe('en otra')
 
   await t.tab('dos/tienda').click(); await subject().fill('de la carpeta vieja'); await t.tab('uno/tienda').click()
-  renameSync(dos, `${dos}-antes`); mkdirSync(dos); t.git(dos, 'init', '-q'); writeFileSync(join(dos, 'ajeno.txt'), 'x\n')
+  // En Windows una carpeta no se puede renombrar mientras un proceso trabaja en ella: Trama tiene que soltarla sola.
+  await expect.poll(() => { try { renameSync(dos, `${dos}-antes`); return 'libre' } catch (error) { return (error as { code?: string }).code } }).toBe('libre'); mkdirSync(dos); t.git(dos, 'init', '-q'); writeFileSync(join(dos, 'ajeno.txt'), 'x\n')
   await t.tab('dos/tienda').click()
   await expect(page.getByText(/hay ahora otra carpeta u otro repositorio/)).toBeVisible()
   await page.getByRole('button', { name: 'Cerrar y volver a abrir' }).click()
