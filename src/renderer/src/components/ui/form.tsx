@@ -1,5 +1,5 @@
 import { Check, Minus } from 'lucide-react'
-import { Checkbox as C, Switch as S } from 'radix-ui'
+import { Checkbox as C } from 'radix-ui'
 import { useId, type ComponentProps, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
@@ -23,17 +23,6 @@ export function Checkbox({ checked, onChange, label, className, ...props }: { ch
       className={cn('flex size-4 shrink-0 items-center justify-center rounded-sm border border-line-strong bg-base text-on-accent data-[state=checked]:border-accent data-[state=checked]:bg-accent data-[state=indeterminate]:border-accent data-[state=indeterminate]:bg-accent disabled:opacity-45', className)} {...props}>
       <C.Indicator>{checked === 'indeterminate' ? <Minus size={12} strokeWidth={3} /> : <Check size={12} strokeWidth={3} />}</C.Indicator>
     </C.Root>
-  )
-}
-export function Switch({ checked, onChange, label, description }: { checked: boolean; onChange: (checked: boolean) => void; label: string; description?: ReactNode }) {
-  const id = useId()
-  return (
-    <div className="flex items-start gap-3 py-2">
-      <label htmlFor={id} className="min-w-0 flex-1"><span className="font-medium">{label}</span>{description && <span className="mt-0.5 block text-[12px] text-pretty text-fg-3">{description}</span>}</label>
-      <S.Root id={id} checked={checked} onCheckedChange={onChange} className="relative mt-0.5 h-5 w-9 shrink-0 rounded-full border border-line-strong bg-hover transition-colors data-[state=checked]:border-accent data-[state=checked]:bg-accent">
-        <S.Thumb className="block size-3.5 translate-x-0.5 rounded-full bg-fg-2 transition-transform data-[state=checked]:translate-x-[18px] data-[state=checked]:bg-on-accent" />
-      </S.Root>
-    </div>
   )
 }
 /** Conmutador de dos o tres opciones excluyentes. */

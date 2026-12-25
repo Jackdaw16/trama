@@ -32,15 +32,15 @@ test('T16 · prueba de valor completa, con reinicio', async () => {
   await expect.poll(diffText).toBe('export const price = 2\nexport const price = 3')
   await page.screenshot({ path: join(shots, '02-cambios-oscuro.png') })
 
-  // Asistente: desactivado por defecto, vista exacta y mensaje editable.
-  await page.getByRole('button', { name: 'Sugerir mensaje con IA' }).click()
-  await page.getByRole('button', { name: 'Ir a Ajustes' }).click()
-  await page.getByRole('switch', { name: /Activar en demo con espacios/ }).click()
+  // Anthropic se elige a propósito en este repositorio: vista exacta y mensaje editable.
+  await page.getByRole('button', { name: 'Ajustes' }).click()
+  await expect(page.getByRole('radio', { name: 'Local', exact: true })).toBeChecked()
+  await page.getByRole('radio', { name: 'Anthropic', exact: true }).click()
   await page.getByLabel('Clave de API').fill('clave-ficticia-de-prueba-0001')
   await page.getByRole('button', { name: 'Usar', exact: true }).click()
   await expect(page.getByLabel('Clave de API')).toHaveValue('')
-  // Al cerrar Ajustes se vuelve al asistente, que ya tiene permiso: no hay que buscarlo otra vez.
   await page.getByRole('button', { name: 'Listo' }).click()
+  await page.getByRole('button', { name: 'Sugerir mensaje con IA' }).click()
   await expect(page.getByLabel('Contenido legible')).toContainText('rename to Guía rápida.md')
   await page.waitForTimeout(300)
   await page.screenshot({ path: join(shots, '03-asistente.png') })

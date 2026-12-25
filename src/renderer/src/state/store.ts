@@ -2,7 +2,7 @@ import { createContext, use } from 'react'
 import { create, createStore, useStore, type StoreApi } from 'zustand'
 import type { ErrorInfo } from '../../../shared/errors'
 import type {
-  AiLanguage, AiPreview, AiSuggestion, Bootstrap, CommitDetails, CommitRow, CompareFiles, Comparison, Context, DiffSide, MergeForecast, PushCheck, PushPlan, RepoSnapshot, UndoToken
+  AiDraft, AiLanguage, AiPreview, AiSuggestion, Bootstrap, CommitDetails, CommitRow, CompareFiles, Comparison, Context, DiffSide, MergeForecast, PushCheck, PushPlan, RepoSnapshot, UndoToken
 } from '../../../shared/types'
 import { GraphModel } from '@/features/history/layout'
 import { toInfo } from '@/lib/api'
@@ -71,6 +71,19 @@ export interface AssistantFlow {
   /** Borrador al pedir la sugerencia: si cambia mientras tanto, no se pisa sin avisar. */
   asked: string
 }
+export type ProposalKind = 'commit' | 'pr'
+/** Propuesta del modelo local, desde que se pide hasta que se usa o se descarta. */
+export interface LocalFlow {
+  op: string
+  language: AiLanguage
+  /** Qué describe: lo preparado, o el par de commits. Si cambia, la propuesta ya no vale. */
+  key: string
+  /** Texto que había al pedirla: si cambia mientras tanto, no se pisa sin avisar. */
+  asked: string
+  phase: 'loading' | 'generating' | null
+  draft: AiDraft | null
+  error: ErrorInfo | null
+}
 export interface CompareState {
   target: End
   source: End
@@ -113,6 +126,7 @@ export interface TabState {
   /** Envío cuyo resultado no se conoce. Se recuerda hasta comprobarlo o descartarlo. */
   uncertain: PushPlan | null
   assistant: AssistantFlow | null
+  proposals: Readonly<Partial<Record<ProposalKind, LocalFlow | undefined>>>
   /** Extremo marcado con «Seleccionar para comparar». */
   marked: End | null
   /** Menú de lo que se puede hacer con dos ramas, donde se soltó una sobre otra. */
@@ -175,7 +189,7 @@ export class RepoTab {
     this.history = createStore<HistoryState>()(blankHistory)
     this.store = createStore<TabState>()(() => ({
       snapshot, lost: null, view: snapshot.files.length > 0 ? 'changes' : 'history', file: null, picked: null, drafts: {}, busy: null, transport: null, dialog: null,
-      notices: [], unseen: null, undo: null, push: null, uncertain: null, assistant: null, marked: null, route: null, compare: null, resolutions: {}, marks: {}, mergeMessage: null, away: null
+      notices: [], unseen: null, undo: null, push: null, uncertain: null, assistant: null, proposals: {}, marked: null, route: null, compare: null, resolutions: {}, marks: {}, mergeMessage: null, away: null
     }))
   }
 
@@ -245,4 +259,12 @@ export const openDialog = (tab: RepoTab, dialog: TabDialog): void => tab.set({ d
 export function closeDialog(tab: RepoTab): void {
   for (const key of tab.memory.keys()) if (key.startsWith('dialog:')) tab.memory.delete(key)
   tab.set({ dialog: null })
+}
+
+/** El auxiliar avisa de por dónde va. Solo interesa a la propuesta que lo pidió. */
+export function setProposalPhase(tab: RepoTab, op: string, phase: string): void {
+  for (const kind of ['commit', 'pr'] as const) {
+    const flow = tab.state.proposals[kind]
+    if (flow?.op === op && flow.phase) tab.set((s) => ({ proposals: { ...s.proposals, [kind]: { ...flow, phase: phase === 'loading' ? 'loading' : 'generating' } } }))
+  }
 }

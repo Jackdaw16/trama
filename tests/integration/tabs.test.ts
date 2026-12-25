@@ -71,8 +71,8 @@ describe('una pestaña por raíz física', () => {
   })
   it('una carpeta sustituida no hereda la sesión, la confianza ni el permiso de IA', async () => {
     const [a] = twins(); const first = await open(a)
-    api.aiConfigure(first.repoId, { enabled: true })
-    expect(api.aiState(first.repoId)).toMatchObject({ enabled: true })
+    api.aiConfigure(first.repoId, { engine: 'anthropic' })
+    expect(api.aiState(first.repoId)).toMatchObject({ engine: 'anthropic' })
     renameSync(a, `${a}-antes`); mkdirSync(a); box.git(a, 'init', '-q'); box.put(a, 'f.txt', 'otro proyecto\n')
     expect((await failure(ws.session(first.repoId).refresh())).code).toBe('REPO_REPLACED')
     expect((await failure(Promise.resolve().then(() => api.stage(ctx(first), [first.files[0]!.id], false)))).code).toBe('REPO_REPLACED')
@@ -80,7 +80,7 @@ describe('una pestaña por raíz física', () => {
     expect(await ws.request(a)).toMatchObject({ status: 'trust', reason: 'moved' })
     const second = await open(a)
     expect(second.repoId).not.toBe(first.repoId)
-    expect(api.aiState(second.repoId)).toMatchObject({ enabled: false })
+    expect(api.aiState(second.repoId)).toMatchObject({ engine: 'local' })
   })
   it('recrear solo .git en la misma carpeta también es otro repositorio', async () => {
     const [a] = twins(); const first = await open(a)
@@ -102,7 +102,7 @@ describe('una pestaña por raíz física', () => {
     await ws.locate()
     const r = await ws.openRecent(id)
     if (r.status !== 'open') throw new Error(r.status)
-    expect(ws.assistant.state(ws.session(r.snapshot.repoId)).enabled).toBe(true)
+    expect(ws.assistant.state(ws.session(r.snapshot.repoId)).engine).toBe('anthropic')
     expect(migrated.get().recents[0]!.trust).toContain('|')
   })
 })
@@ -130,7 +130,7 @@ describe('aislamiento entre pestañas', () => {
   })
   it('cerrar una pestaña no toca las demás ni sus vistas previas de IA', async () => {
     const [a, b] = twins(); const A = await open(a); const B = await open(b)
-    for (const s of [A, B]) { api.aiConfigure(s.repoId, { enabled: true }); await api.stage(ctx(s), [s.files[0]!.id], false) }
+    for (const s of [A, B]) { api.aiConfigure(s.repoId, { engine: 'anthropic' }); await api.stage(ctx(s), [s.files[0]!.id], false) }
     api.aiSetKey(null, 'sk-ant-ficticia-0123456789')
     const [pa, pb] = [await api.previewMessage(ctx(ws.session(A.repoId).snapshot), 'es'), await api.previewMessage(ctx(ws.session(B.repoId).snapshot), 'es')]
     let release = (): void => undefined

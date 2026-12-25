@@ -115,12 +115,12 @@ test('un diff y una sugerencia lentos de A no tocan B, y esperan en A', async ()
   await expect(page.getByRole('region', { name: 'Diferencia de largo.txt' })).toBeVisible()
 
   // La sugerencia se pide en B y se espera en A.
-  await page.getByRole('button', { name: 'Sugerir mensaje con IA' }).click()
-  await page.getByRole('button', { name: 'Ir a Ajustes' }).click()
-  await page.getByRole('switch', { name: /Activar en tienda/ }).click()
+  await page.getByRole('button', { name: 'Ajustes' }).click()
+  await page.getByRole('radio', { name: 'Anthropic', exact: true }).click()
   await page.getByLabel('Clave de API').fill('clave-ficticia-de-prueba-0001'); await page.getByRole('button', { name: 'Usar', exact: true }).click()
   await expect(page.getByText('Hay una clave en memoria', { exact: false })).toBeVisible()
   await page.getByRole('button', { name: 'Listo' }).click()
+  await page.getByRole('button', { name: 'Sugerir mensaje con IA' }).click()
   await page.getByRole('button', { name: 'Enviar a Anthropic' }).click()
   // Con el diálogo abierto se puede ir a otro proyecto: el diálogo se queda en el suyo.
   await t.tab('uno/tienda').click()

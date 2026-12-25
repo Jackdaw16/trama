@@ -5,7 +5,7 @@ import { commitEnd, resumeCompare, startCompare } from './compare'
 import { resumeDetails, revealCommit, syncHistory } from './history'
 import {
   blankHistory,
-  RepoTab, activeTab, closeDialog, closeShell, findTab, isActive, notify, openDialog, openShell, report, shell, useShell, useTab,
+  RepoTab, activeTab, closeDialog, closeShell, findTab, isActive, notify, openDialog, openShell, report, setProposalPhase, shell, useShell, useTab,
   type Away, type Draft, type Publish, type TabState, type Transport, type TransportKind, type View
 } from './store'
 
@@ -196,6 +196,7 @@ export function handleEvent(event: AppEvent): void {
     const progress = { phase: event.phase, percent: event.percent }
     if (shell().transport?.id === event.operationId) useShell.setState((s) => ({ transport: s.transport && { ...s.transport, ...progress } }))
     else shell().tabs.find((t) => t.state.transport?.id === event.operationId)?.set((s) => ({ transport: s.transport && { ...s.transport, ...progress } }))
+    for (const tab of shell().tabs) setProposalPhase(tab, event.operationId, event.phase)
   } else if (event.type === 'close-requested') requestClose()
 }
 

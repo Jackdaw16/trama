@@ -25,7 +25,7 @@ const api = {
   fetchRemote: call('fetchRemote'), pullFF: call('pullFF'), planPush: call('planPush'), confirmPush: call('confirmPush'), verifyPush: call('verifyPush'),
   planPr: call('planPr'), createPr: call('createPr'), openGithub: call('openGithub'),
   aiState: call('aiState'), aiConfigure: call('aiConfigure'), aiSetKey: call('aiSetKey'), aiClearKey: call('aiClearKey'),
-  previewMessage: call('previewMessage'), generateMessage: call('generateMessage'), copyMessageRequest: call('copyMessageRequest'),
+  draftCommit: call('draftCommit'), draftPr: call('draftPr'), confirmDraft: call('confirmDraft'), previewMessage: call('previewMessage'), generateMessage: call('generateMessage'), copyMessageRequest: call('copyMessageRequest'),
   cancelMessage: call('cancelMessage'),
   onEvent: (listener: (event: unknown) => void): (() => void) => {
     const forward = (_event: unknown, payload: unknown): void => listener(payload)

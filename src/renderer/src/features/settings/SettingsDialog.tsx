@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { Field, Input, Segmented, Switch } from '@/components/ui/form'
+import { Field, Input, Segmented } from '@/components/ui/form'
 import { Dialog } from '@/components/ui/overlays'
 import { call, toInfo } from '@/lib/api'
 import { DEFAULT_COLUMNS } from '@/features/history/HistoryView'
@@ -40,6 +40,7 @@ function Assistant({ repository }: { repository: { id: string; name: string } | 
   const [error, setError] = useState<string | null>(null)
   useEffect(() => { call('aiState', id).then((s) => { setAi(s); setModel(s.model) }, (e: unknown) => report(activeTab(), e)) }, [id])
   if (!ai) return null
+  const remote = ai.engine === 'anthropic'
   const saveKey = async (): Promise<void> => {
     const value = key
     // El campo se limpia siempre: la clave solo vive en el proceso principal y no vuelve aquí.
@@ -49,10 +50,13 @@ function Assistant({ repository }: { repository: { id: string; name: string } | 
   return (
     <section aria-labelledby="ai-title" className="mt-4 border-t pt-3.5">
       <h3 id="ai-title" className="text-[14px] font-semibold">Asistente de mensajes</h3>
-      <p className="mt-1 text-pretty text-fg-2">Propone un mensaje a partir de lo preparado. Antes de cada envío verás el contenido exacto. La API de Anthropic se factura aparte de una suscripción.</p>
-      <Switch label={repository ? `Activar en ${repository.name}` : 'Activar en un repositorio'} description={repository ? 'Se activa repositorio a repositorio y no se guarda dentro de él.' : 'Abre primero el repositorio.'} checked={ai.enabled}
-        onChange={(enabled) => { if (repository) call('aiConfigure', repository.id, { enabled }).then(setAi, fail) }} />
-      {ai.enabled && (
+      <p className="mt-1 text-pretty text-fg-2">{ai.local ? `Propone mensajes de commit y textos de pull request en tu equipo, sin conexión, con ${ai.local}. No hay nada que configurar.` : 'Esta copia de Trama no lleva el modelo local.'} Nunca confirma ni publica.</p>
+      <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5">
+        <span className="min-w-0 flex-1 font-medium">{repository ? `En ${repository.name}` : 'En cada repositorio'}</span>
+        {repository ? <Segmented label={`Quién propone los mensajes en ${repository.name}`} value={ai.engine} onChange={(engine) => { call('aiConfigure', repository.id, { engine }).then(setAi, fail) }} options={[{ value: 'local', label: 'Local' }, { value: 'anthropic', label: 'Anthropic' }]} /> : <span className="text-fg-3">Local</span>}
+      </div>
+      <p className="mt-1 text-pretty text-fg-2">{remote ? 'El diff preparado de este repositorio saldrá hacia Anthropic cuando lo pidas. Antes de cada envío verás el contenido exacto. La API se factura aparte de una suscripción.' : repository ? 'Nada sale de tu equipo.' : 'Abre un repositorio para poder elegir Anthropic en él. No se guarda dentro del repositorio.'}</p>
+      {remote && (
         <div className="mt-1">
           <Field label="Clave de API" hint={ai.hasKey ? 'Hay una clave en memoria. Se olvida al cerrar Trama.' : 'Opcional: sin clave puedes copiar la solicitud y pegarla en otro asistente.'} error={error}>{(p) => (
             <div className="flex gap-2"><Input {...p} type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={ai.hasKey ? 'Sustituir la clave' : 'Clave de sesión'} /><Button disabled={key.trim() === ''} onClick={() => void saveKey()}>Usar</Button>{ai.hasKey && <Button variant="danger" onClick={() => void call('aiClearKey', id).then(setAi, fail)}>Olvidar</Button>}</div>
