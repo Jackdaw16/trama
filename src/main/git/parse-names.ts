@@ -1,5 +1,5 @@
 import type { CommitFile, StatusCode } from '../../shared/types'
-import { ParseError, decodePath, splitNul } from './nul'
+import { ParseError, decodePath, splitNul } from './nul-split'
 
 /**
  * `--name-status -z`: estado, origen y (en renombres y copias) destino. El orden es distinto del de

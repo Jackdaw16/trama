@@ -66,14 +66,25 @@ export function stashTitle(raw: string): string {
   return untitled ? `Sin título, en ${untitled[1]}` : raw.replace(/^On [^:]+: /, '')
 }
 
+const openMenuOn = (element: Element): void => {
+  const box = element.getBoundingClientRect()
+  element.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.left + Math.min(180, box.width / 3), clientY: box.top + box.height / 2 }))
+}
+
 /** La tecla de menú llega a la lista, no a la fila activa: se traslada a la fila para abrir su menú. */
 export function openRowMenu(event: { key: string; shiftKey: boolean; preventDefault: () => void }, rowId: string | undefined): boolean {
   if (event.key !== 'ContextMenu' && !(event.key === 'F10' && event.shiftKey)) return false
   event.preventDefault()
   const row = rowId ? document.getElementById(rowId) : null
-  if (!row) return true
-  const box = row.getBoundingClientRect()
-  row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.left + Math.min(180, box.width / 3), clientY: box.top + box.height / 2 }))
+  if (row) openMenuOn(row)
+  return true
+}
+
+/** macOS no convierte Mayús+F10 en un clic derecho: sin esto, los menús de ramas y pestañas no se abrían con el teclado. */
+export function openFocusedMenu(event: KeyboardEvent, platform: string | undefined): boolean {
+  if (platform !== 'darwin' || event.defaultPrevented || event.key !== 'F10' || !event.shiftKey || !(event.target instanceof Element)) return false
+  event.preventDefault()
+  openMenuOn(event.target)
   return true
 }
 
@@ -98,4 +109,5 @@ export function tabTitles(paths: readonly { name: string; path: string }[]): { n
 }
 
 /** En un Mac, los atajos van con ⌘. Cambiar de pestaña es la excepción: ⌘ y tabulador son del sistema. */
-export const shortcut = (keys: string, platform: string | undefined): string => (platform === 'darwin' && !keys.includes('Tab') ? keys.replace('Ctrl', '⌘') : keys)
+export const shortcut = (keys: string, platform: string | undefined): string => 
+  platform === 'darwin' && !keys.includes('Tab') ? keys.replace(/Ctrl[ +](\S+)/, (_, key: string) => (/^.,?$/.test(key) ? `⌘${key}` : `⌘ ${key}`)) : keys

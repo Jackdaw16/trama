@@ -1,5 +1,5 @@
 import type { HunkInfo } from '../../shared/types'
-import { ParseError } from './nul'
+import { ParseError } from './nul-split'
 
 /** Un parche de un solo archivo tal como lo emite Git, troceado por posiciones de byte. */
 export interface PatchFile {

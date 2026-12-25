@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { GitRequest, GitRunner } from '../../src/main/git/exec'
 import { AppError } from '../../src/main/git/app-error'
 import type { RepoSession } from '../../src/main/git/session'
-import { createSandbox, ctx, failure, ids, row, windows, type Sandbox } from '../fixtures/harness'
+import { createSandbox, ctx, failure, ids, onlyUtf8, row, windows, type Sandbox } from '../fixtures/harness'
 
 let box: Sandbox
 beforeEach(async () => { box = await createSandbox() })
@@ -99,7 +99,7 @@ describe('A1 · identidad de los registros de estado', () => {
     const { oid } = await s.saveStash(ctx(s), 'con recreado')
     expect(box.git(d, 'show', `${oid}:f.txt`)).toBe('xyz\n')
   })
-  it.skipIf(windows)('dos nombres que no son UTF-8 y se ven iguales son registros distintos', async () => {
+  it.skipIf(onlyUtf8)('dos nombres que no son UTF-8 y se ven iguales son registros distintos', async () => {
     const d = box.init()
     for (const byte of [0xe1, 0xe9]) writeFileSync(Buffer.concat([Buffer.from(`${d}/x`), Buffer.from([byte])]), 'x')
     const s = await box.open(d)

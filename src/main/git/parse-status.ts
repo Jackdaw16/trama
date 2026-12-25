@@ -1,5 +1,5 @@
 import type { StatusCode } from '../../shared/types'
-import { ParseError, decodePath, splitNul } from './nul'
+import { ParseError, decodePath, splitNul } from './nul-split'
 
 export interface StatusEntry {
   type: 'ordinary' | 'renamed' | 'unmerged' | 'untracked' | 'ignored'

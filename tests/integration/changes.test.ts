@@ -2,7 +2,7 @@ import { chmodSync, existsSync, rmSync, symlinkSync, writeFileSync } from 'node:
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Sandbox} from '../fixtures/harness';
-import { createDemo, createSandbox, ctx, failure, ids, row, windows } from '../fixtures/harness'
+import { createDemo, createSandbox, ctx, failure, ids, onlyUtf8, row, windows } from '../fixtures/harness'
 
 let box: Sandbox
 beforeEach(async () => { box = await createSandbox() })
@@ -106,7 +106,7 @@ describe('T04 · nombres especiales', () => {
     for (const f of details.files) expect(await s.readCommitDiff(ctx(s), outcome.oid, 0, f.path)).toMatchObject({ kind: 'patch', additions: 1 })
   })
 
-  it.skipIf(windows)('un nombre que no es UTF-8 se muestra pero no se modifica', async () => {
+  it.skipIf(onlyUtf8)('un nombre que no es UTF-8 se muestra pero no se modifica', async () => {
     const dir = box.init()
     writeFileSync(Buffer.concat([Buffer.from(`${dir}/`), Buffer.from([0x66, 0xff, 0x2e, 0x74])]), 'x\n')
     const s = await box.open(dir)

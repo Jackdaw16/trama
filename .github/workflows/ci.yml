@@ -40,15 +40,20 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run test:integration
+      # Las E2E se lanzan aunque falle la integración: un viaje a otro sistema tiene que contarlo todo.
       - name: Sandbox de Chromium con sus permisos
-        if: runner.os == 'Linux'
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
         run: |
           sudo chown root:root node_modules/electron/dist/chrome-sandbox
           sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
-      - run: xvfb-run -a npm run test:e2e
-        if: runner.os == 'Linux'
+      - run: xvfb-run -a -s '-screen 0 1920x1200x24' npm run test:e2e
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+      - name: Pantalla de 1920×1080
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: pwsh
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
       - run: npm run test:e2e
-        if: runner.os != 'Linux'
+        if: ${{ !cancelled() && runner.os != 'Linux' }}
       - name: Mediciones
         if: inputs.medir
         shell: bash

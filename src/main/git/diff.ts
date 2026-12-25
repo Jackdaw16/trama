@@ -5,7 +5,7 @@ import type { DiffBase, DiffDoc, FileRow, ImageVersion } from '../../shared/type
 import { AppError } from './app-error'
 import { classifyFailure } from './classify'
 import type { GitResult, GitRunner, OutputLimits } from './exec'
-import { ParseError } from './nul'
+import { ParseError } from './nul-split'
 import { parseNameStatus } from './parse-names'
 import { parsePatch, type PatchFile } from './parse-patch'
 import { isInside, type Repo } from './repo'

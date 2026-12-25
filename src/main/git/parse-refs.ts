@@ -1,5 +1,5 @@
 import type { StashEntry } from '../../shared/types'
-import { ParseError, splitNul } from './nul'
+import { ParseError, splitNul } from './nul-split'
 
 export interface RawRef {
   ref: string
