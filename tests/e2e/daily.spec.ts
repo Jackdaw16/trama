@@ -36,7 +36,7 @@ test('menú de archivo: descartar conserva lo preparado; restaurar, papelera y r
   await expect(page.getByRole('menuitem', { name: /Añadir a \.gitignore/ })).toContainText('Git ya sigue este archivo')
   await page.waitForTimeout(250); await page.screenshot({ path: join(shots, '32-menu-de-archivo.png') })
   await page.getByRole('menuitem', { name: 'Descartar cambios sin preparar…' }).click()
-  const dialog = page.getByRole('dialog'); await expect(dialog).toContainText('Se conservará lo preparado.'); await expect(dialog).toContainText('Ctrl+Z no lo recupera.'); await expect(dialog).toContainText('src/precio.ts')
+  const dialog = page.getByRole('dialog'); await expect(dialog).toContainText('Se conservará lo preparado.'); await expect(dialog).toContainText(`${process.platform === 'darwin' ? '⌘Z' : 'Ctrl+Z'} no lo recupera.`); await expect(dialog).toContainText('src/precio.ts')
   await t.axe('descartar'); await dialog.getByRole('button', { name: 'Cancelar' }).click(); expect(read('src/precio.ts')).toBe('export const precio = 3\n')
   // Con teclado, y si el archivo cambia con la pregunta delante, no se toca.
   await item('Sin preparar', /^precio\.ts/).click(); await list('Sin preparar').focus(); await page.keyboard.press('Shift+F10'); await page.getByRole('menuitem', { name: 'Descartar cambios sin preparar…' }).press('Enter')

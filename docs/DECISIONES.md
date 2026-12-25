@@ -287,12 +287,18 @@ De rc.6 a `1.0.0-rc.6.pilot.2`. El objetivo es que otras personas la prueben en 
 - **Homebrew en Mac.** Finder y el Dock arrancan las aplicaciones sin las rutas de Homebrew. Trama encontraba su Git, pero un hook que llamara a `node` o a `gh` no. Se añaden `/opt/homebrew/bin` y `/usr/local/bin` si faltan. El idioma pasa a `en_US.UTF-8`, porque en macOS `C.UTF-8` puede no existir.
 - **La traza de referencias está siempre activa al confirmar.** En rc.6 solo se usaba si la rama no tenía registro. Pero el registro no distingue un `--amend` del propio hook de otro hecho a la vez por un programa ajeno, y la traza sí, porque solo la heredan los procesos del commit. Hay seis pruebas con un proceso separado.
 - **Los atajos dicen ⌘ en Mac**, salvo Ctrl+Tab, que allí también es Ctrl.
+- **Mayús+F10 en Mac.** macOS no lo convierte en un clic derecho, y los menús de ramas y pestañas no se podían abrir con el teclado. Ahora los abre Trama.
+
+### Lo que enseñó ejecutarla por primera vez en Windows y macOS
+
+- **El código no se podía descargar en Windows.** Un archivo se llamaba `nul.ts`, y Windows reserva `NUL` con cualquier extensión. Ningún aviso lo decía en Linux. Hay una prueba que revisa todos los nombres.
+- **Lo demás eran supuestos de las pruebas, no de la aplicación:** nombres que solo admite Linux, pantallas pequeñas, un «otro cliente» con pausas pensadas para un equipo rápido y carpetas que Windows no deja renombrar mientras un proceso trabaja en ellas.
 
 ## Los paquetes
 
 - **RPM propio, con `rpmbuild`.** Declara dependencias de Fedora, no ejecuta ningún guion al instalar y no ofrece a otros programas las bibliotecas privadas de Chromium. Los permisos no dependen de la `umask` de quien compila, y el nombre del equipo no viaja en el paquete.
 - **La vía firmada de Windows definía el instalador dos veces.** electron-builder ya lee `electron-builder.yml` cuando se le llama desde código; extenderlo de nuevo lo sumaba. Hay una prueba que lo vigila.
-- **El DMG de desarrollo va firmado ad hoc** y sin hardened runtime. Sirve para el Mac que lo compila y para la CI. El de distribución exige Developer ID y falla si falta.
+- **El DMG de desarrollo va firmado ad hoc** y sin hardened runtime. macOS tarda un momento en soltar la imagen recién creada, y se espera a que esté libre antes de comprobarla. Sirve para el Mac que lo compila y para la CI. El de distribución exige Developer ID y falla si falta.
 - **La prueba de humo pregunta a Wayland si hay ventana.** Por el puerto de Chromium todo parece visible aunque no se haya creado, y por eso el primer fallo no se veía.
 
 ## El repositorio

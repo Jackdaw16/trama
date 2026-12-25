@@ -11,7 +11,7 @@ import { HistoryView } from '@/features/history/HistoryView'
 import { DEFAULT_LAYOUT } from '@/features/settings/SettingsDialog'
 import { call } from '@/lib/api'
 import { useDelayed, useKept, useMediaQuery } from '@/lib/hooks'
-import { cn, formatNumber, plural, shortOid } from '@/lib/utils'
+import { cn, formatNumber, openFocusedMenu, plural, shortOid } from '@/lib/utils'
 import { closeTab, cycleTab, handleEvent, openRepository, refresh, reopen, setPreferences, show, undoIndex, verifyPush } from '@/state/app'
 import { openCompareFile } from '@/state/compare'
 import { openCommitFile } from '@/state/history'
@@ -37,6 +37,7 @@ function onKey(event: KeyboardEvent): void {
     else if (tab.state.marked) tab.set({ marked: null })
     return
   }
+  if (!editing(event.target) && openFocusedMenu(event, shell().boot?.platform)) return
   if (!(event.ctrlKey || event.metaKey) || event.altKey) return
   const key = event.key.toLowerCase()
   const run = (task: () => void): void => { event.preventDefault(); task() }

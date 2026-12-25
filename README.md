@@ -65,7 +65,7 @@ Si hay conflictos se abre el primero. **Abortar fusión…** vuelve al punto de 
 
 ## Atajos
 
-En Mac, ⌘ en lugar de Ctrl, salvo en Ctrl+Tab. Ctrl+K busca ramas, archivos, commits y acciones. Ctrl+O abre, Ctrl+R actualiza, Ctrl+W cierra la pestaña, Ctrl+Tab pasa a la siguiente, Ctrl+1, Ctrl+2 y Ctrl+3 cambian de vista, Ctrl+Intro confirma desde el mensaje, Ctrl+Z deshace la última preparación, Espacio prepara o retira el archivo elegido y Mayús+F10 abre el menú del archivo o de la rama. En el árbol de ramas, las flechas izquierda y derecha pliegan y despliegan. La lista completa está en Ajustes.
+En Mac, ⌘ en lugar de Ctrl, salvo en Ctrl+Tab. Ctrl+K busca ramas, archivos, commits y acciones. Ctrl+O abre, Ctrl+R actualiza, Ctrl+W cierra la pestaña, Ctrl+Tab pasa a la siguiente, Ctrl+1, Ctrl+2 y Ctrl+3 cambian de vista, Ctrl+Intro confirma desde el mensaje, Ctrl+Z deshace la última preparación, Espacio prepara o retira el archivo elegido y Mayús+F10 abre el menú del archivo, de la rama o de la pestaña. En el árbol de ramas, las flechas izquierda y derecha pliegan y despliegan. La lista completa está en Ajustes.
 
 ## Límites de esta versión
 
