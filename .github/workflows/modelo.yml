@@ -42,6 +42,6 @@ jobs:
             echo '::endgroup::'
           done
           cat test-results/ia/*.md >> "$GITHUB_STEP_SUMMARY"
-      - name: Respuestas sin revisar
+      - name: Lo que ha leído y lo que ha contestado cada uno, sin revisar
         if: always()
         run: cat test-results/ia/evaluacion-*.json

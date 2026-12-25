@@ -40,7 +40,8 @@ Un cambio que rompa una de estas no entra, aunque pasen las pruebas:
 4. **Lo que se revisa es lo que se confirma.** El índice se prepara en una copia y se instala solo si nadie lo ha cambiado. No se copia el índice entero sobre el del usuario, no se tocan bloqueos ajenos.
 5. **Nada destructivo escondido.** Ni `reset --hard`, ni push forzado, ni escribir en `refs/remotes/*`, ni `git rm --cached` implícito, ni reintentos automáticos de una escritura.
 6. **No afirmar lo que no consta.** Si no se sabe si un envío, un commit o una PR llegó, el resultado es «incierto» y se explica. No se promete atomicidad donde no la hay.
-7. **Privacidad.** Sin telemetría ni servidor propio. Trama no lee ni guarda tokens. No se escriben en disco diffs, claves ni borradores de mensajes. La única dirección a la que puede ir la aplicación es `api.anthropic.com`, y solo con el asistente activado y tras ver lo que se envía.
+7. **Privacidad.** Sin telemetría ni servidor propio. Trama no lee ni guarda tokens. No se escriben en disco diffs, claves ni borradores de mensajes. La única dirección a la que puede ir la aplicación es `api.anthropic.com`, y solo en un repositorio donde se haya elegido Anthropic y tras ver lo que se envía.
+8. **La IA solo propone.** No confirma, no publica y no toca el repositorio. Por defecto es el modelo local; si falla, se dice, y nunca se pasa a la nube. Lo que lee es lo preparado o el rango de la PR, y nada más. El contenido va al auxiliar por su entrada estándar: ni en argumentos, ni en registros, ni en disco.
 
 ## Pruebas
 
@@ -55,7 +56,8 @@ Un cambio que rompa una de estas no entra, aunque pasen las pruebas:
 Node 24.15 o posterior de la rama 24 y Git 2.50 o posterior. En Linux sin pantalla, `xvfb-run -a npm run test:e2e`, con un usuario normal.
 
 - Las pruebas usan **solo** repositorios temporales, `HOME` aislado, remotos locales y credenciales ficticias. Nunca un repositorio, una cuenta ni una papelera de nadie.
-- GitHub se simula con `tests/fixtures/gh-falso.mjs`. Ninguna prueba llama al `gh` de verdad ni a la API de Anthropic.
+- GitHub se simula con `tests/fixtures/gh-falso.mjs`, y el motor de IA, con `tests/fixtures/ia-falsa.mjs`: las pruebas corrientes no necesitan el modelo. Ninguna llama al `gh` de verdad ni a la API de Anthropic.
+- Con el modelo de verdad: `npm run ia:preparar` y luego `npm run ia:evaluar` o `npm run ia:medir`. Si cambias las instrucciones, el contexto o la revisión de lo que escribe, repite la evaluación y actualiza `docs/IA-LOCAL.md` con lo que salga, también lo que salga mal.
 - Un fallo se corrige empezando por una prueba que falle. No subas tiempos de espera ni añadas reintentos para tapar una intermitencia: busca la causa.
 - `verify` deja compilado el modo de pruebas. Antes de empaquetar a mano, `npm run build`; los `dist:*` ya lo hacen.
 - Di qué has ejecutado y dónde. «Debería funcionar en Windows» no es un resultado: la CI sí lo es, y un equipo real vale más que la CI.
@@ -68,7 +70,9 @@ Node 24.15 o posterior de la rama 24 y Git 2.50 o posterior. En Linux sin pantal
 | `src/main/github` | `slug` (de una dirección a un repositorio), `cli` (ejecutar `gh`), `pulls` (revisar, crear y encontrar una PR) |
 | `src/main/ipc`, `src/preload` | Validación de cada llamada y un método expuesto por operación |
 | `src/main/workspace.ts` | Sesiones abiertas y su cola de escrituras |
-| `src/main/ai`, `src/main/safety` | Asistente de mensajes y detector de posibles secretos |
+| `src/main/ai`, `src/main/safety` | `collect` (qué se lee y qué se bloquea, común a los dos motores), `assistant`, `request` y `suggestion` (Anthropic), y el detector de posibles secretos |
+| `src/main/ai/local` | `engine` (el proceso auxiliar: cargar, cancelar, soltar), `context` (de un diff a hechos), `prompt`, `faithful` (qué parte de lo escrito se sostiene), `summary` (sin modelo) y `draft` |
+| `native` | El auxiliar en C++ sobre llama.cpp, y `ia.json`: versión del motor, modelos, orígenes y hashes. Los pesos no se suben a Git |
 | `src/shared` | Tipos, errores y contrato entre procesos |
 | `src/renderer/src/state` | `store` (ventana y pestañas), `app` (acciones), `integrate`, `history`, `compare`, `assistant` |
 | `src/renderer/src/features` | `workspace`, `history`, `changes`, `commit`, `diff`, `compare`, `settings` |
@@ -90,6 +94,8 @@ Si algo falla solo en un sistema, empieza por lo que depende de él: `replace` y
 ## Versiones y paquetes
 
 - La versión está en `package.json` y `package-lock.json`. Sube cuando cambia lo que se entrega a quien prueba.
-- `.github/workflows/ci.yml`: en una PR en borrador y en `main`, la suite en Linux; en una PR lista o a mano, los tres sistemas y además construye, instala, prueba y desinstala cada paquete, sin conservarlo. Si solo cambia documentación, no se ejecuta.
+- `.github/workflows/ci.yml`: en una PR en borrador y en `main`, la suite en Linux; en una PR lista o a mano, los tres sistemas y además construye, instala, prueba y desinstala cada paquete, sin conservarlo. Si solo cambia documentación, no prueba nada. **«Lista para fusionar» resume el resultado y es la única comprobación que exige la protección de `main`**: si le cambias el nombre, cambia también `.github/reglas/main.json` y avisa, porque GitHub no lo lee del repositorio.
 - `.github/workflows/paquetes.yml` se lanza a mano y puede conservar los paquetes 3 días como artefactos. **Cualquiera con cuenta de GitHub puede descargarlos.** No crea Releases.
+- `.github/workflows/publicar.yml`, «Preparar Release», es el único que puede escribir. Lo lanza la persona responsable desde `main` y deja un **borrador**; publicarlo es otro paso, a mano.
+- `.github/workflows/modelo.yml` compara modelos con los mismos ejemplos. Pesa: solo a mano y cuando se cambie de modelo.
 - Cómo se compila, se firma y se prueba en un equipo real: `docs/PILOTO.md`. `VALIDATION.md` se actualiza cuando cambia lo que está comprobado, con la versión y el sistema en que se hizo.

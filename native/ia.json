@@ -6,7 +6,7 @@
     "license": "MIT"
   },
   "context": 2048,
-  "model": "granite-4.0-350m",
+  "model": "qwen3.5-0.8b",
   "models": {
     "qwen2.5-coder-0.5b": {
       "name": "Qwen2.5-Coder 0.5B",

@@ -79,6 +79,13 @@ test('ningún workflow lee secretos, y solo el de las Releases puede escribir', 
     if (file !== 'publicar.yml') assert.doesNotMatch(workflow, /: write|gh release/)
   }
   assert.match(read('.github/workflows/ci.yml'), /conservar: false/)
+  // Lo que exige la protección de main tiene que existir, y contestar siempre: una comprobación que falta bloquea la PR.
+  const required = JSON.parse(read('.github/reglas/main.json')).rules.find(r => r.type === 'required_status_checks').parameters.required_status_checks
+  assert.deepEqual(required.map(c => c.context), ['Lista para fusionar'])
+  const gate = read('.github/workflows/ci.yml').split(/^ {2}lista:$/m)[1]
+  assert.match(gate, /&& 'Borrador, solo Linux' \|\| 'Lista para fusionar'/)
+  assert.match(gate, /if: always\(\)/)
+  assert.match(gate, /needs: \[alcance, comprobar, paquetes\]/)
   // Publicar: a mano, desde main, en borrador, y sin código del proyecto en el trabajo que puede escribir.
   const release = read('.github/workflows/publicar.yml')
   assert.deepEqual([...release.matchAll(/^ {2}(\w+):$/gm)].map(m => m[1]), ['workflow_dispatch', 'comprobar', 'paquetes', 'borrador'])

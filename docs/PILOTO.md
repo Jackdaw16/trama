@@ -33,8 +33,9 @@ No crees una pull request ni publiques nada: esa parte se prueba aparte, con un 
 | 6 | Arrástrala otra vez y elige «Fusionar en prueba-b…» | Antes de fusionar enseña las líneas que chocan |
 | 7 | Fusiona y, sin resolver, elige «Abortar fusión…» | Vuelves al punto de partida |
 | 8 | Fusiona de nuevo, resuelve el conflicto, márcalo como resuelto y termina | Un commit con dos padres y el árbol limpio |
-| 9 | Escribe un mensaje de commit a medias, cambia de pestaña y vuelve. Mueve los divisores, cierra Trama y ábrela | El borrador sigue al volver a la pestaña. Al reabrir, los paneles están como los dejaste |
-| 10 | Trabaja un rato con tu flujo normal sobre el clon | Lo que eches de menos o te frene es lo más útil |
+| 9 | Sin conexión, prepara un cambio y pulsa las estrellas junto al mensaje. Repite en el formulario de una PR, con «Proponer texto», y ciérralo sin crearla | Una propuesta que describe solo lo preparado, y que no ha confirmado nada. Anota lo que tarda, y si se equivoca, en qué |
+| 10 | Escribe un mensaje de commit a medias, cambia de pestaña y vuelve. Mueve los divisores, cierra Trama y ábrela | El borrador sigue al volver a la pestaña. Al reabrir, los paneles están como los dejaste |
+| 11 | Trabaja un rato con tu flujo normal sobre el clon | Lo que eches de menos o te frene es lo más útil |
 
 Para terminar, desinstala Trama y borra la carpeta. Desinstalar conserva tus preferencias y no toca los repositorios.
 
@@ -82,7 +83,7 @@ Fíjate en que aparezca la ventana y el icono, en los diálogos de abrir carpeta
 
 ## Compilar y firmar
 
-Node 24.15 o posterior de la rama 24, Git 2.50 o posterior y `npm ci`. Cada paquete se genera en su sistema y deja al lado su `.sha256`. Los comandos no publican nada, salvo el envío a Apple que se indica.
+Node 24.15 o posterior de la rama 24, Git 2.50 o posterior, CMake 3.21 o posterior, un compilador de C++ (Visual Studio 2022 con «Desarrollo para el escritorio con C++», Xcode, o GCC) y `npm ci`. La primera vez se descargan el código del motor y el modelo de orígenes fijados, se comprueba su SHA-256 y quedan en `.cache/ia`; si algo no coincide, se detiene. Cada paquete se genera en su sistema y deja al lado su `.sha256`. Los comandos no publican nada, salvo el envío a Apple que se indica.
 
 | Sistema | De prueba | Firmado | Prueba de instalación |
 | --- | --- | --- | --- |
@@ -93,6 +94,10 @@ Node 24.15 o posterior de la rama 24, Git 2.50 o posterior y `npm ci`. Cada paqu
 También se pueden generar en GitHub: *Actions → Paquetes de prueba → Run workflow*, con «conservar» marcado. Quedan 3 días como artefactos, y **cualquiera con cuenta de GitHub puede descargarlos**. No se crea ninguna Release.
 
 Las claves y los certificados viven en el almacén de cada sistema. Nunca en el repositorio, en un secreto de GitHub ni en un chat.
+
+### Una Release
+
+Con el cambio ya en `main`, *Actions → Preparar Release → Run workflow*, escribiendo la versión de `package.json`. Construye los paquetes, los instala, los prueba y deja un **borrador** en Releases con sus sumas. Nadie más lo ve hasta que pulses «Publish release». El DMG se queda fuera salvo que lo marques, porque sin notarizar macOS lo bloquea en otros equipos. La etiqueta se crea al publicar.
 
 ### Windows
 

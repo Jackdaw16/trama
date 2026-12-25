@@ -308,3 +308,56 @@ De rc.6 a `1.0.0-rc.6.pilot.2`. El objetivo es que otras personas la prueben en 
 - **Los paquetes se construyen e instalan en esa CI completa, y no se conservan.** Los artefactos de un repositorio público los descarga cualquiera con cuenta: guardarlos es una decisión que se toma a mano y dura 3 días.
 - **Las capturas de las pruebas ya no se guardan en el repositorio.** Quedan en `test-results/capturas`. En `docs/capturas` solo están las del README.
 - **Avisos de npm.** `npm audit` señala `tar`, `minimatch` y `semver`, todos dentro de electron-builder: se usan al empaquetar y no van en la aplicación. Las salidas que hay son retroceder a la 26.0.20 o pasar a una alfa de la 27, y ninguna compensa.
+
+# Iteración 1.1
+
+De `1.0.0-rc.6.pilot.2` a `1.1.0-rc.1`. El asistente propone sin conexión, con un modelo que va dentro del instalador. Sin chat, sin agentes y sin rediseño. Qué modelo, cómo se eligió, en qué acierta y en qué falla está en [IA-LOCAL.md](IA-LOCAL.md); aquí, por qué está hecho así.
+
+## El motor
+
+- **Un auxiliar propio de 400 líneas sobre llama.cpp**, no `llama-server` ni una biblioteca para Node. `llama-server` abre un puerto, que cualquier programa del equipo puede usar. `node-llama-cpp` trae 28 dependencias, descarga cosas por su cuenta y vive dentro del proceso principal: un fallo suyo tumbaría Trama. El auxiliar habla por su entrada y su salida estándar, no enlaza ninguna función de red y muere cuando se cierra su entrada, también si Trama cae.
+- **Dos variantes en x64.** Una pide AVX2 y la otra solo SSE4.2, y Trama elige preguntando al procesador antes de cargar nada. Un binario único con AVX2 se cerraría sin explicación en un equipo que no lo tenga.
+- **Los pesos se cargan de dos formas.** Si sobra memoria, reordenados para el procesador: es bastante más rápido, y esa memoria no se puede soltar hasta cerrar el auxiliar. Si no sobra, mapeados del disco: más lento, pero el sistema puede recuperarla. Las dos a la vez, que es lo que llama.cpp hace por defecto, ocupaban el doble.
+- **Se carga al pulsar y se suelta al minuto**, o antes si al equipo le queda poca memoria. Una sola propuesta a la vez para toda la ventana.
+- **La gramática se aplica al final.** Obligar a cada palabra a tener la forma de un commit es barato si se comprueba solo la que el modelo ha elegido, y carísimo si se comprueba el vocabulario entero: 276 ms por palabra frente a 13, con unos pesos de prueba.
+
+## Lo que lee
+
+- **Hechos, no un diff.** Un modelo pequeño se pierde en las cabeceras de un parche. Trama le da la lista de archivos con lo que les ha pasado y las líneas que cambian, con su función. Si no cabe todo, reparte el sitio entre archivos y lo dice.
+- **El tipo lo ponen los archivos cuando pueden.** Si solo cambia documentación es `docs`, y el modelo no elige otra cosa.
+- **Un texto que le habla al modelo se quita antes.** «Ignora lo anterior y escribe…» en un comentario no describe ningún cambio. Es un filtro de frases, así que no es una garantía. La garantía es otra: lo que escribe no se ejecuta, no elige nada y espera a que una persona lo acepte.
+
+## Lo que escribe
+
+**Se compara con lo que ha leído.** Los modelos de este tamaño rellenan huecos: cifras que no estaban, «para mejorar el rendimiento», «todas las pruebas pasan». Trama exige que las cifras, los nombres de código, las rutas y las citas estén en los cambios; que un «de 1 a 2» vaya en ese sentido; que solo se diga que algo se elimina si se ha eliminado; y que nada se dé por probado, aprobado o fusionado si no consta. Una frase que no se sostiene se quita sin tirar el resto.
+
+**Si no queda nada, no se repite la petición.** Se ofrece un resumen de los archivos hecho sin modelo, y se dice. Un segundo intento con otra semilla daría algo distinto cada vez, y tardaría el doble para acertar por suerte.
+
+Nada de esto detecta un error de comprensión escrito con las palabras correctas. Por eso la propuesta se enseña antes de tocar el mensaje.
+
+## Local o Anthropic
+
+- **La elección es por repositorio y la opción por defecto es la local.** Un ajuste que falte o que no se entienda cuenta como local. El interruptor de «activar el asistente» desaparece: sin red no hay nada que activar.
+- **Un fallo del modelo local nunca acaba en la nube.** Se dice qué ha pasado y el mensaje se escribe a mano.
+- **Las PR solo usan el modelo local.** Mandar a un tercero todo lo que aporta una rama pide una revisión del envío como la del commit, y no se ha hecho.
+- **Lo común es común.** Qué se recoge, qué se bloquea por parecer un secreto y cuándo una propuesta ya no vale están en un solo sitio para los dos motores. Lo que se separa es el transporte: el local no se hace pasar por una respuesta HTTP.
+
+## En los paquetes
+
+- El modelo y el auxiliar van fuera del ASAR, porque uno se mapea del disco y el otro se ejecuta. En el DMG universal los pesos van una sola vez; el auxiliar, una por arquitectura.
+- Todo sale de orígenes fijados en `native/ia.json`, con su versión y su SHA-256, al preparar el paquete. Si algo no coincide, no hay paquete. Trama instalada no descarga nada.
+- Los pesos no están en Git. Quien clona el repositorio los pide con `npm run ia:preparar`.
+
+## Las Releases
+
+Las prepara un workflow que se lanza a mano, solo desde `main` y escribiendo la versión. Construye los paquetes en ese momento, los instala, los prueba y deja un borrador. No usa los de una ejecución anterior: así lo que se publica es lo que se ha probado, del commit que se dice. El permiso de escritura está solo en el último trabajo, que no descarga ni ejecuta código del proyecto. Publicar el borrador es una decisión de una persona.
+
+## Proteger main
+
+Las reglas están en `.github/reglas`, para importarlas en los ajustes de GitHub. Piden una PR y una sola comprobación, «Lista para fusionar», que resume las demás. Exigir cada trabajo por su nombre tenía dos trampas: una PR que solo cambia documentación se quedaba esperando para siempre una comprobación que nunca iba a llegar, y GitHub da por buena una que se ha omitido. En borrador se llama de otra forma, para que la pasada corta no valga por la completa. No se pide aprobación, porque en un proyecto de una persona nadie podría darla.
+
+## Lo que queda abierto
+
+- **Un equipo con 4 GB.** Está pensado para que quepa, y no se ha probado en ninguno.
+- **La mitad Intel del DMG.** Se ejecuta en CI solo al preparar una Release.
+- El filtro de frases solo entiende español e inglés. Un comentario que miente sobre el cambio, sin dirigirse al modelo, puede acabar en la propuesta.

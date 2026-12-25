@@ -3,8 +3,8 @@ import type { Collected } from '../collect'
 import { checkSuggestion } from '../suggestion'
 import { brief, facts, type Fact } from './context'
 import type { LocalEngine, Phase } from './engine'
-import { readDraft } from './faithful'
-import { MAX_OUTPUT, contentFor, grammarFor, prefixFor, typesFor, type DraftKind, type Template } from './prompt'
+import { readDraft, withValues } from './faithful'
+import { MAX_OUTPUT, contentFor, grammarFor, itemsFor, onlySwaps, prefixFor, typesFor, verbsFor, type DraftKind, type Template } from './prompt'
 import { plainBody, plainSubject } from './summary'
 
 export interface LocalModel { engine: LocalEngine; template: Template; name: string }
@@ -38,11 +38,13 @@ export async function draftLocally(model: LocalModel, { kind, language, collecte
     // Las marcas de la plantilla cuentan como texto corriente, algo más de lo que ocupan: sobra sitio, nunca falta.
     const [fixed = 0] = (await count([[...prefix, ...contentFor('', template)].map((s) => s.text).join('')]))
     const { text, partial } = await brief(all, language, info.context - fixed - MAX_OUTPUT[kind] - 16, count, commits)
-    const answer = await generate({ prefix, content: contentFor(text, template), grammar: grammarFor(kind, typesFor(all)), maxTokens: MAX_OUTPUT[kind] })
+    const answer = await generate({ prefix, content: contentFor(text, template), grammar: grammarFor(kind, typesFor(all), verbsFor(all, language), itemsFor(kind, all, commits.length)), maxTokens: MAX_OUTPUT[kind] })
     // Si se ha quedado sin sitio, la última línea está a medias.
     const raw = answer.stop === 'end' ? answer.text : answer.text.slice(0, Math.max(0, answer.text.lastIndexOf('\n')))
     const draft = readDraft(raw, kind, language, text)
     if (!draft) return summary(kind, all, language, 'Lo que ha escrito el modelo no se correspondía con los cambios. Es un resumen de los archivos, hecho sin modelo.', text)
+    const [swap] = all[0]!.swaps
+    if (all.length === 1 && all[0]!.swaps.length === 1 && onlySwaps(all)) draft.subject = withValues(draft.subject, swap!, language)
     if (kind === 'pr') draft.body = withTitle(draft.body || plainBody(all, language), language)
     return { ...checkSuggestion(draft), source: 'model', seen: text, notes: partial ? ['No cabían todos los cambios: la propuesta se basa en una parte. Repásala con cuidado.'] : [] }
   })

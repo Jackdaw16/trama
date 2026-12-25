@@ -4754,15 +4754,6 @@ ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-
-                  _   _          ___ _      _   ___
-                 | |_(_)_ _ _  _| _ ) |    /_\ / __|
-                 |  _| | ' \ || | _ \ |__ / _ \\__ \.
-                  \__|_|_||_\_, |___/____/_/ \_\___/
-                            |__/
-
-                   BASIC LINEAR ALGEBRA SUBPROGRAMS
-
 ==============================================================================
 JSON for Modern C++ (nlohmann/json), dentro de llama.cpp
 Licencia: MIT
@@ -4790,14 +4781,14 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-Granite 4.0 350M, modelo de la IA local
+Qwen3.5 0.8B, modelo de la IA local
 Licencia: Apache-2.0
 ------------------------------------------------------------------------------
-Copyright IBM Corp.
-Origen: https://huggingface.co/ibm-granite/granite-4.0-350m-GGUF/tree/75119b68a6ed20831cffe953629acfad5944ca28
-Archivo: granite-4.0-350m-Q4_K_M.gguf
-SHA-256: 771c588a49607f274a2bba3185733607ebe6f74b996ab90e2d6bee0d98bcec52
-Cuantización: Q4_K_M, publicada por IBM. Se distribuye sin modificar.
+Copyright 2026 Alibaba Cloud
+Origen: https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/tree/ed4bdcdbcce9f095bb49e8759176c64e45fa294b
+Archivo: Qwen3.5-0.8B-Q4_K_M.gguf
+SHA-256: bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517
+Cuantización: Q4_K_M, publicada por Unsloth a partir de Qwen/Qwen3.5-0.8B. Se distribuye sin modificar.
 
 Apache License
                            Version 2.0, January 2004

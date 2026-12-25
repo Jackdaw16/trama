@@ -4,7 +4,7 @@
 
 Cliente Git de escritorio para Windows 11, macOS y Fedora. Usa el Git que ya tienes instalado, con tu configuración, tus credenciales, tus hooks y tu firma. Sin cuentas, sin telemetría y sin servidor propio.
 
-**Estado: piloto, candidata 1.0.0-rc.6.pilot.2.** Todavía no hay una versión estable, ni Releases, ni paquetes firmados. Qué está comprobado en cada sistema y qué falta: [VALIDATION.md](VALIDATION.md).
+**Estado: candidata 1.1.0-rc.1, para un piloto pequeño.** Todavía no hay una versión estable ni paquetes firmados. Qué está comprobado en cada sistema y qué falta: [VALIDATION.md](VALIDATION.md).
 
 ![Soltar una rama sobre otra: fusionar, crear una PR o comparar](docs/capturas/menu-al-soltar.png)
 
@@ -18,7 +18,7 @@ Necesitas Git 2.50 o posterior. Para crear PR desde Trama, también [GitHub CLI]
 | macOS, Apple Silicon e Intel | DMG universal, compilado en tu propio Mac | Sin notarizar: no sirve para repartirlo |
 | Fedora Workstation | RPM para x86_64 o aarch64 | Sin firma de editor |
 
-Aún no se publican: se compilan como explica [docs/PILOTO.md](docs/PILOTO.md), que incluye también la guía para probar Trama sin arriesgar nada. Desinstalar quita la aplicación; no toca repositorios y conserva las preferencias.
+Cuando haya una candidata publicada estará en [Releases](https://github.com/Jackdaw16/trama/releases). También se puede compilar como explica [docs/PILOTO.md](docs/PILOTO.md), que incluye la guía para probar Trama sin arriesgar nada. Desinstalar quita la aplicación; no toca repositorios y conserva las preferencias.
 
 ## Qué hace
 
@@ -34,7 +34,7 @@ Aún no se publican: se compilan como explica [docs/PILOTO.md](docs/PILOTO.md), 
 | Conflictos | Resolver una fusión de texto tramo a tramo. Guardar, marcar como resuelto y terminar son tres pasos aparte |
 | Ramas y stash | En árbol por carpetas o en lista. Crear (también desde cualquier commit), cambiar con árbol limpio, guardar y aplicar conservando índice y disco |
 | Remotos | Clonar por HTTPS o SSH, Fetch, Pull solo si es avance rápido, Push con destino confirmado. Nunca fuerza |
-| Asistente | Opcional. Propone el mensaje a partir de lo preparado, con vista exacta de lo que se envía |
+| Asistente | Propone el mensaje del commit y el título y la descripción de una PR con un modelo que va dentro de Trama: sin conexión, sin cuenta y sin clave |
 
 | Historial | Cambios | Conflictos |
 | --- | --- | --- |
@@ -81,13 +81,17 @@ En Mac, ⌘ en lugar de Ctrl, salvo en Ctrl+Tab. Ctrl+K busca ramas, archivos, c
 
 ## Asistente y privacidad
 
-Está desactivado y se activa repositorio a repositorio en Ajustes. La activación se guarda fuera del repositorio.
+Prepara cambios y pulsa las estrellas junto al mensaje. Trama propone un asunto y, si hace falta, un cuerpo. Tú lo usas, lo editas o lo descartas. No confirma, no publica y no toca el repositorio. En el formulario de una PR, «Proponer texto» hace lo mismo con el título y la descripción, aunque GitHub no conteste.
 
-- **Qué se envía:** el diff del índice frente a HEAD y las instrucciones. Nada del disco sin preparar, del historial ni de otros archivos. Lo ves entero antes de enviarlo.
-- **Qué lo bloquea:** binarios, más de 48 KiB, archivos como `.env` o `.pem`, y texto que parezca una credencial, también en líneas borradas o de contexto. Los detectores pueden fallar: revísalo tú.
-- **La clave** vive en memoria hasta que cierras Trama. No se escribe en disco.
-- **Sin clave** puedes usar «Copiar solicitud» y pegarla en el asistente que ya tengas.
-- La API de Anthropic se factura aparte de una suscripción. El modelo por defecto es `claude-haiku-5-5` y se cambia en Ajustes.
+![Propuesta de mensaje escrita por el modelo local](docs/capturas/propuesta-commit.png)
+
+**El modelo va dentro del instalador.** Funciona sin conexión, sin cuenta, sin clave y sin tarjeta gráfica. Es pequeño y se equivoca: por eso Trama compara lo que escribe con lo que ha leído y quita lo que no se sostiene. Si no queda nada, ofrece un resumen de los archivos y dice que lo ha hecho sin modelo. Cómo se eligió, qué acierta y en qué falla: [docs/IA-LOCAL.md](docs/IA-LOCAL.md).
+
+- **Qué lee:** en un commit, la diferencia entre HEAD y lo preparado. En una PR, lo que aporta la rama desde la base común. Nunca lo que solo está en disco.
+- **Qué lo bloquea:** archivos como `.env` o `.pem` y texto que parezca una credencial, también en líneas borradas o de contexto. Los detectores pueden fallar.
+- **Dónde vive:** en un proceso aparte, sin puertos ni red, que se carga al usarlo y se cierra al minuto. Nada de lo que lee se guarda ni se registra.
+
+**Anthropic es una alternativa**, solo para el mensaje del commit, y se elige repositorio a repositorio en Ajustes. Antes de enviar ves el texto exacto. La clave vive en memoria hasta que cierras Trama, y esa API se factura aparte de una suscripción. Trama nunca pasa del modelo local a Anthropic por su cuenta, tampoco si el local falla.
 
 La pila de red de la aplicación solo puede resolver `api.anthropic.com`. Las conexiones con tus remotos las hace Git, y las de GitHub, `gh`. Al crear una PR se envían solo el título, la descripción, las dos ramas y si es un borrador. Trama no lee ni guarda el token de `gh`.
 
@@ -111,12 +115,15 @@ Personas y agentes trabajan con ramas y pull requests. Las normas, la arquitectu
 | `npm run test:e2e` | Aplicación real con Playwright |
 | `npm run verify` | Todo lo anterior. Deja compilado el modo de pruebas: compila de nuevo antes de empaquetar a mano |
 | `TRAMA_SEMILLAS=1-300 npm run test:integration -- differential` | Secuencias aleatorias de Trama contra Git a secas |
-| `npm run dist:win`, `dist:mac:local`, `dist:fedora` | Paquete de prueba de cada sistema en `dist/` |
+| `npm run ia:preparar` | Compila el motor y descarga el modelo, con su hash. Hace falta una vez para usar las estrellas en `npm run dev`. Necesita CMake y un compilador de C++ |
+| `npm run ia:evaluar`, `npm run ia:medir` | El modelo de verdad con ejemplos inventados: qué propone, y cuánto tarda y ocupa |
+| `npm run dist:win`, `dist:mac:local`, `dist:fedora` | Paquete de prueba de cada sistema en `dist/`, con el motor y el modelo |
 | `npm run test:packaging` | Configuración de los paquetes y permisos de los workflows |
 | `npm run bench` | Mediciones sobre la compilación de producción |
 | `npm run demo` | Repositorio de demostración: imprime la carpeta que abrir |
 | `TRAMA_FUSIONES=1-400 npm run test:integration -- merge` | Fusiones al azar de Trama contra `git merge` |
 | `node scripts/smoke-packaged.mjs <ejecutable>` | Prueba de humo sobre la aplicación instalada. Con `--papelera` prueba también la papelera de verdad |
+| `node scripts/probar-ia.mjs <ejecutable>` | El modelo dentro de la aplicación instalada. Con `--sin-red` exige que no haya conexión |
 | `scripts\probar-instalador.ps1` | En Windows: instala en una ruta con espacios y tildes, pasa la prueba de humo, reinicia y desinstala. Se detiene si ya tienes Trama |
 
 Las decisiones, sus motivos y lo que se midió están en [docs/DECISIONES.md](docs/DECISIONES.md).

@@ -21,7 +21,7 @@ const found = findResources(dir)
 if (!found) throw new Error(`No hay modelo en ${dir}. Ejecuta npm run ia:preparar.`)
 const engine = new LocalEngine(found.plan, { threads: threadsFor(availableParallelism()), answerMs: 240_000 })
 
-interface Row { kind: 'commit' | 'pr'; name: string; tech: string; language: AiLanguage; outcome: string; subject: string; body: string; raw: string; hit: boolean; ms: number; prompt: number; output: number }
+interface Row { kind: 'commit' | 'pr'; name: string; tech: string; language: AiLanguage; outcome: string; seen: string; subject: string; body: string; raw: string; hit: boolean; ms: number; prompt: number; output: number }
 const rows: Row[] = []
 let last: Generated | null = null
 /** El mismo motor, con un testigo para guardar lo que escribe el modelo antes de revisarlo. */
@@ -46,7 +46,7 @@ async function judge(c: CommitCase | PrCase, kind: Row['kind'], language: AiLang
   try { draft = await ask(assistant()); outcome = draft.source } catch (error) { outcome = (error as { code?: string }).code ?? String(error) }
   const text = draft ? `${draft.subject}\n${draft.body}` : ''
   const answer = last as Generated | null
-  rows.push({ kind, name: c.name, tech: c.tech, language, outcome, subject: draft?.subject ?? '', body: draft?.body ?? '', raw: answer?.text ?? '', hit: draft !== null && c.acierta[language].every((re) => re.test(text)) && !c.nunca?.test(text), ms: Math.round(performance.now() - start), prompt: answer?.promptTokens ?? 0, output: answer?.outputTokens ?? 0 })
+  rows.push({ kind, name: c.name, tech: c.tech, language, outcome, seen: draft?.seen ?? '', subject: draft?.subject ?? '', body: draft?.body ?? '', raw: answer?.text ?? '', hit: draft !== null && c.acierta[language].every((re) => re.test(text)) && !c.nunca?.test(text), ms: Math.round(performance.now() - start), prompt: answer?.promptTokens ?? 0, output: answer?.outputTokens ?? 0 })
   if ('outcome' in c && c.outcome === 'blocked') { expect(outcome).toBe('AI_BLOCKED'); return }
   expect(draft, outcome).not.toBeNull()
   if ('outcome' in c && c.outcome) expect(outcome).toBe(c.outcome)

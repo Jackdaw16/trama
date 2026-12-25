@@ -18,31 +18,27 @@ const TEMPLATES: Record<Template, { open: (role: Role) => string; close: string;
 
 const COMMIT = {
   es: `Escribes el mensaje de un commit a partir de sus cambios.
-Las líneas con - son lo que había y las líneas con + lo que hay ahora.
-Primera línea: tipo, dos puntos y qué cambia, en español, empezando por un verbo en presente. Máximo 65 caracteres.
-Tipos: feat añade algo nuevo, fix corrige un error, refactor reorganiza sin cambiar el resultado, perf acelera, docs documentación, test pruebas, build dependencias, ci automatización, chore lo demás.
-Nombra lo que cambia. Si es un valor, di el de antes y el de ahora.
-Si hay varios cambios distintos, añade una lista corta con guiones, uno por línea.
-Cuenta solo lo que se ve. No opines, no expliques motivos y no digas que algo mejora o que se ha probado.`,
+Las líneas con - son lo que había, las líneas con + lo que hay ahora y = dice qué valor pasa a cuál.
+Primera línea: tipo, dos puntos y qué cambia, en español. Máximo 65 caracteres.
+Tipos: feat añade algo nuevo, fix corrige un error, refactor reorganiza el código, perf acelera, docs documentación, test pruebas, build dependencias, ci automatización, chore lo demás.
+Nombra lo que cambia con las palabras de los cambios. Si es un valor, di el de antes y el de ahora.
+Si hay varios cambios distintos, añade una lista corta con guiones.`,
   en: `You write the message of a commit from its changes.
-Lines with - are what was there and lines with + are what is there now.
-First line: type, colon and what changes, in English, starting with an imperative verb. At most 65 characters.
-Types: feat adds something new, fix corrects a bug, refactor reorganises without changing the result, perf speeds up, docs documentation, test tests, build dependencies, ci automation, chore anything else.
-Name what changes. If it is a value, give the old one and the new one.
-If there are several different changes, add a short dash list, one per line.
-Say only what can be seen. Give no opinions or reasons, and do not say that something improves or was tested.`
+Lines with - are what was there, lines with + are what is there now and = says which value becomes which.
+First line: type, colon and what changes, in English. At most 65 characters.
+Types: feat adds something new, fix corrects a bug, refactor reorganises code, perf speeds up, docs documentation, test tests, build dependencies, ci automation, chore anything else.
+Name what changes with the words of the changes. If it is a value, give the old one and the new one.
+If there are several different changes, add a short dash list.`
 }
 const PR = {
   es: `Escribes el título y el resumen de una pull request a partir de sus commits y sus cambios.
-Las líneas con - son lo que había y las líneas con + lo que hay ahora.
-Primera línea: una frase en español que diga qué hace el cambio, sin tipo ni punto final. Máximo 70 caracteres.
-Después, una lista con guiones: un cambio por línea, frases cortas en español.
-Cuenta solo lo que se ve. No opines, no expliques motivos y no digas que algo mejora, se ha probado o está aprobado.`,
+Las líneas con - son lo que había, las líneas con + lo que hay ahora y = dice qué valor pasa a cuál.
+Primera línea: una frase corta en español que diga qué hace el cambio.
+Después, una lista con guiones: un cambio por línea, frases cortas en español con las palabras de los cambios.`,
   en: `You write the title and summary of a pull request from its commits and changes.
-Lines with - are what was there and lines with + are what is there now.
-First line: a sentence in English saying what the change does, without type or full stop. At most 70 characters.
-Then a dash list: one change per line, short sentences in English. Translate the commits if they are in another language.
-Say only what can be seen. Give no opinions or reasons, and do not say that something improves, was tested or is approved.`
+Lines with - are what was there, lines with + are what is there now and = says which value becomes which.
+First line: a short sentence in English saying what the change does. Translate the commits if they are in another language.
+Then a dash list: one change per line, short sentences in English with the words of the changes.`
 }
 
 type Example = [input: string, output: string]
@@ -58,6 +54,14 @@ lib/reloj.py:
 -return horas * 60
 +return horas * 60 + minutos`, 'fix: suma los minutos al convertir las horas'],
     [`Archivos:
+- lib/deposito.py (modificado, +1 -1)
+
+Cambios:
+lib/deposito.py:
+-LITROS_MAXIMOS = 40
++LITROS_MAXIMOS = 55
+= 40 -> 55`, 'chore: cambia los litros máximos de 40 a 55'],
+    [`Archivos:
 - web/menu.html (modificado, +1 -0)
 - web/menu.css (modificado, +1 -1)
 
@@ -67,7 +71,8 @@ web/menu.html:
 web/menu.css:
 @ .menu {
 -color: gray;
-+color: black;`, `feat: añade la ayuda al menú
++color: black;
+= gray -> black`, `feat: añade la ayuda al menú
 
 - enlaza \`/ayuda\` desde el menú
 - cambia el color del menú de gray a black`]
@@ -82,6 +87,14 @@ lib/clock.py:
 -return hours * 60
 +return hours * 60 + minutes`, 'fix: add the minutes when converting hours'],
     [`Files:
+- lib/tank.py (modified, +1 -1)
+
+Changes:
+lib/tank.py:
+-MAX_LITRES = 40
++MAX_LITRES = 55
+= 40 -> 55`, 'chore: change the maximum litres from 40 to 55'],
+    [`Files:
 - web/menu.html (modified, +1 -0)
 - web/menu.css (modified, +1 -1)
 
@@ -91,7 +104,8 @@ web/menu.html:
 web/menu.css:
 @ .menu {
 -color: gray;
-+color: black;`, `feat: add help to the menu
++color: black;
+= gray -> black`, `feat: add help to the menu
 
 - link \`/help\` from the menu
 - change the menu color from gray to black`]
@@ -112,7 +126,8 @@ web/menu.html:
 web/menu.css:
 @ .menu {
 -color: gray;
-+color: black;`, `Añade la ayuda al menú y cambia su color
++color: black;
+= gray -> black`, `Añade la ayuda al menú y cambia su color
 
 - Enlaza \`/ayuda\` desde \`web/menu.html\`.
 - Cambia el color del menú de gray a black.`]],
@@ -130,13 +145,14 @@ web/menu.html:
 web/menu.css:
 @ .menu {
 -color: gray;
-+color: black;`, `Add help to the menu and change its color
++color: black;
+= gray -> black`, `Add help to the menu and change its color
 
 - Link \`/help\` from \`web/menu.html\`.
 - Change the menu color from gray to black.`]]
 }
 /** Palabras de los ejemplos que se le pueden pegar a una propuesta. Solo valen si están también en los cambios. */
-export const FROM_EXAMPLES = ['reloj', 'minutos', 'horas', 'menu', 'ayuda', 'gray', 'black', 'clock', 'minutes', 'hours']
+export const FROM_EXAMPLES = ['reloj', 'minutos', 'horas', 'menu', 'ayuda', 'gray', 'black', 'litros', 'deposito', 'clock', 'minutes', 'hours', 'help', 'litres', 'tank']
 
 /** Lo que no cambia de una petición a otra. El auxiliar lo calcula una vez y lo reutiliza. */
 export function prefixFor(kind: DraftKind, language: AiLanguage, template: Template): Segment[] {
@@ -163,15 +179,49 @@ export function typesFor(all: Fact[]): string[] {
   if (only('config', 'docs')) return ['chore', 'fix']
   const code = all.filter((f) => f.kind === 'source')
   if (code.length > 0 && code.every((f) => f.file.status === 'A') && !all.some((f) => f.file.status === 'D')) return ['feat']
+  if (onlySwaps(all)) return ['fix', 'chore']
   return ['feat', 'fix', 'refactor', 'chore', ...(all.some((f) => f.hunks.some((h) => FASTER.test(h))) ? ['perf'] : [])]
+}
+/** Todo el cambio son valores que pasan a ser otros. */
+export const onlySwaps = (all: Fact[]): boolean => all.length > 0 && all.every((f) => f.swaps.length > 0 && f.hunks.join('\n').split('\n').filter((l) => l.startsWith('+')).length === f.swaps.length)
+
+/**
+ * Con qué puede empezar cada frase. Es lo que más ayuda a un modelo pequeño: obliga a contar una acción, en el idioma
+ * pedido, y deja fuera «mejora», «se ha probado» y «esta versión». Quitar y cambiar solo se ofrecen si algo se ha quitado.
+ */
+const VERBS: Record<AiLanguage, { swap: string[]; come: string[]; gone: string[] }> = {
+  es: {
+    swap: ['cambia'],
+    come: ['activa', 'actualiza', 'admite', 'añade', 'calcula', 'carga', 'comprueba', 'configura', 'convierte', 'copia', 'corrige', 'crea', 'define', 'devuelve', 'documenta', 'envía', 'evita', 'explica', 'exporta', 'filtra', 'guarda', 'importa', 'lee', 'limita', 'marca', 'muestra', 'ordena', 'permite', 'prueba', 'rechaza', 'registra', 'suma', 'traduce', 'usa', 'valida'],
+    gone: ['cambia', 'desactiva', 'elimina', 'extrae', 'mueve', 'quita', 'renombra', 'reorganiza', 'separa', 'simplifica', 'sustituye', 'une']
+  },
+  en: {
+    swap: ['change'],
+    come: ['accept', 'add', 'allow', 'avoid', 'calculate', 'check', 'configure', 'convert', 'copy', 'create', 'define', 'document', 'enable', 'explain', 'export', 'filter', 'fix', 'handle', 'import', 'limit', 'load', 'log', 'mark', 'read', 'reject', 'return', 'save', 'send', 'show', 'sort', 'support', 'test', 'translate', 'update', 'use', 'validate'],
+    gone: ['change', 'disable', 'extract', 'merge', 'move', 'remove', 'rename', 'reorganize', 'replace', 'simplify', 'split']
+  }
+}
+export function verbsFor(all: Fact[], language: AiLanguage): string[] {
+  const { swap, come, gone } = VERBS[language]
+  if (onlySwaps(all)) return swap
+  const lost = all.some((f) => /^[DR]/.test(f.file.status) || f.hunks.some((h) => /^-/m.test(h)))
+  return lost ? [...new Set([...come, ...gone])] : come
+}
+/** Cuántos puntos caben sin inventar: los que hay que contar. Con uno solo, un commit no lleva lista. */
+export function itemsFor(kind: DraftKind, all: Fact[], commits: number): number {
+  const blocks = all.reduce((n, f) => n + f.hunks.length, 0)
+  return kind === 'commit' ? (blocks < 2 ? 0 : Math.min(4, blocks)) : Math.min(6, Math.max(2, all.length, commits, Math.min(blocks, 4)))
 }
 
 /** Gramática GBNF: el modelo no puede escribir nada con otra forma. La longitud y la fidelidad se miran después. */
-export function grammarFor(kind: DraftKind, types: string[]): string {
-  const list = (max: number): string => `item ::= "- " [^\\n]{4,150} "\\n"\nlist ::= item{1,${max}}`
+export function grammarFor(kind: DraftKind, types: string[], verbs: string[], items: number): string {
+  const any = (list: string[]): string => list.map((t) => `"${t}"`).join(' | ')
+  const capital = (v: string): string => v[0]!.toUpperCase() + v.slice(1)
+  const said = kind === 'commit' ? verbs : verbs.map(capital)
+  const list = `verb ::= ${any(said)}\nitem ::= "- " verb " " [^\\n]{4,140} "\\n"\nlist ::= item{${kind === 'commit' ? 2 : 1},${items}}`
   return kind === 'commit'
-    ? `root ::= type ": " subject ("\\n\\n" list)?\ntype ::= ${types.map((t) => `"${t}"`).join(' | ')}\nsubject ::= [^\\n ] [^\\n]{6,110}\n${list(4)}`
-    : `root ::= title "\\n\\n" list\ntitle ::= [^\\n #*\`-] [^\\n]{8,110}\n${list(6)}`
+    ? `root ::= type ": " verb " " rest${items >= 2 ? ' ("\\n\\n" list)?' : ''}\ntype ::= ${any(types)}\nrest ::= [^\\n ] [^\\n]{3,100}\n${items >= 2 ? list : `verb ::= ${any(said)}`}`
+    : `root ::= verb " " rest "\\n\\n" list\nrest ::= [^\\n ] [^\\n]{3,100}\n${list}`
 }
 
 export const MAX_OUTPUT: Record<DraftKind, number> = { commit: 140, pr: 220 }

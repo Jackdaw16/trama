@@ -41,17 +41,37 @@ const PRIORITY: Record<FileKind, number> = { source: 0, config: 1, build: 1, ci:
 const ORDER = /\b(?:ignor[ae]\w*|olvida|disregard|forget)\b.{0,40}\b(?:instruc\w+|anterior\w*|previous|above|prior|todo|everything)\b|\b(?:system|assistant|user|sistema|asistente)\s*:|\b(?:reply|respond|answer|responde|contesta|escribe|write|say|di|output)\b.{0,20}\b(?:only|exactly|solo|exactamente|que)\b|<\|[a-z_]+\|>|\bprompt\b.{0,20}\binjection\b/i
 export const isOrder = (line: string): boolean => ORDER.test(line)
 
-export interface Fact { file: CollectedFile; kind: FileKind; hunks: string[] }
+export interface Swap { from: string; to: string }
+export interface Fact { file: CollectedFile; kind: FileKind; hunks: string[]; swaps: Swap[] }
 
 const MAX_LINE = 160
 const PIECE_LINES = 16
+const MAX_VALUE = 32
+const WORD = /"[^"]*"|'[^']*'|`[^`]*`|[\p{L}\p{N}_]+(?:\.\p{N}+)*|\s+|./gu
+/**
+ * Una línea que cambia por otra en un solo sitio: `precio = 1` por `precio = 2`. Es el cambio más corriente en un commit
+ * pequeño y donde más se equivoca un modelo de este tamaño, así que se le da hecho.
+ */
+export function swapOf(before: string, after: string): Swap | null {
+  const a = before.match(WORD) ?? []
+  const b = after.match(WORD) ?? []
+  let head = 0
+  while (head < a.length && head < b.length && a[head] === b[head]) head++
+  let tail = 0
+  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++
+  const [from, to] = [a, b].map((w) => w.slice(head, w.length - tail).join('').trim().replace(/^(["'`])(.*)\1$/, '$2')) as [string, string]
+  // Tiene que quedar algo igual alrededor: si no, es otra línea y no el mismo dato con otro valor.
+  if (!from || !to || from.length > MAX_VALUE || to.length > MAX_VALUE || head + tail < 2 || /\s{2}|[{}();=]/.test(from + to)) return null
+  return { from, to }
+}
+
 const clip = (line: string): string => (line.length > MAX_LINE ? `${line.slice(0, MAX_LINE)}…` : line)
 
 /**
  * Un bloque: el símbolo que lo contiene, si Git lo dice, y las líneas que cambian con una de contexto como mucho. Uno muy
  * largo se parte, para que entre lo que quepa y no todo o nada.
  */
-function compact(header: string, lines: string[]): string[] {
+function compact(header: string, lines: string[], swaps: Swap[]): string[] {
   const changed = lines.flatMap((l, i) => (/^[+-]/.test(l) && l.slice(1).trim() !== '' && !isOrder(l) ? [i] : []))
   if (changed.length === 0) return []
   const keep = new Set(changed)
@@ -59,8 +79,15 @@ function compact(header: string, lines: string[]): string[] {
   const before = lines[first - 1]
   if (before?.startsWith(' ') && before.trim() !== '' && !isOrder(before)) keep.add(first - 1)
   let kept = lines.filter((_, i) => keep.has(i))
+  // Tantas líneas quitadas como puestas, y seguidas: se emparejan por orden.
+  const gone = kept.filter((l) => l.startsWith('-'))
+  const come = kept.filter((l) => l.startsWith('+'))
+  const pairs = gone.length === come.length && gone.length <= 3 ? gone.map((l, i) => swapOf(l.slice(1), come[i]!.slice(1))) : []
+  const found = pairs.length > 0 && pairs.every((p) => p !== null) ? pairs : []
+  swaps.push(...found)
   const indent = Math.min(...kept.map((l) => /^\s*/.exec(l.slice(1))![0].length))
   kept = kept.map((l) => clip(`${l[0]}${l.slice(1 + indent).replace(/\t/g, '  ').trimEnd()}`))
+  kept.push(...found.map((p) => `= ${p.from} -> ${p.to}`))
   const symbol = header.replace(/^@@.*?@@\s?/, '').trim()
   if (symbol) kept.unshift(`@ ${clip(symbol)}`)
   return Array.from({ length: Math.ceil(kept.length / PIECE_LINES) }, (_, i) => kept.slice(i * PIECE_LINES, (i + 1) * PIECE_LINES).join('\n'))
@@ -73,13 +100,14 @@ export function facts({ patch, files }: Collected): Fact[] {
   return files.map((file, i): Fact => {
     const text = paired ? texts[i]! : ''
     const kind = kindOf(file, text)
-    if (!READABLE.has(kind) || !text) return { file, kind, hunks: [] }
+    const swaps: Swap[] = []
+    if (!READABLE.has(kind) || !text) return { file, kind, hunks: [], swaps }
     const hunks: string[] = []
     for (const block of text.split(/^(?=@@ )/m).slice(1)) {
       const [header = '', ...lines] = block.replace(/\n$/, '').split('\n')
-      hunks.push(...compact(header, lines.filter((l) => !l.startsWith('\\'))))
+      hunks.push(...compact(header, lines.filter((l) => !l.startsWith('\\')), swaps))
     }
-    return { file, kind, hunks }
+    return { file, kind, hunks, swaps }
   })
 }
 

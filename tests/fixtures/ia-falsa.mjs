@@ -22,7 +22,8 @@ function answer(user, english) {
   const [to] = /^\+.*?(\d+)/m.exec(user.split(/^(?:Cambios|Changes):$/m)[1] ?? '')?.slice(1) ?? []
   const commits = /^Commits:\n((?:- .*\n)+)/m.exec(user)?.[1].trim().split('\n')
   if (commits) return `${commits.at(-1).slice(2).replace(/^\w+: /, '').replace(/^./, (c) => c.toUpperCase())}\n\n${commits.map((c) => `- ${c.slice(2).replace(/^\w+: /, '')}`).join('\n')}\n`
-  return from && to ? (english ? `fix: change the price from ${from} to ${to}` : `fix: ajusta el precio de ${from} a ${to}`) : english ? 'feat: add the new content' : 'feat: añade el contenido nuevo'
+  const file = /^- (\S+) \(/m.exec(user)?.[1] ?? 'archivo'
+  return from && to ? (english ? `fix: change the price from ${from} to ${to}` : `fix: ajusta el precio de ${from} a ${to}`) : english ? `feat: add ${file}` : `feat: añade ${file}`
 }
 
 const input = createInterface({ input: process.stdin })

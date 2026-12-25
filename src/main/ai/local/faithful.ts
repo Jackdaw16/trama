@@ -1,4 +1,5 @@
 import type { AiLanguage } from '../../../shared/types'
+import type { Swap } from './context'
 import { FROM_EXAMPLES, type DraftKind } from './prompt'
 
 /**
@@ -59,7 +60,9 @@ function rightWay(said: string, seen: string): boolean {
   if (!s) return true
   if (REMOVES.test(said)) {
     if (!s.deleted && s.gone === '') return false
-    // Lo que dice que quita no puede seguir ahí igual que estaba.
+    // Algo de lo que dice que quita tiene que estar en lo que se ha ido, y no solo en lo que llega.
+    const words = said.split(/[^\p{L}\p{N}]+/u).slice(1).filter((w) => w.length > 3)
+    if (!s.deleted && !words.some((w) => s.gone.includes(w))) return false
     const [name] = claims(said)
     if (!s.deleted && name && whole(name, s.come) && !whole(name, s.gone)) return false
   }
@@ -78,10 +81,25 @@ export function supported(text: string, source: string): boolean {
   const seen = fold(source)
   const said = fold(text)
   if (!claims(text).every((c) => seen.includes(fold(c)))) return false
+  // Un modelo multilingüe a veces se va a otro alfabeto. Solo vale si estaba en los cambios.
+  if ((said.match(/[^\p{Script=Latin}\P{L}]+/gu) ?? []).some((w) => !seen.includes(w))) return false
+  if (/(\p{L}{3,})(?:\s*\1){2}/u.test(said) || (text.match(/\p{Extended_Pictographic}/gu) ?? []).some((c) => !source.includes(c))) return false
   if (FROM_EXAMPLES.some((word) => holds(word, said) && !seen.includes(word))) return false
   if (!rightWay(said, seen)) return false
   // En los dos idiomas: lo que no consta tampoco consta escrito en el otro.
   return [...VOUCHED.es, ...VOUCHED.en].every((re) => { const m = re.exec(said); return !m || re.test(seen) || (/test|prueb/.test(m[0]) && HAS_TESTS.test(seen)) || seen.includes(m[0].slice(0, 6)) })
+}
+/**
+ * La propuesta tiene que nombrar algo que esté en los cambios. Sin una sola palabra en común, habla de otra cosa. Se compara
+ * por la raíz, para que «installation» y «Instalación» cuenten como la misma.
+ */
+const COMMON = new Set('para sobre desde entre cuando con sin por que del los las una uno the and for with from into when that this its new nuevo nueva nuevos nuevas code codigo archivo archivos file files cambio cambios change changes valor value'.split(' '))
+const root = (word: string): string => word.replace(/(.)\1/gu, '$1').slice(0, 5)
+const roots = (text: string): string[] => fold(text.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2')).split(/[^\p{L}\p{N}]+/u).filter((w) => (w.length >= 3 || /\d/.test(w)) && !COMMON.has(w)).map(root)
+function named(text: string, source: string): boolean {
+  const facts = source.replace(/^(?:Archivos|Files|Cambios|Changes|Commits):$/gm, '').replace(/ \((?:nuevo|modificado|eliminado|renombrado|copiado|new|modified|deleted|renamed|copied).*\)$/gm, '')
+  const seen = new Set([...roots(facts), ...fold(facts).split(/[^\p{L}\p{N}]+/u).map(root)])
+  return roots(text.replace(/^\S+\s/, '')).some((w) => seen.has(w))
 }
 function trim(text: string, source: string, language: AiLanguage): string {
   const excuse = EXCUSE[language].exec(text)
@@ -124,11 +142,12 @@ export function readDraft(raw: string, kind: DraftKind, language: AiLanguage, so
     seen.add(key)
     return [item]
   })
+  const about = (own: string): boolean => [own, ...items.slice(0, 2)].some((t) => named(t, source))
   if (kind === 'commit') {
     const type = /^([a-z]+): (.+)$/.exec(first.trim())
     if (!type) return null
     const text = lower(trim(type[2]!, source, language))
-    const subject = good(text) && !(VAGUE.test(text) && !holds(fold(text.split(' ')[0]!), fold(source))) ? shorten(`${type[1]!}: ${text}`, language) : null
+    const subject = good(text) && about(text) && !(VAGUE.test(text) && !holds(fold(text.split(' ')[0]!), fold(source))) ? shorten(`${type[1]!}: ${text}`, language) : null
     if (subject === null) return null
     const list = items.filter((i) => fold(i) !== fold(text))
     // Una lista de un solo punto repite el asunto con otras palabras.
@@ -136,9 +155,16 @@ export function readDraft(raw: string, kind: DraftKind, language: AiLanguage, so
   }
   const title = trim(first.replace(/^(?:t[ií]tulo|title|pr)\s*:\s*/i, '').replace(/^(?:feat|fix|refactor|perf|docs|test|build|ci|style|chore)(?:\([^)]*\))?:\s*/i, ''), source, language)
   // Si el título no vale pero la lista sí, el primer punto hace de título.
-  const subject = good(title) ? shorten(upper(title), language) : items.length > 0 ? shorten(upper(items.shift()!), language) : null
+  const subject = good(title) && about(title) ? shorten(upper(title), language) : items.length > 0 ? shorten(upper(items.shift()!), language) : null
   if (subject === null) return null
   return { subject, body: items.filter((i) => fold(i) !== fold(subject)).map((i) => `- ${i}`).join('\n') }
+}
+/** Un solo valor que cambia y el modelo no dice a cuál: se completa con el dato, que consta. */
+export function withValues(subject: string, { from, to }: Swap, language: AiLanguage): string {
+  if (whole(fold(to), fold(subject)) || whole(fold(from), fold(subject))) return subject
+  const quote = (v: string): string => (/\s/.test(v) ? `"${v}"` : v)
+  const full = `${subject} ${language === 'es' ? 'de' : 'from'} ${quote(from)} ${language === 'es' ? 'a' : 'to'} ${quote(to)}`
+  return full.length <= MAX_SUBJECT ? full : subject
 }
 /** Minúscula inicial, salvo nombres propios y siglas. */
 const lower = (s: string): string => (/^\p{Lu}[\p{Ll}\s]/u.test(s) ? s[0]!.toLocaleLowerCase('es') + s.slice(1) : s)

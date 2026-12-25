@@ -1,5 +1,5 @@
 # Genera los tres paquetes, los instala, los prueba y los desinstala. Sin firma de editor y sin crear ninguna Release.
-# La CI lo llama sin conservar nada. A mano, «conservar» deja los paquetes como artefactos durante 3 días.
+# La CI lo llama sin conservar los paquetes. A mano, «conservar» deja los paquetes como artefactos durante 3 días.
 name: Paquetes de prueba
 "on":
   workflow_call:
@@ -48,6 +48,9 @@ jobs:
       - name: Instalar en una ruta con espacios y tildes, probar y desinstalar
         shell: pwsh
         run: ./scripts/probar-instalador.ps1 -CortarRed
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # Solo capturas de un repositorio inventado, para ver qué ha propuesto el modelo en cada sistema. Ningún paquete.
+        with: { name: 'propuestas-windows', path: test-results/capturas/ia-*.png, if-no-files-found: ignore, retention-days: 7 }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: inputs.conservar
         with:
@@ -111,6 +114,9 @@ jobs:
             echo "Con Rosetta: $(arch -x86_64 /Applications/Trama.app/Contents/Resources/ia/trama-ia --nivel)"
           else echo 'No se ejecuta aquí'; fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # Solo capturas de un repositorio inventado, para ver qué ha propuesto el modelo en cada sistema. Ningún paquete.
+        with: { name: 'propuestas-${{ matrix.equipo }}', path: test-results/capturas/ia-*.png, if-no-files-found: ignore, retention-days: 7 }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: inputs.conservar && matrix.equipo == 'macos-15'
         with:
           name: mac-desarrollo-sin-notarizar
@@ -151,6 +157,9 @@ jobs:
             --cap-add SYS_ADMIN --cap-add NET_ADMIN \
             -v "$PWD:/trama:ro" -v "$PWD/test-results:/trama/test-results" -v "$(dirname "$(dirname "$(command -v node)")"):/node:ro" \
             registry.fedoraproject.org/fedora:latest bash /trama/scripts/probar-rpm.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # Solo capturas de un repositorio inventado, para ver qué ha propuesto el modelo en cada sistema. Ningún paquete.
+        with: { name: 'propuestas-fedora', path: test-results/capturas/ia-*.png, if-no-files-found: ignore, retention-days: 7 }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: inputs.conservar
         with:

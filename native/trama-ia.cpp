@@ -201,13 +201,17 @@ class Engine {
         int made = 0;
         const bool warm = reuse(prefix);
         bool ok = warm || decode(prefix, 0, false);
-        if (ok && !warm) cached = prefix;
+        if (ok && !warm) remember(prefix);
         ok = ok && decode(content, int(prefix.size()), true);
         const int64_t prompt_ms = ms_since(start);
         const auto writing = clock_type::now();
         auto told = writing;
         while (ok && made < limit) {
             const llama_token token = pick(rules, repeats);
+            if (token < 0) {
+                ok = false;
+                break;
+            }
             if (llama_vocab_is_eog(vocab, token)) {
                 stop_reason = "end";
                 break;
@@ -240,42 +244,60 @@ class Engine {
     llama_context * ctx = nullptr;
     llama_batch_ext * batch = nullptr;
     std::vector<llama_token> cached;
+    std::vector<uint8_t> state;
     std::vector<llama_token_data> candidates;
 
     void forget() {
         llama_memory_clear(llama_get_memory(ctx), true);
         cached.clear();
+        state.clear();
     }
-    /// Conserva lo ya calculado de las instrucciones. Los modelos con estado recurrente no dejan recortar: se empieza de cero.
+    /// Lo ya calculado de las instrucciones se guarda aparte, en memoria. Recortarlo del contexto no vale para todos: un
+    /// modelo con estado recurrente mezcla lo viejo con lo nuevo, y solo se puede volver atrás desde una copia.
+    void remember(const std::vector<llama_token> & prefix) {
+        state.resize(llama_state_seq_get_size(ctx, 0));
+        if (!state.empty() && llama_state_seq_get_data(ctx, state.data(), state.size(), 0) == state.size()) cached = prefix;
+        else state.clear();
+    }
     bool reuse(const std::vector<llama_token> & prefix) {
-        if (cached == prefix && llama_memory_seq_rm(llama_get_memory(ctx), 0, llama_pos(prefix.size()), -1)) return true;
+        if (cached == prefix && !state.empty()) {
+            llama_memory_clear(llama_get_memory(ctx), true);
+            if (llama_state_seq_set_data(ctx, state.data(), state.size(), 0) > 0) return true;
+        }
         forget();
         return false;
     }
     /// El más probable que admita la gramática. Comprobarla con todo el vocabulario es lo que más cuesta de cada paso, así
-    /// que primero se prueba solo con el favorito, que casi siempre vale.
+    /// que se prueba con el favorito, que casi siempre vale, y si no con cada vez más, de mayor a menor. -1 si no hay ninguno.
     llama_token pick(llama_sampler * rules, llama_sampler * repeats) {
         const float * logits = llama_get_logits_ith(ctx, -1);
-        candidates.resize(size_t(llama_vocab_n_tokens(vocab)));
-        for (size_t i = 0; i < candidates.size(); i++) candidates[i] = {llama_token(i), logits[i], 0.0f};
-        llama_token_data_array all = {candidates.data(), candidates.size(), -1, false};
-        if (repeats) llama_sampler_apply(repeats, &all);
-        const auto best = [](const llama_token_data_array & list) {
-            return std::max_element(list.data, list.data + list.size, [](const auto & a, const auto & b) { return a.logit < b.logit; })->id;
-        };
-        llama_token token = best(all);
-        if (rules) {
-            llama_token_data one = {token, 1.0f, 0.0f};
-            llama_token_data_array favourite = {&one, 1, -1, false};
-            llama_sampler_apply(rules, &favourite);
-            if (one.logit == -INFINITY) {
-                llama_sampler_apply(rules, &all);
-                token = best(all);
-            }
-            llama_sampler_accept(rules, token);
+        const size_t vocabulary = size_t(llama_vocab_n_tokens(vocab));
+        candidates.resize(vocabulary);
+        for (size_t i = 0; i < vocabulary; i++) candidates[i] = {llama_token(i), std::isfinite(logits[i]) ? logits[i] : -INFINITY, 0.0f};
+        if (repeats) {
+            llama_token_data_array all = {candidates.data(), candidates.size(), -1, false};
+            llama_sampler_apply(repeats, &all);
         }
-        if (repeats) llama_sampler_accept(repeats, token);
-        return token;
+        const auto higher = [](const llama_token_data & a, const llama_token_data & b) { return a.logit != b.logit ? a.logit > b.logit : a.id < b.id; };
+        size_t done = 0;
+        for (const size_t size : {size_t(1), size_t(64), vocabulary}) {
+            const auto from = candidates.begin() + std::ptrdiff_t(done);
+            const auto to = candidates.begin() + std::ptrdiff_t(std::min(size, vocabulary));
+            if (from >= to) continue;
+            // Lo ya descartado queda delante y no se vuelve a mirar.
+            if (size == 1) std::iter_swap(from, std::min_element(from, candidates.end(), higher));
+            else if (to != candidates.end()) std::nth_element(from, to, candidates.end(), higher);
+            llama_token_data_array some = {&*from, size_t(to - from), -1, false};
+            if (rules) llama_sampler_apply(rules, &some);
+            const auto best = std::min_element(from, to, higher);
+            if (std::isfinite(best->logit)) {
+                if (rules) llama_sampler_accept(rules, best->id);
+                if (repeats) llama_sampler_accept(repeats, best->id);
+                return best->id;
+            }
+            done = std::min(size, vocabulary);
+        }
+        return -1;
     }
     bool decode(const std::vector<llama_token> & tokens, int position, bool last) {
         const size_t step = llama_n_batch(ctx);
@@ -380,7 +402,7 @@ int run(const std::vector<std::string> & args) {
         }
     } catch (const std::exception & error) {
         send({{"event", "failed"}, {"error", error.what()}});
-        return 1;
+        std::_Exit(1); // Un `return` esperaría al hilo que está leyendo la entrada, que no acaba nunca.
     }
 }
 

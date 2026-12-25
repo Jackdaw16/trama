@@ -60,7 +60,7 @@ describe('commit con el modelo local', () => {
   })
   it('el primer commit, sin HEAD', async () => {
     const d = box.init(); box.put(d, 'uno.txt', 'uno\n'); box.git(d, 'add', '-A'); const s = await box.open(d)
-    expect(await setup().ask(s)).toMatchObject({ subject: 'feat: añade el contenido nuevo', source: 'model' })
+    expect(await setup().ask(s)).toMatchObject({ subject: 'feat: añade uno.txt', source: 'model' })
   })
   it('en inglés', async () => {
     const s = await box.open(threePrices()); expect((await setup().ask(s, undefined, 'en')).subject).toBe('fix: change the price from 1 to 2')
