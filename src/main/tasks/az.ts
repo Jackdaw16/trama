@@ -1,5 +1,5 @@
 import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { delimiter, isAbsolute, join, posix, win32 } from 'node:path'
+import { join, posix, win32 } from 'node:path'
 import type { OperationRecord } from '../../shared/types'
 import { runTool, type Launcher, type ToolOutput } from '../cli/run'
 import { AppError } from '../git/app-error'
@@ -22,9 +22,9 @@ const isFile = (path: string): boolean => { try { return existsSync(path) && sta
  */
 export function locateAz(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform, file: (path: string) => boolean = isFile): AzLocation {
   const get = (name: string): string | undefined => env[Object.keys(env).find((k) => k.toUpperCase() === name.toUpperCase()) ?? '']
-  const path = (get('PATH') ?? '').split(platform === 'win32' ? ';' : delimiter)
+  const path = (get('PATH') ?? '').split(platform === 'win32' ? win32.delimiter : posix.delimiter)
   if (platform !== 'win32') {
-    const found = [...path.filter((d) => d && isAbsolute(d)).map((d) => posix.join(d, 'az')), '/opt/homebrew/bin/az', '/usr/local/bin/az', '/usr/bin/az'].find(file)
+    const found = [...path.filter((d) => d && posix.isAbsolute(d)).map((d) => posix.join(d, 'az')), '/opt/homebrew/bin/az', '/usr/local/bin/az', '/usr/bin/az'].find(file)
     return found ? { state: 'ready', launcher: { file: found, env: { PYTHONUTF8: '1' } } } : { state: 'missing' }
   }
   const dirs = path.map((d) => d.replace(/^"|"$/g, '')).filter((d) => d && win32.isAbsolute(d))
