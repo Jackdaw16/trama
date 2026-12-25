@@ -304,6 +304,7 @@ De rc.6 a `1.0.0-rc.6.pilot.2`. El objetivo es que otras personas la prueben en 
 ## El repositorio
 
 - **Es público, así que la CI no tiene nada que robar:** permiso de solo lectura, ningún secreto, acciones fijadas por SHA y nunca `pull_request_target`. `npm run test:packaging` falla si alguien cambia una de esas cosas.
-- **Los paquetes se construyen e instalan en cada cambio, y no se conservan.** Los artefactos de un repositorio público los descarga cualquiera con cuenta: guardarlos es una decisión que se toma a mano y dura 3 días.
+- **La CI completa se pasa una vez por PR**, al marcarla como lista. En borrador y en `main`, solo Linux; con documentación, nada. En un repositorio público los equipos estándar no se facturan, pero si algún día pasa a privado sí, y los de macOS y Windows son los caros.
+- **Los paquetes se construyen e instalan en esa CI completa, y no se conservan.** Los artefactos de un repositorio público los descarga cualquiera con cuenta: guardarlos es una decisión que se toma a mano y dura 3 días.
 - **Las capturas de las pruebas ya no se guardan en el repositorio.** Quedan en `test-results/capturas`. En `docs/capturas` solo están las del README.
 - **Avisos de npm.** `npm audit` señala `tar`, `minimatch` y `semver`, todos dentro de electron-builder: se usan al empaquetar y no van en la aplicación. Las salidas que hay son retroceder a la 26.0.20 o pasar a una alfa de la 27, y ninguna compensa.
