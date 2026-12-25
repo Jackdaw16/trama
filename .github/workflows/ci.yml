@@ -1,7 +1,7 @@
 # El repositorio es público: aquí no hay secretos, ni permiso de escritura, ni entregas.
 # Para no gastar de más:
 #   - PR en borrador y `main`: solo la suite en Linux.
-#   - PR lista para revisar, o a mano: los tres sistemas y los tres paquetes.
+#   - PR lista para revisar, o a mano: los tres sistemas. Se omiten paquetes en PR limitadas a interfaz y pruebas.
 #   - Cambios que solo tocan documentación: nada, salvo decir en la PR que se puede fusionar.
 # «Lista para fusionar» resume todo lo demás. Es la única comprobación que tiene que exigir la protección de `main`: siempre
 # contesta, también si solo cambia documentación, y en borrador se llama de otra forma para que no valga por la completa.
@@ -31,6 +31,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       codigo: ${{ steps.mirar.outputs.codigo }}
+      paquetes: ${{ steps.mirar.outputs.paquetes }}
     steps:
       # En una PR se descarga la fusión de prueba: su primer padre es el destino.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,10 +41,21 @@ jobs:
         run: |
           set -euo pipefail
           codigo=true
+          paquetes=true
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            git diff --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/rutas"
-            grep -zqvE '\.md$|^docs/|^\.github/ISSUE_TEMPLATE/' "$RUNNER_TEMP/rutas" || codigo=false
+            # Examina también la ruta antigua si el cambio es un traslado.
+            git diff --no-renames --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/rutas"
+            codigo=false
+            paquetes=false
+            while IFS= read -r -d '' ruta; do
+              case "$ruta" in
+                *.md|docs/*|.github/ISSUE_TEMPLATE/*) continue ;;
+                src/renderer/src/*|tests/unit/*|tests/integration/*|tests/e2e/*) codigo=true ;;
+                *) codigo=true; paquetes=true; break ;;
+              esac
+            done < "$RUNNER_TEMP/rutas"
           fi
+          echo "paquetes=$paquetes" >> "$GITHUB_OUTPUT"
           echo "codigo=$codigo" >> "$GITHUB_OUTPUT"
 
   comprobar:
@@ -56,7 +68,7 @@ jobs:
         include: >-
           ${{ fromJSON((github.event_name == 'push' || github.event.pull_request.draft)
           && '[{"sistema":"Linux","equipo":"ubuntu-24.04"}]'
-          || '[{"sistema":"Linux","equipo":"ubuntu-24.04"},{"sistema":"Windows","equipo":"windows-latest"},{"sistema":"macOS","equipo":"macos-15"}]') }}
+          || '[{"sistema":"Linux","equipo":"ubuntu-24.04"},{"sistema":"Windows","equipo":"windows-latest"},{"sistema":"Windows E2E","equipo":"windows-latest"},{"sistema":"macOS","equipo":"macos-15"}]') }}
     runs-on: ${{ matrix.equipo }}
     timeout-minutes: 45
     steps:
@@ -67,10 +79,15 @@ jobs:
       - run: npm ci
       - run: git --version && node --version
       - run: npm run test:packaging
+        if: matrix.sistema != 'Windows E2E'
       - run: npm run typecheck
+        if: matrix.sistema != 'Windows E2E'
       - run: npm run lint
+        if: matrix.sistema != 'Windows E2E'
       - run: npm test
+        if: matrix.sistema != 'Windows E2E'
       - run: npm run test:integration
+        if: matrix.sistema != 'Windows E2E'
       # Las E2E se lanzan aunque falle la integración: un viaje a otro sistema tiene que contarlo todo.
       - name: Sandbox de Chromium con sus permisos
         if: ${{ !cancelled() && runner.os == 'Linux' }}
@@ -80,13 +97,13 @@ jobs:
       - run: xvfb-run -a -s '-screen 0 1920x1200x24' npm run test:e2e
         if: ${{ !cancelled() && runner.os == 'Linux' }}
       - name: Pantalla de 1920×1080
-        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        if: ${{ success() && matrix.sistema == 'Windows E2E' }}
         shell: pwsh
         run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
       - run: npm run test:e2e
-        if: ${{ !cancelled() && runner.os != 'Linux' }}
+        if: ${{ (!cancelled() && runner.os == 'macOS') || (success() && matrix.sistema == 'Windows E2E') }}
       - name: Mediciones
-        if: inputs.medir
+        if: inputs.medir && matrix.sistema != 'Windows E2E'
         shell: bash
         run: |
           npm run build
@@ -104,7 +121,7 @@ jobs:
   paquetes:
     name: Paquetes
     needs: alcance
-    if: needs.alcance.outputs.codigo == 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft))
+    if: needs.alcance.outputs.paquetes == 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft))
     uses: ./.github/workflows/paquetes.yml
     with: { destino: todos, conservar: false }
 
@@ -117,9 +134,19 @@ jobs:
     timeout-minutes: 5
     steps:
       - env:
-          RESULTADOS: ${{ join(needs.*.result, ' ') }}
+          ALCANCE: ${{ needs.alcance.result }}
+          CODIGO: ${{ needs.alcance.outputs.codigo }}
+          PAQUETES: ${{ needs.alcance.outputs.paquetes }}
+          BORRADOR: ${{ github.event.pull_request.draft }}
+          SUITE: ${{ needs.comprobar.result }}
+          BUILD: ${{ needs.paquetes.result }}
         run: |
-          echo "$RESULTADOS"
-          for resultado in $RESULTADOS; do
-            case "$resultado" in success | skipped) ;; *) echo '::error::Algo no ha pasado'; exit 1 ;; esac
-          done
+          set -euo pipefail
+          echo "Alcance $ALCANCE, pruebas $SUITE, paquetes $BUILD"
+          test "$ALCANCE" = success
+          case "$CODIGO:$PAQUETES:$BORRADOR" in
+            false:false:*) test "$SUITE:$BUILD" = skipped:skipped ;;
+            true:false:*|true:true:true) test "$SUITE:$BUILD" = success:skipped ;;
+            true:true:false) test "$SUITE:$BUILD" = success:success ;;
+            *) exit 1 ;;
+          esac
