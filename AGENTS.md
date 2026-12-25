@@ -59,6 +59,7 @@ Node 24.15 o posterior de la rama 24 y Git 2.50 o posterior. En Linux sin pantal
 - GitHub se simula con `tests/fixtures/gh-falso.mjs`, y el motor de IA, con `tests/fixtures/ia-falsa.mjs`: las pruebas corrientes no necesitan el modelo. Ninguna llama al `gh` de verdad ni a la API de Anthropic.
 - Con el modelo de verdad: `npm run ia:preparar` y luego `npm run ia:evaluar` o `npm run ia:medir`. Si cambias las instrucciones, el contexto o la revisión de lo que escribe, repite la evaluación y actualiza `docs/IA-LOCAL.md` con lo que salga, también lo que salga mal.
 - Un fallo se corrige empezando por una prueba que falle. No subas tiempos de espera ni añadas reintentos para tapar una intermitencia: busca la causa.
+- En una E2E, tras una escritura y antes de la siguiente orden, `await t.idle()`: la lista cambia un instante antes de que la operación acabe, y lo que se pide en ese hueco no se hace.
 - `verify` deja compilado el modo de pruebas. Antes de empaquetar a mano, `npm run build`; los `dist:*` ya lo hacen.
 - Di qué has ejecutado y dónde. «Debería funcionar en Windows» no es un resultado: la CI sí lo es, y un equipo real vale más que la CI.
 

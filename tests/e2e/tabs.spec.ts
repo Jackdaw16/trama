@@ -251,7 +251,7 @@ test('una baja preparada y el archivo recreado: dos filas, dos diffs y una expli
   await expect(page.getByText('Archivo preparado. Sustituye a la eliminación que estaba preparada')).toBeVisible()
   expect(t.git(d, 'status', '--short')).toBe('M  f.txt\nMM mm.txt\n')
   await page.getByRole('button', { name: 'Deshacer' }).click()
-  await expect.poll(() => t.git(d, 'status', '--short')).toBe('D  f.txt\nMM mm.txt\n?? f.txt\n')
+  await expect.poll(() => t.git(d, 'status', '--short')).toBe('D  f.txt\nMM mm.txt\n?? f.txt\n'); await t.idle()
   await list('Preparados').getByRole('option', { name: /^f\.txt/ }).dblclick()
   await expect.poll(() => t.git(d, 'status', '--short')).toBe(' M f.txt\nMM mm.txt\n')
   expect(t.git(d, 'show', ':f.txt')).toBe('abc\n')

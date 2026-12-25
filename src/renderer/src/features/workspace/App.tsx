@@ -180,7 +180,7 @@ function StatusBar() {
   if (twice > 0) parts.push(`${formatNumber(twice)} en las dos listas`)
   const limits = [snapshot.shallow && 'clon poco profundo', snapshot.partialClone && 'clon parcial', snapshot.linkedWorktree && 'worktree enlazado'].filter(Boolean)
   return (
-    <footer className="flex h-6 shrink-0 items-center gap-4 border-t bg-base px-3 text-[12px] text-fg-3">
+    <footer data-busy={busy ?? undefined} className="flex h-6 shrink-0 items-center gap-4 border-t bg-base px-3 text-[12px] text-fg-3">
       <span role="status" title={counts.paths > 0 ? countLabel(counts) : undefined} className={cn('truncate', slow && 'text-accent')}>{slow ? `${busy}…` : parts.length > 0 ? `${plural(counts.paths, 'archivo', 'archivos')}: ${parts.join(', ')}` : 'Árbol limpio'}</span>
       {limits.length > 0 && <span className="shrink-0 text-warn">{limits.join(', ')}</span>}
       <span className="flex-1" />
