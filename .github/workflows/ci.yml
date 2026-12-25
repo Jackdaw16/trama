@@ -1,9 +1,16 @@
-# Comprobación en los tres sistemas. El repositorio es público: aquí no hay secretos, ni permiso de escritura, ni entregas.
+# El repositorio es público: aquí no hay secretos, ni permiso de escritura, ni entregas.
+# Para no gastar de más:
+#   - PR en borrador y `main`: solo la suite en Linux.
+#   - PR lista para revisar, o a mano: los tres sistemas y los tres paquetes.
+#   - Cambios que solo tocan documentación: nada.
 name: CI
 "on":
   push:
     branches: [main]
+    paths-ignore: ['**/*.md', 'docs/**', '.github/ISSUE_TEMPLATE/**']
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore: ['**/*.md', 'docs/**', '.github/ISSUE_TEMPLATE/**']
   workflow_dispatch:
     inputs:
       medir:
@@ -22,10 +29,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { sistema: Linux, equipo: ubuntu-24.04 }
-          - { sistema: Windows, equipo: windows-latest }
-          - { sistema: macOS, equipo: macos-15 }
+        include: >-
+          ${{ fromJSON((github.event_name == 'push' || github.event.pull_request.draft)
+          && '[{"sistema":"Linux","equipo":"ubuntu-24.04"}]'
+          || '[{"sistema":"Linux","equipo":"ubuntu-24.04"},{"sistema":"Windows","equipo":"windows-latest"},{"sistema":"macOS","equipo":"macos-15"}]') }}
     runs-on: ${{ matrix.equipo }}
     timeout-minutes: 45
     steps:
@@ -72,5 +79,6 @@ jobs:
 
   paquetes:
     name: Paquetes
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
     uses: ./.github/workflows/paquetes.yml
     with: { destino: todos, conservar: false }

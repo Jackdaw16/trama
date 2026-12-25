@@ -14,6 +14,7 @@ Cliente Git de escritorio para Windows, macOS y Fedora (Electron, React, TypeScr
 
 - Una tarea, una rama, una PR pequeña. Ramas: `claude/<tema>`, `codex/<tema>` o `<persona>/<tema>`.
 - Nadie escribe en la rama de otro sin que se lo pidan. Para continuar un trabajo ajeno, dilo antes en la PR.
+- Abre la PR **en borrador** y agrupa los cambios antes de subirlos: así la CI solo pasa Linux. Márcala como lista una vez, al terminar, para que pasen los tres sistemas. No relances ni subas commits para «ver qué dice la CI» si puedes comprobarlo en local.
 - `main` solo cambia por pull request con la CI en verde. Quien decide fusionar es la persona responsable del repositorio, no un agente.
 - Nunca `push --force` a una rama compartida, ni reescribir `main`, ni borrar ramas de otros.
 - La PR es el traspaso: qué cambia, por qué, qué has ejecutado y con qué resultado, y qué queda sin probar. La siguiente persona o agente no tiene tu conversación.
@@ -89,6 +90,6 @@ Si algo falla solo en un sistema, empieza por lo que depende de él: `replace` y
 ## Versiones y paquetes
 
 - La versión está en `package.json` y `package-lock.json`. Sube cuando cambia lo que se entrega a quien prueba.
-- `.github/workflows/ci.yml` prueba los tres sistemas y además construye, instala, prueba y desinstala cada paquete, sin conservarlo.
+- `.github/workflows/ci.yml`: en una PR en borrador y en `main`, la suite en Linux; en una PR lista o a mano, los tres sistemas y además construye, instala, prueba y desinstala cada paquete, sin conservarlo. Si solo cambia documentación, no se ejecuta.
 - `.github/workflows/paquetes.yml` se lanza a mano y puede conservar los paquetes 3 días como artefactos. **Cualquiera con cuenta de GitHub puede descargarlos.** No crea Releases.
 - Cómo se compila, se firma y se prueba en un equipo real: `docs/PILOTO.md`. `VALIDATION.md` se actualiza cuando cambia lo que está comprobado, con la versión y el sistema en que se hizo.

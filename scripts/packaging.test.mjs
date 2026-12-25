@@ -71,7 +71,7 @@ test('ningún workflow puede escribir, publicar ni leer secretos', () => {
     assert.match(workflow, /^permissions:\n {2}contents: read$/m)
     assert.doesNotMatch(workflow, /secrets\.|: write|write-all|pull_request_target|workflow_run|gh release|softprops|--publish|:signed|dist:mac\s*$/m)
     // El título o la rama de una PR los escribe otra persona: nunca dentro de una orden.
-    assert.doesNotMatch(workflow, /github\.(?:event\.(?:pull_request|issue|comment)|head_ref)/)
+    assert.doesNotMatch(workflow, /github\.(?:event\.(?:pull_request(?!\.draft\b)|issue|comment)|head_ref)/)
     for (const [, action] of workflow.matchAll(/uses: (\S+)/g)) assert.match(action, /^(?:actions\/[a-z-]+@[0-9a-f]{40}|\.\/\.github\/workflows\/paquetes\.yml)$/)
     const checkouts = workflow.match(/actions\/checkout@/g)?.length ?? 0
     assert.equal(workflow.match(/persist-credentials: false/g)?.length ?? 0, checkouts)
