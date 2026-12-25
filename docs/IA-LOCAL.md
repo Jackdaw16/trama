@@ -97,7 +97,18 @@ Otros cuatro cambios por idioma no llegan al modelo: un secreto se bloquea, y un
 
 Son cifras de una máquina virtual compartida. Las de cada sistema con la aplicación instalada están más abajo.
 
-<!-- PAQUETES -->
+## Lo que añade a cada paquete
+
+| | Antes, `1.0.0-rc.6.pilot.2` | `1.1.0-rc.1` | Aumento |
+| --- | --- | --- | --- |
+| Instalador de Windows x64 | 114,6 MB | 638,0 MB | 523,4 MB |
+| RPM de Fedora x86_64 | 125,4 MB | 651,4 MB | 526,0 MB |
+| Instalado en Fedora | 289 MiB | 812 MiB | 523 MiB |
+| DMG universal | No se conservó | 780,4 MB | Sin dato |
+
+El peso es del modelo, que no se comprime. El motor son unos 8 MB por variante. En el DMG los pesos van una sola vez para las dos arquitecturas.
+
+Con la aplicación instalada, en frío y contando la ventana, entre 3 y 7 segundos en Windows, Fedora y Mac con Apple Silicon, y **17 en el Mac con Intel**. La tabla por sistema está en [VALIDATION.md](../VALIDATION.md#la-ia-local).
 
 ## Un equipo con 4 GB
 

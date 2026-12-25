@@ -148,6 +148,8 @@ test('ramas y stash desde la interfaz', async () => {
   expect(readFileSync(join(dir, 'price.ts'), 'utf8')).toBe('export const price = 1\n')
   t.git(dir, 'clean', '-fdq')
   await page.keyboard.press('Control+r')
+  // «Cambiar a ella» sale marcado solo si el árbol ya se ve limpio al abrir el diálogo.
+  await expect(page.getByRole('status').getByText(/limpio/)).toBeVisible()
   await page.getByRole('button', { name: 'Crear rama' }).click()
   await page.getByLabel('Nombre').fill('feat')
   await page.getByRole('dialog').getByRole('button', { name: 'Crear rama' }).click()

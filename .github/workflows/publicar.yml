@@ -54,7 +54,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { path: paquetes, merge-multiple: true }
+        # Solo los paquetes: las capturas y los informes de la prueba son otros artefactos.
+        with: { path: paquetes, pattern: '*-sin-*', merge-multiple: true }
       - name: Comprobar las sumas y crear el borrador
         env:
           GH_TOKEN: ${{ github.token }}

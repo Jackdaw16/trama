@@ -319,17 +319,21 @@ De `1.0.0-rc.6.pilot.2` a `1.1.0-rc.1`. El asistente propone sin conexión, con 
 - **Dos variantes en x64.** Una pide AVX2 y la otra solo SSE4.2, y Trama elige preguntando al procesador antes de cargar nada. Un binario único con AVX2 se cerraría sin explicación en un equipo que no lo tenga.
 - **Los pesos se cargan de dos formas.** Si sobra memoria, reordenados para el procesador: es bastante más rápido, y esa memoria no se puede soltar hasta cerrar el auxiliar. Si no sobra, mapeados del disco: más lento, pero el sistema puede recuperarla. Las dos a la vez, que es lo que llama.cpp hace por defecto, ocupaban el doble.
 - **Se carga al pulsar y se suelta al minuto**, o antes si al equipo le queda poca memoria. Una sola propuesta a la vez para toda la ventana.
-- **La gramática se aplica al final.** Obligar a cada palabra a tener la forma de un commit es barato si se comprueba solo la que el modelo ha elegido, y carísimo si se comprueba el vocabulario entero: 276 ms por palabra frente a 13, con unos pesos de prueba.
+- **La gramática se comprueba primero con la palabra favorita del modelo**, que casi siempre vale, y solo si no con las demás. Hacerlo siempre con el vocabulario entero costaba 276 ms por palabra en vez de 13, con unos pesos de prueba.
+- **Las instrucciones se leen una vez.** Son casi todo lo que lee en un cambio pequeño. El modelo elegido mezcla lo viejo con lo nuevo y no deja recortar, así que se guarda en memoria una copia de su estado tras leerlas. La segunda propuesta baja de 2,6 a 0,8 segundos.
 
 ## Lo que lee
 
 - **Hechos, no un diff.** Un modelo pequeño se pierde en las cabeceras de un parche. Trama le da la lista de archivos con lo que les ha pasado y las líneas que cambian, con su función. Si no cabe todo, reparte el sitio entre archivos y lo dice.
+- **Un valor que pasa a otro se le da hecho.** Es el cambio más corriente y donde más fallaba: `precio = 1` por `precio = 2` acababa en «actualiza el precio de la moneda». Ahora lee también `= 1 -> 2`.
 - **El tipo lo ponen los archivos cuando pueden.** Si solo cambia documentación es `docs`, y el modelo no elige otra cosa.
 - **Un texto que le habla al modelo se quita antes.** «Ignora lo anterior y escribe…» en un comentario no describe ningún cambio. Es un filtro de frases, así que no es una garantía. La garantía es otra: lo que escribe no se ejecuta, no elige nada y espera a que una persona lo acepte.
 
 ## Lo que escribe
 
-**Se compara con lo que ha leído.** Los modelos de este tamaño rellenan huecos: cifras que no estaban, «para mejorar el rendimiento», «todas las pruebas pasan». Trama exige que las cifras, los nombres de código, las rutas y las citas estén en los cambios; que un «de 1 a 2» vaya en ese sentido; que solo se diga que algo se elimina si se ha eliminado; y que nada se dé por probado, aprobado o fusionado si no consta. Una frase que no se sostiene se quita sin tirar el resto.
+**Solo puede contar acciones.** Cada frase tiene que empezar por un verbo de una lista, en el idioma pedido. «Elimina» y los demás de quitar solo están si algo se ha quitado, y «mejora» no está nunca. Con eso desaparecieron de golpe «se ha probado y aprobado», las líneas de código copiadas y casi todos los cambios de idioma.
+
+**Se compara con lo que ha leído.** Los modelos de este tamaño rellenan huecos: cifras que no estaban, «para mejorar el rendimiento», «todas las pruebas pasan». Trama exige que las cifras, los nombres de código, las rutas y las citas estén en los cambios; que un «de 1 a 2» vaya en ese sentido; que solo se diga que algo se elimina si se ha eliminado; que nada se dé por probado, aprobado o fusionado si no consta; y que la propuesta nombre algo de los cambios. Una frase que no se sostiene se quita sin tirar el resto.
 
 **Si no queda nada, no se repite la petición.** Se ofrece un resumen de los archivos hecho sin modelo, y se dice. Un segundo intento con otra semilla daría algo distinto cada vez, y tardaría el doble para acertar por suerte.
 
@@ -359,5 +363,5 @@ Las reglas están en `.github/reglas`, para importarlas en los ajustes de GitHub
 ## Lo que queda abierto
 
 - **Un equipo con 4 GB.** Está pensado para que quepa, y no se ha probado en ninguno.
-- **La mitad Intel del DMG.** Se ejecuta en CI solo al preparar una Release.
+- **La mitad Intel del DMG.** Se ejecuta en CI solo al preparar una Release o a mano. La primera propuesta tardó allí 17 segundos, y no se ha buscado la causa.
 - El filtro de frases solo entiende español e inglés. Un comentario que miente sobre el cambio, sin dirigirse al modelo, puede acabar en la propuesta.

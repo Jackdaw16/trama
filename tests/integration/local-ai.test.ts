@@ -24,7 +24,7 @@ function setup(guion = '', options: Partial<EngineOptions> = {}, env: NodeJS.Pro
   const phases: string[] = []
   const ai = new Assistant({ usesAnthropic: () => anthropic, model: () => 'claude-haiku-5-5', language: () => 'es' }, () => { calls++; return Promise.reject(new Error('sin red')) }, { engine, template: 'chatml', name: 'prueba' })
   return {
-    ai, engine, phases, sent: () => calls, log: () => (existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>) : []),
+    ai, engine, phases, sent: () => calls, log: () => (existsSync(file) ? readFileSync(file, 'utf8').split('\n').slice(0, -1).map((l) => JSON.parse(l) as Record<string, unknown>) : []),
     ask: (s, signal = new AbortController().signal, language = 'es') => ai.draft(s, { kind: 'commit', ctx: ctx(s) }, language, signal, (p) => phases.push(p))
   }
 }

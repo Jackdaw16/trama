@@ -1,27 +1,28 @@
 # Validación
 
-Versión **1.0.0-rc.6.pilot.2**, 25-12-2026. Es una candidata para un piloto pequeño. Pasa todas sus pruebas en Windows, macOS y Fedora, en máquinas de CI. **Nadie la ha usado todavía en un equipo real, ningún paquete está firmado y ninguna pull request se ha creado en GitHub desde Trama.**
+Versión **1.1.0-rc.1**, 25-12-2026. Es una candidata para un piloto pequeño. Pasa todas sus pruebas en Windows, macOS y Fedora, en máquinas de CI, también con el modelo local instalado y sin conexión. **Nadie la ha usado todavía en un equipo real, ningún paquete está firmado y ninguna pull request se ha creado en GitHub desde Trama.**
 
 Lo comprobado en rc.2 a rc.6 está en [docs/VALIDACION-ANTERIOR.md](docs/VALIDACION-ANTERIOR.md), y el rendimiento, en [docs/MEDICIONES.md](docs/MEDICIONES.md). Sus cifras no son del piloto.
 
 ## Por sistema
 
-Cuando una PR está lista, la CI ejecuta la suite completa en los tres sistemas y además construye cada paquete, lo instala, lo prueba y lo desinstala. La primera vez que todo pasó fue en la [PR 1](https://github.com/Jackdaw16/trama/pull/1). El estado de cada cambio está en [Actions](https://github.com/Jackdaw16/trama/actions/workflows/ci.yml).
+Cuando una PR está lista, la CI ejecuta la suite completa en los tres sistemas y además construye cada paquete, lo instala, lo prueba y lo desinstala. El estado de cada cambio está en [Actions](https://github.com/Jackdaw16/trama/actions/workflows/ci.yml).
 
 | | Windows | macOS | Linux |
 | --- | --- | --- | --- |
 | Máquina de la CI | Windows Server 2025, x64 | macOS 15.8, Apple Silicon | Ubuntu 24.04, x64 |
 | Git | 2.56.1.windows.2 | 2.56.1 | 2.56.1 |
 | Unitarias | 61 | 61 | 61 |
-| Integración | 334, y 17 omitidas | 349, y 2 omitidas | 351 |
-| E2E, con la aplicación real | 42 | 42 | 42 |
+| Integración | 392, y 17 omitidas | 407, y 2 omitidas | 409 |
+| E2E, con la aplicación real | 47 | 47 | 47 |
 | Paquete instalado y probado | Instalador, en una ruta con espacios y tildes | DMG, copiado a Aplicaciones | RPM con DNF en un contenedor de Fedora 45, en X11 y en Wayland |
+| Modelo local instalado, con la red cortada | Sí | Sí | Sí |
 | Papelera del sistema | Sí | Sí | Sí |
 | Desinstalar | Sí, sin tocar repositorios | No se prueba | Sí, sin dejar restos |
 
 **Lo que se omite.** En Windows, sobre todo los hooks y la firma **al fusionar**, los permisos de carpeta y los enlaces simbólicos: esas pruebas no están adaptadas, así que ahí hay un hueco. Los hooks al confirmar sí se prueban, también con la aplicación instalada. En Windows y macOS, los nombres de archivo que no son UTF-8, que solo admite Linux.
 
-**Lo que una máquina de CI no enseña.** Windows Server no es Windows 11 y no lleva Avast ni SmartScreen. El DMG se instala donde se compila, sin pasar por Gatekeeper. La mitad Intel del paquete universal se comprueba que existe, no que funcione. Un contenedor de Fedora no tiene GNOME ni SELinux.
+**Lo que una máquina de CI no enseña.** Windows Server no es Windows 11 y no lleva Avast ni SmartScreen. El DMG se instala donde se compila, sin pasar por Gatekeeper. La mitad Intel del paquete universal solo se ejecuta al preparar una Release o a mano; [se hizo con esta versión](https://github.com/Jackdaw16/trama/actions/runs/51828137449). Un contenedor de Fedora no tiene GNOME ni SELinux.
 
 ## En el equipo de desarrollo
 
@@ -29,10 +30,32 @@ Ubuntu 24.04, Node 24.24.0, Git 2.56.1, usuario sin privilegios y sandbox de Chr
 
 | Orden | Resultado |
 | --- | --- |
-| `npm run verify` | Correcto: tipos y lint sin errores, 61 unitarias, 351 de integración y 42 E2E |
-| `npm run test:packaging` | 9 de 9 |
+| `npm run verify` | Correcto: tipos y lint sin errores, 61 unitarias, 409 de integración y 47 E2E |
+| `npm run test:packaging` | 10 de 10 |
 | Ventana en Wayland, 12 arranques | 0 con el paquete recibido, 12 con el arreglo |
 | Firma del RPM con una clave desechable | Se firma y se verifica. Falla sin clave, con una huella corta, con el paquete manipulado y con una clave desconocida |
+
+## La IA local
+
+El modelo de verdad, desde el paquete instalado, en un perfil limpio y con la red cortada: HEAD dice 1, lo preparado 2 y el disco 3. Exige una propuesta válida que hable del precio y del 2, que no nombre el 3 ni el archivo sin preparar, que no confirme nada y que no deje procesos. Después propone el texto de una PR.
+
+| | Equipo de la CI | Lo que propuso | En frío | Ya cargado |
+| --- | --- | --- | --- | --- |
+| Windows x64 | EPYC 7763, 4 hilos, 16 GiB | `chore: cambia el precio de 1 a 2` | 6,0 s | 1,8 s |
+| macOS, Apple Silicon | M1 virtual, 3 hilos, 7 GiB | El mismo | 7,0 s | 1,4 s |
+| macOS, Intel | Core i7-8700B, 4 hilos, 14 GiB | El mismo | **17,0 s** | 1,9 s |
+| Fedora x86_64 | EPYC 7763, 4 hilos, 16 GiB | El mismo | 5,0 s | 1,3 s |
+
+El tiempo va desde que se pulsa hasta que se lee, con la ventana incluida. **El Mac con Intel no cumple el objetivo de 10 segundos la primera vez.** Los datos de cada paquete y las capturas de lo propuesto están en [la ejecución](https://github.com/Jackdaw16/trama/actions/runs/51828137449).
+
+| | Qué |
+| --- | --- |
+| **Real** | El modelo, en la comparación, en las mediciones y en los cuatro paquetes de la tabla |
+| **Simulado** | El motor en las pruebas de integración y E2E: un proceso aparte que habla el mismo protocolo y responde textos fijos. Comprueba cancelar, propuestas que caducan, errores, memoria y filtros |
+| **Empaquetado sin ejecutar** | La variante de Mac Intel con AVX2 y la de x64 sin AVX2, salvo que el equipo de la CI las elija |
+| **Sin probar** | Un equipo con 4 GB, y Fedora aarch64 |
+
+Qué acierta, en qué falla, cuánta memoria usa y cómo repetirlo: [docs/IA-LOCAL.md](docs/IA-LOCAL.md).
 
 ## Paquetes y firmas
 
@@ -61,4 +84,5 @@ Cada paquete se genera con su `.sha256`. No hay sumas en este documento: valen p
 4. **Autenticación real:** Git Credential Manager, agente SSH de Windows, llavero de macOS y firma de commits con ventana de PIN.
 5. **«Mostrar en el Explorador»** y su equivalente en Finder y GNOME, que hay que mirar a mano, y cuánto tarda un lote grande en ir a la papelera en Windows.
 6. **API real de Anthropic.** El formato sigue la documentación; ninguna petición ha salido.
-7. **Lector de pantalla.** Se han comprobado nombres, roles y teclado, no el uso con NVDA, VoiceOver u Orca.
+7. **La IA local en un equipo con 4 GB** y en uno sin AVX2. La orden está en [docs/IA-LOCAL.md](docs/IA-LOCAL.md#un-equipo-con-4-gb).
+8. **Lector de pantalla.** Se han comprobado nombres, roles y teclado, no el uso con NVDA, VoiceOver u Orca.

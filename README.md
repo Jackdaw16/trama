@@ -83,7 +83,9 @@ En Mac, ⌘ en lugar de Ctrl, salvo en Ctrl+Tab. Ctrl+K busca ramas, archivos, c
 
 Prepara cambios y pulsa las estrellas junto al mensaje. Trama propone un asunto y, si hace falta, un cuerpo. Tú lo usas, lo editas o lo descartas. No confirma, no publica y no toca el repositorio. En el formulario de una PR, «Proponer texto» hace lo mismo con el título y la descripción, aunque GitHub no conteste.
 
-![Propuesta de mensaje escrita por el modelo local](docs/capturas/propuesta-commit.png)
+![La propuesta, con lo que ha leído el modelo y los botones Descartar y Usar mensaje](docs/capturas/propuesta-commit.png)
+
+<sub>Captura de las pruebas, con un motor de mentira. Lo que propone el modelo de verdad está en [docs/IA-LOCAL.md](docs/IA-LOCAL.md#qué-propuso-el-elegido).</sub>
 
 **El modelo va dentro del instalador.** Funciona sin conexión, sin cuenta, sin clave y sin tarjeta gráfica. Es pequeño y se equivoca: por eso Trama compara lo que escribe con lo que ha leído y quita lo que no se sostiene. Si no queda nada, ofrece un resumen de los archivos y dice que lo ha hecho sin modelo. Cómo se eligió, qué acierta y en qué falla: [docs/IA-LOCAL.md](docs/IA-LOCAL.md).
 

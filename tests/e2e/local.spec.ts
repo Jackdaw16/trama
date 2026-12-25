@@ -8,7 +8,7 @@ let t: TramaApp
 let d: string
 /** El auxiliar es de mentira, pero es un proceso aparte que habla el protocolo de verdad. */
 const model = (extra: Record<string, string> = {}): void => { Object.assign(t.env, { TRAMA_E2E_NODE: process.execPath, TRAMA_E2E_IA: join(root, 'tests/fixtures/ia-falsa.mjs'), TRAMA_IA_REGISTRO: join(t.base, 'ia.log'), ...extra }) }
-const log = (): Record<string, unknown>[] => (existsSync(join(t.base, 'ia.log')) ? readFileSync(join(t.base, 'ia.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>) : [])
+const log = (): Record<string, unknown>[] => (existsSync(join(t.base, 'ia.log')) ? readFileSync(join(t.base, 'ia.log'), 'utf8').split('\n').slice(0, -1).map((l) => JSON.parse(l) as Record<string, unknown>) : [])
 const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
 const put = (f: string, text: string): void => { mkdirSync(join(d, f, '..'), { recursive: true }); writeFileSync(join(d, f), text) }
 const stars = (page: Page): Promise<void> => page.getByRole('button', { name: 'Sugerir mensaje con IA' }).click()
