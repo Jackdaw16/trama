@@ -58,10 +58,10 @@ export function Palette() {
       add({ key: 'new-branch', icon: GitBranchPlus, group: g, label: 'Crear rama', disabled: snapshot.blocked ?? (snapshot.head.kind === 'unborn' ? 'Falta el primer commit' : null), run: () => openDialog(tab, { kind: 'branch', start: null, label: null }) })
       add({ key: 'stash', icon: Archive, group: g, label: 'Guardar en un stash', search: 'apartar cambios', disabled: writeBlock(snapshot) ?? (snapshot.counts.staged + snapshot.counts.unstaged === 0 ? 'No hay cambios en archivos con seguimiento' : null), run: () => openDialog(tab, { kind: 'stash' }) })
       add({ key: 'fetch', icon: CloudDownload, group: g, label: 'Fetch', search: 'consultar remoto', disabled: reasons.fetch, run: () => void fetchNow(tab) })
-      add({ key: 'pull', icon: ArrowDownToLine, group: g, label: 'Pull FF', search: 'traer avanzar', disabled: reasons.pull, run: () => void pullNow(tab) })
+      add({ key: 'pull', icon: ArrowDownToLine, group: g, label: 'Pull', search: 'traer avanzar ff fast forward', disabled: reasons.pull, run: () => void pullNow(tab) })
       add({ key: 'push', icon: ArrowUpFromLine, group: g, label: 'Push', search: 'publicar enviar', disabled: reasons.push, run: () => openDialog(tab, { kind: 'push' }) })
       if (snapshot.head.kind === 'branch') { const { oid } = snapshot.head; add({ key: 'head', icon: LocateFixed, group: g, label: 'Volver a HEAD', search: 'ir', run: () => void revealCommit(tab, oid, 'HEAD') }) }
-      add({ key: 'refresh', icon: RefreshCw, group: g, label: 'Actualizar', keys: 'Ctrl R', run: () => void refresh(tab) })
+      add({ key: 'refresh', icon: RefreshCw, group: g, label: 'Releer la carpeta', search: 'actualizar refrescar', keys: 'Ctrl R', run: () => void refresh(tab) })
       add({ key: 'close', icon: X, group: g, label: `Cerrar ${snapshot.name}`, search: 'pestaña', keys: 'Ctrl W', run: () => closeTab(tab) })
     }
     for (const t of tabs) if (t !== tab) { const { name, head } = t.state.snapshot; add({ key: `t-${t.id}`, icon: FolderGit2, group: 'Proyectos abiertos', label: name, detail: head.kind === 'detached' ? 'HEAD separado' : head.branch, search: t.path, run: () => activate(t) }) }

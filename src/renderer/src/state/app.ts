@@ -458,7 +458,7 @@ export function remoteReasons(s: RepoSnapshot): { fetch: string | null; pull: st
   const none = s.remotes.length === 0 ? 'Este repositorio no tiene remotos configurados.' : null
   const branch = s.head.kind === 'branch' ? null : s.head.kind === 'unborn' ? 'La rama todavía no tiene commits.' : 'HEAD está separado de cualquier rama.'
   const upstream = !s.upstream ? 'La rama no sigue a ninguna rama remota.' : s.upstream.remote === '.' ? 'La rama sigue a otra rama local.' : null
-  const dirty = s.files.length > 0 ? 'Pull FF necesita el árbol limpio. Confirma los cambios o guárdalos en un stash.' : null
+  const dirty = s.files.length > 0 ? 'Pull necesita el árbol limpio. Confirma los cambios o guárdalos en un stash.' : null
   const diverged = s.upstream?.ahead && s.upstream.behind ? `La rama ha divergido: ${s.upstream.ahead} propios y ${s.upstream.behind} remotos. Resuélvelo con Git.` : null
   return {
     fetch: none,

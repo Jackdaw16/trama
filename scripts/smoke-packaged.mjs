@@ -55,8 +55,8 @@ try {
   ({ page, stop } = await start())
   await page.getByRole('button', { name: /^demo con espacios/ }).click()
   expect(page.url()).toBe('app://ui/index.html')
-  // Como haría una persona: no se pide nada mientras la franja inferior dice que hay algo en marcha.
-  const settled = async () => { await page.waitForTimeout(350); await expect(page.locator('footer [role=status]')).not.toContainText('…', { timeout: 20_000 }) }
+  // Como haría una persona: no se pide nada mientras hay algo en marcha.
+  const settled = async () => { await page.waitForTimeout(350); await expect(page.locator('[data-busy]')).toHaveCount(0, { timeout: 20_000 }) }
   const refresh = async () => { await settled(); await page.keyboard.press('Control+r'); await settled() }
   step('arranca sin servidor de desarrollo, desde app://ui')
   if (wayland) { await expect.poll(() => windowed, { timeout: 10_000 }).toBe(true); step('la ventana aparece en Wayland') }

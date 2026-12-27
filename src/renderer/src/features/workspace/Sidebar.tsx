@@ -1,8 +1,7 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { Archive, ChevronRight, Cloud, Eye, Folder, FolderOpen, GitBranch, List, ListTree, Plus, Search, Tag, X } from 'lucide-react'
+import { Archive, ChevronRight, Cloud, Eye, Folder, FolderOpen, GitBranch, Plus, Search, Tag, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, type KeyboardEvent } from 'react'
 import { Button } from '@/components/ui/button'
-import { Segmented } from '@/components/ui/form'
 import { ContextContent, ContextItem, ContextLabel, ContextMenu, ContextSeparator, ContextTrigger, Tip } from '@/components/ui/overlays'
 import { useKept, useKeptScroll } from '@/lib/hooks'
 import { cn, formatNumber, formatWhen, fuzzyScore, stashTitle } from '@/lib/utils'
@@ -26,11 +25,12 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const tab = useRepoTab()
   const snapshot = useSnapshot()
   const [query, setQuery] = useKept('sidebar:query', '')
-  const [closed, setClosed] = useKept<ReadonlySet<Section>>('sidebar:closed', () => new Set<Section>(snapshot.tags.length > 30 ? ['tags'] : []))
   const scroller = useRef<HTMLDivElement>(null)
   const initialOffset = useKeptScroll('sidebar', scroller)
   const view = useShell((s) => s.boot!.preferences.refsView)
   const folds = useShell((s) => s.boot!.preferences.folds[tab.path] ?? NONE as Record<string, boolean>)
+  // Lo de cada día son las ramas propias y los stashes. Lo demás empieza plegado y, si se abre, así se queda.
+  const closed = useMemo(() => new Set((['branches', 'remotes', 'tags', 'stashes'] as const).filter((s) => !(folds[`s:${s}`] ?? (s === 'branches' || s === 'stashes')))), [folds])
 
   const rows = useMemo<Row[]>(() => {
     const out: Row[] = []
@@ -90,7 +90,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   useEffect(() => { if (!shown.current && active >= 0) { shown.current = true; virtual.scrollToIndex(active, { align: 'center' }) } }, [active, virtual])
   const fold = (row: FolderRow, open = !row.open): void => { if (query === '' && open !== row.open) setPreferences({ folds: { path: tab.path, state: trim({ ...folds, [row.fold]: open }) } }) }
 
-  const toggle = (section: Section): void => setClosed((s) => { const next = new Set(s); if (!next.delete(section)) next.add(section); return next })
+  const toggle = (section: Section): void => { if (query === '') setPreferences({ folds: { path: tab.path, state: trim({ ...folds, [`s:${section}`]: closed.has(section) }) } }) }
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       const at = rows.findIndex((r) => r.key === (document.activeElement as HTMLElement | null)?.dataset['nav'])
@@ -116,7 +116,6 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filtrar referencias" aria-label="Filtrar referencias" spellCheck={false}
           onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery('') } }} className="min-w-0 flex-1 bg-transparent text-fg outline-none" />
         {query && <button type="button" aria-label="Quitar filtro" onClick={() => setQuery('')} className="rounded-sm p-0.5 hover:text-fg"><X size={13} /></button>}
-        <span className="-mr-1.5 shrink-0"><Segmented label="Ver las ramas" size="sm" value={view} onChange={(refsView) => setPreferences({ refsView })} options={[{ value: 'tree', label: 'Árbol', hint: 'Ramas por carpetas', icon: <ListTree size={13} /> }, { value: 'list', label: 'Lista', hint: 'Ramas en una lista', icon: <List size={13} /> }]} /></span>
       </div>
       <div ref={scroller} onKeyDown={onKeyDown} className="min-h-0 flex-1 overflow-y-auto py-1">
         <div style={{ height: virtual.getTotalSize() }} className="relative">
@@ -171,10 +170,11 @@ function CompareHint() {
 
 function Header({ row, open, onToggle, snapshot }: { row: Extract<Row, { type: 'header' }>; open: boolean; onToggle: () => void; snapshot: RepoSnapshot }) {
   const tab = useRepoTab()
+  const spring = useSpring(open, onToggle)
   const add = row.section === 'branches' && snapshot.head.kind !== 'unborn' ? { label: 'Crear rama', run: () => openDialog(tab, { kind: 'branch', start: null, label: null }) } : null
   return (
     <div className="flex h-full items-center">
-      <button type="button" data-nav={row.key} onClick={onToggle} aria-expanded={open} className="flex h-6.5 min-w-0 flex-1 items-center gap-1 rounded-sm px-1 text-[12px] font-semibold text-fg-2 hover:text-fg">
+      <button type="button" data-nav={row.key} {...spring} onClick={onToggle} aria-expanded={open} className="flex h-6.5 min-w-0 flex-1 items-center gap-1 rounded-sm px-1 text-[12px] font-semibold text-fg-2 hover:text-fg">
         <ChevronRight size={13} className={cn('text-fg-3 transition-transform duration-100', open && 'rotate-90')} aria-hidden />{row.label}
         <span className="ml-1 font-normal text-fg-3">{row.count === row.total ? formatNumber(row.total) : `${row.count} de ${formatNumber(row.total)}`}</span>
       </button>

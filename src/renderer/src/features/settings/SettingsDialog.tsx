@@ -14,13 +14,14 @@ export function SettingsDialog() {
   const boot = useShell((s) => s.boot)!
   // Con un diálogo de la ventana abierto no se cambia de pestaña: el proyecto no puede ser otro al guardar.
   const [tab] = useState(activeTab)
-  const { theme, diffStyle } = boot.preferences
+  const { theme, diffStyle, refsView } = boot.preferences
   return (
     <Dialog open onOpenChange={(o) => { if (!o) closeShell() }} title="Ajustes" className="w-[min(600px,calc(100vw-48px))]"
-      footer={<><Button className="mr-auto" variant="ghost" onClick={() => openShell({ kind: 'shortcuts' })}>Atajos de teclado</Button><Button variant="primary" onClick={closeShell}>Listo</Button></>}>
+      footer={<><Button variant="ghost" onClick={() => openShell({ kind: 'shortcuts' })}>Atajos de teclado</Button><Button className="mr-auto" variant="ghost" onClick={() => openShell({ kind: 'log' })}>Registro de Git</Button><Button variant="primary" onClick={closeShell}>Listo</Button></>}>
       <div className="divide-y">
         <Row label="Tema"><Segmented label="Tema" value={theme} onChange={(v) => setPreferences({ theme: v })} options={[{ value: 'dark', label: 'Oscuro' }, { value: 'light', label: 'Claro' }]} /></Row>
         <Row label="Diferencias"><Segmented label="Diferencias" value={diffStyle} onChange={(v) => setPreferences({ diffStyle: v })} options={[{ value: 'unified', label: 'Unificado' }, { value: 'split', label: 'Lado a lado' }]} /></Row>
+        <Row label="Ramas"><Segmented label="Ver las ramas" value={refsView} onChange={(v) => setPreferences({ refsView: v })} options={[{ value: 'tree', label: 'Por carpetas' }, { value: 'list', label: 'En una lista' }]} /></Row>
         <Row label="Paneles"><Button size="sm" onClick={() => { setPreferences({ layout: DEFAULT_LAYOUT, columns: DEFAULT_COLUMNS }); window.dispatchEvent(new Event('trama:reset-layout')) }}>Restaurar proporciones</Button></Row>
         <Row label="Git">{boot.git.available ? <span className="min-w-0 text-right"><span className="block">{boot.git.info.version}{!boot.git.info.tested && <span className="text-warn"> · versión sin validar con Trama</span>}</span><span className="code selectable block truncate text-fg-3" title={boot.git.info.path}>{boot.git.info.path}</span></span> : <span className="text-warn">No encontrado</span>}</Row>
       </div>
