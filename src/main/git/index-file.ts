@@ -48,6 +48,8 @@ export async function readBase(repo: Repo): Promise<Base> {
  */
 export class IndexDraft {
   readonly env: Record<string, string>
+  /** No parte del índice, sino de un commit. Lo preparado de verdad no está aquí, así que nunca se instala entero. */
+  apart = false
   #installed: Buffer | null = null
   #start: Map<string, IndexEntry> | null = null
 
@@ -67,6 +69,19 @@ export class IndexDraft {
       await utimes(file, base.mtime, base.mtime)
     }
     return new IndexDraft(runner, repo, base, dir, file)
+  }
+
+  /**
+   * Borrador con lo que lleva un commit, sin nada de lo preparado. `-m` aprovecha lo que el índice sabe de los archivos sin
+   * cambios, para no volver a leerlos todos, y `-i` evita que mire el disco.
+   */
+  static async ofCommit(runner: GitRunner, repo: Repo, base: Base, oid: string): Promise<IndexDraft> {
+    const draft = await IndexDraft.open(runner, repo, base)
+    draft.apart = true
+    const r = await runner.run({ cwd: repo.root, kind: 'write', args: ['read-tree', '-i', '-m', oid], env: draft.env })
+    if (r.code === 0) return draft
+    await draft.dispose()
+    throw classifyFailure(r, 'Git no ha podido leer el último commit.')
   }
 
   /** Entradas de las rutas pedidas, tal como están en el borrador o en el índice real. */
@@ -141,6 +156,7 @@ export class IndexDraft {
    */
   async untouched(): Promise<boolean> {
     if (!this.#start) throw new Error('Falta la lectura de partida')
+    if (this.apart) return true
     for (let attempt = 0; existsSync(`${this.base.path}.lock`); attempt++) {
       if (attempt >= 6) throw locked()
       await wait(40)
@@ -161,7 +177,7 @@ export class IndexDraft {
     if (!start) throw new Error('Falta la lectura de partida')
     const mine = parseStage(await this.#listing('draft'))
     const changed = different(start, mine).map((e) => e.pathBytes.toString('latin1')).filter((key) => !except?.has(key))
-    let whole = !except
+    let whole = !except && !this.apart
     for (const limit = Date.now() + 3000; Date.now() < limit; await wait(20)) {
       if (!whole && changed.length === 0) break
       try {
@@ -176,7 +192,9 @@ export class IndexDraft {
         if (changed.length === 0) break
       }
     }
-    return different(mine, parseStage(await this.#listing('real'))).map((e) => e.pathBytes.toString('utf8'))
+    const rest = different(mine, parseStage(await this.#listing('real')))
+    // Aparte, lo preparado difiere siempre. Solo importa lo que un hook ha cambiado y no se ha podido llevar.
+    return (this.apart ? rest.filter((e) => changed.includes(e.pathBytes.toString('latin1'))) : rest).map((e) => e.pathBytes.toString('utf8'))
   }
 
   async #carry(start: Map<string, IndexEntry>, mine: Map<string, IndexEntry>, changed: string[]): Promise<void> {

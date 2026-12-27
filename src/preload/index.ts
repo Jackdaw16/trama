@@ -20,6 +20,7 @@ const api = {
   discardFiles: call('discardFiles'), trashFiles: call('trashFiles'), planIgnore: call('planIgnore'), confirmIgnore: call('confirmIgnore'), revealFile: call('revealFile'), copyFilePath: call('copyFilePath'),
   readConflict: call('readConflict'), saveConflict: call('saveConflict'), resolveConflict: call('resolveConflict'), mergeInfo: call('mergeInfo'), finishMerge: call('finishMerge'),
   planMerge: call('planMerge'), confirmMerge: call('confirmMerge'), planAbort: call('planAbort'), confirmAbort: call('confirmAbort'),
+  planAmend: call('planAmend'), readAmendDiff: call('readAmendDiff'), confirmAmend: call('confirmAmend'), recoveryPoints: call('recoveryPoints'), forgetRecovery: call('forgetRecovery'),
   createBranch: call('createBranch'), switchBranch: call('switchBranch'), forecastMerge: call('forecastMerge'),
   planStash: call('planStash'), saveStash: call('saveStash'), applyStash: call('applyStash'),
   fetchRemote: call('fetchRemote'), pullFF: call('pullFF'), planPush: call('planPush'), confirmPush: call('confirmPush'), verifyPush: call('verifyPush'),

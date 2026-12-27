@@ -125,14 +125,14 @@ test('remotos: clonar, publicar, traer y simular una fusión desde la interfaz',
   await expect(page.getByRole('tab', { name: /^demo con espacios/ })).toHaveAttribute('aria-selected', 'true')
   await page.getByRole('button', { name: 'Fetch' }).click()
   await expect(page.getByText('1 rama actualizada desde origin')).toBeVisible()
-  await page.getByRole('button', { name: 'Pull FF' }).click()
+  await page.getByRole('button', { name: 'Pull 1' }).click()
   await expect(page.getByText('Rama avanzada 1 commit')).toBeVisible()
   expect(t.git(dir, 'rev-parse', 'HEAD')).toBe(t.git(copy, 'rev-parse', 'HEAD'))
 
   await page.getByRole('button', { name: 'feat/tax' }).click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Ver qué aporta a main' }).click()
   await expect(page.getByText(/ya contiene todo lo de feat\/tax/)).toBeVisible()
-  await page.getByRole('button', { name: 'Registro de Git' }).click()
+  await t.log()
   await expect(page.getByRole('dialog').getByText(/git merge --ff-only/)).toBeVisible()
 })
 
@@ -149,7 +149,7 @@ test('ramas y stash desde la interfaz', async () => {
   t.git(dir, 'clean', '-fdq')
   await page.keyboard.press('Control+r')
   // «Cambiar a ella» sale marcado solo si el árbol ya se ve limpio al abrir el diálogo.
-  await expect(page.getByRole('status').getByText(/limpio/)).toBeVisible(); await t.idle()
+  await expect(page.getByRole('tab', { name: 'Cambios', exact: true })).toBeVisible(); await t.idle()
   await page.getByRole('button', { name: 'Crear rama' }).click()
   await page.getByLabel('Nombre').fill('feat')
   await page.getByRole('dialog').getByRole('button', { name: 'Crear rama' }).click()

@@ -3,7 +3,9 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox, Field, Input } from '@/components/ui/form'
 import { Dialog, DialogScope } from '@/components/ui/overlays'
+import { AmendDialog } from '@/features/commit/AmendDialog'
 import { AssistantDialog } from '@/features/commit/AssistantDialog'
+import { RecoveryDialog } from '@/features/commit/RecoveryDialog'
 import { SettingsDialog } from '@/features/settings/SettingsDialog'
 import { call, toInfo } from '@/lib/api'
 import { cn, formatClock, formatNumber, plural, shortOid, shortcut, stashTitle, visibleName } from '@/lib/utils'
@@ -51,7 +53,7 @@ function TabDialogs() {
   const tab = useRepoTab()
   const dialog = useTab((s) => s.dialog)
   switch (dialog?.kind) {
-    case 'confirm': return <ConfirmDialog dialog={dialog} onClose={() => closeDialog(tab)} />
+    case 'confirm': return <ConfirmDialog dialog={dialog} onClose={() => { closeDialog(tab); if (dialog.back) openDialog(tab, dialog.back) }} />
     case 'branch': return <BranchDialog dialog={dialog} />
     case 'stash': return <StashDialog back={dialog.back} />
     case 'apply-stash': return <ApplyStashDialog dialog={dialog} />
@@ -62,6 +64,8 @@ function TabDialogs() {
     case 'pr': return <PrDialog key={`${dialog.route.source.end}:${dialog.route.target.end}`} route={dialog.route} />
     case 'merge': return <MergeDialog key={`${dialog.route.source.end}:${dialog.route.target.end}`} route={dialog.route} via={dialog.via} />
     case 'abort': return <AbortDialog />
+    case 'amend': return <AmendDialog />
+    case 'recovery': return <RecoveryDialog />
     case 'ignore': return <IgnoreDialog files={dialog.files} context={dialog.context} />
     case 'assistant': return <AssistantDialog />
     case 'task-space': return <SpaceDialog />
@@ -154,7 +158,7 @@ function BranchDialog({ dialog }: { dialog: Of<'branch'> }) {
   const fromHead = dialog.start === null
   const dirty = snapshot.files.length > 0
   const canSwitch = !dirty || (detached && fromHead)
-  const [name, setName] = useKept('dialog:branch:name', '')
+  const [name, setName] = useKept('dialog:branch:name', dialog.name ?? '')
   const [switchTo, setSwitchTo] = useKept('dialog:branch:switch', canSwitch)
   const [error, setError] = useState<ErrorInfo | null>(null)
   const [busy, setBusy] = useState(false)
@@ -314,7 +318,7 @@ function LogDialog() {
 }
 
 export const SHORTCUTS: [string, string][] = [
-  ['Ctrl K', 'Buscar ramas, archivos, commits y acciones'], ['Ctrl O', 'Abrir repositorio'], ['Ctrl R', 'Actualizar el estado'], ['Ctrl 1, 2, 3, 4', 'Historial, Cambios, Comparar y Tareas'],
+  ['Ctrl K', 'Buscar ramas, archivos, commits y acciones'], ['Ctrl O', 'Abrir repositorio'], ['Ctrl R', 'Releer la carpeta'], ['Ctrl 1, 2, 3, 4', 'Historial, Cambios, Comparar y Tareas'],
   ['Ctrl Tab', 'Proyecto siguiente; con Mayús, el anterior'], ['Ctrl W', 'Cerrar la pestaña del proyecto'],
   ['Ctrl Intro', 'Confirmar, desde el mensaje'], ['← →', 'Plegar y abrir carpetas de ramas'], ['Mayús F10', 'Menú del archivo, la rama o el commit elegido'], ['Ctrl Z', 'Deshacer la última preparación, fuera de campos de texto'], ['↑ ↓', 'Moverse por listas'], ['Espacio', 'Preparar o retirar el archivo elegido'], ['Mayús + clic', 'Elegir varios archivos'], ['Esc', 'Cerrar el diálogo o volver']
 ]

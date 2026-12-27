@@ -1,9 +1,9 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { open, rename } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { z } from 'zod'
 import type { ChangesLayout, HistoryColumns, Preferences, RecentRepo, RefFolds } from '../../shared/types'
 import { DEFAULT_MODEL } from '../ai/request'
+import { writeAtomic } from './atomic'
 
 const recent = z.object({
   id: z.string(), name: z.string(), path: z.string(), lastOpened: z.number(),
@@ -112,20 +112,7 @@ export class PreferenceStore {
   update(change: (data: StoredPreferences) => StoredPreferences): void {
     this.#data = change(this.#data)
     const snapshot = JSON.stringify(this.#data, null, 2)
-    this.#writing = this.#writing.then(() => this.#write(snapshot)).catch(() => undefined)
-  }
-
-  async #write(text: string): Promise<void> {
-    mkdirSync(dirname(this.#file), { recursive: true })
-    const temporary = `${this.#file}.${process.pid}.tmp`
-    const handle = await open(temporary, 'w', 0o600)
-    try {
-      await handle.writeFile(text, 'utf8')
-      await handle.sync()
-    } finally {
-      await handle.close()
-    }
-    await rename(temporary, this.#file)
+    this.#writing = this.#writing.then(() => writeAtomic(this.#file, snapshot)).catch(() => undefined)
   }
 
   /** Último guardado, síncrono, para el cierre de la aplicación. */

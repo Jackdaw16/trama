@@ -2,6 +2,7 @@ import { mkdirSync, renameSync, rmSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { AppEvent, RepoSnapshot } from '../../src/shared/types'
+import { MemoryJournal } from '../../src/main/git/recovery'
 import type { AiTransport } from '../../src/main/ai/request'
 import { createHandlers, type Handlers } from '../../src/main/ipc/handlers'
 import { PreferenceStore } from '../../src/main/preferences/store'
@@ -19,7 +20,7 @@ beforeEach(async () => {
   events = []
   ai = () => Promise.reject(new Error('sin red'))
   store = new PreferenceStore(join(box.base, 'datos'))
-  ws = new Workspace({ store, env: { ...box.env, PATH: process.env['PATH'] }, neutralDir: box.home, policy: { allowLocal: true }, allowProtocol: 'file', aiTransport: (u, i) => ai(u, i), openExternal: () => undefined, taskCacheDir: box.home, emit: (e) => events.push(e) })
+  ws = new Workspace({ store, env: { ...box.env, PATH: process.env['PATH'] }, neutralDir: box.home, policy: { allowLocal: true }, allowProtocol: 'file', aiTransport: (u, i) => ai(u, i), openExternal: () => undefined, taskCacheDir: box.home, recovery: new MemoryJournal(), emit: (e) => events.push(e) })
   await ws.locate()
   api = createHandlers(ws, store, { chooseFolder: () => Promise.resolve(null), chooseExecutable: () => Promise.resolve(null), copy: () => undefined, applyTheme: () => undefined, trash: () => Promise.reject(new Error('sin papelera')), reveal: () => undefined, allowClose: () => undefined, version: '0', platform: 'x' })
 })
@@ -98,7 +99,7 @@ describe('una pestaña por raíz física', () => {
     expect(migrated.recovered).toBe(false)
     expect(migrated.get().ai.repositories).toEqual([{ root: a, identity: legacy }])
     ws.dispose()
-    ws = new Workspace({ store: migrated, env: { ...box.env, PATH: process.env['PATH'] }, neutralDir: box.home, policy: { allowLocal: true }, aiTransport: ai, openExternal: () => undefined, taskCacheDir: box.home, emit: () => undefined })
+    ws = new Workspace({ store: migrated, env: { ...box.env, PATH: process.env['PATH'] }, neutralDir: box.home, policy: { allowLocal: true }, aiTransport: ai, openExternal: () => undefined, taskCacheDir: box.home, recovery: new MemoryJournal(), emit: () => undefined })
     await ws.locate()
     const r = await ws.openRecent(id)
     if (r.status !== 'open') throw new Error(r.status)

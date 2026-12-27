@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { nextStep } from '@/features/workspace/TopBar'
 import { treeRows } from '@/features/workspace/tree'
 import { commitRemarks } from '@/lib/resolution'
 import { refEnd } from '@/state/compare'
@@ -40,12 +41,27 @@ describe('árbol de ramas', () => {
     expect(show((_p, active) => active, 'feature/auth/login')).toEqual(['develop', 'main', '- feature (3)', '  carrito', '  - auth (2)', '    login', '    registro', '+ fix (3)'])
   })
   it('una carpeta y una rama que se llamen igual no se confunden, ni un nombre especial rompe nada', () => {
-    const rows = treeRows([{ name: 'x' }, { name: 'x/y' }, { name: '__proto__/constructor' }, { name: 'ñandú/a [1]' }], () => true)
-    expect(rows.map((r) => (r.kind === 'folder' ? r.path : r.item.name))).toEqual(['x', '__proto__/', '__proto__/constructor', 'ñandú/', 'ñandú/a [1]', 'x/', 'x/y'])
+    const rows = treeRows([{ name: 'x' }, { name: 'x/y' }, { name: 'x/z' }, { name: '__proto__/constructor' }, { name: '__proto__/a' }, { name: 'ñandú/a [1]' }], () => true)
+    expect(rows.map((r) => (r.kind === 'folder' ? r.path : r.item.name))).toEqual(['x', '__proto__/', '__proto__/a', '__proto__/constructor', 'ñandú/a [1]', 'x/', 'x/y', 'x/z'])
+  })
+  it('una carpeta con una sola rama no ocupa fila: la rama lleva el resto de su nombre, también si cuelga de varias', () => {
+    const rows = treeRows([{ name: 'main', current: true }, { name: 'release/2026.12' }, { name: 'a/b/c/sola' }, { name: 'fix/1' }, { name: 'fix/2' }], () => false)
+    expect(rows.map((r) => [r.kind, r.label, r.depth])).toEqual([['leaf', 'main', 0], ['leaf', 'a/b/c/sola', 0], ['folder', 'fix', 0], ['leaf', 'release/2026.12', 0]])
   })
   it('diez mil ramas se aplanan sin que se note', () => {
     const many = Array.from({ length: 10_000 }, (_, i) => ({ name: `equipo-${i % 50}/persona-${i % 7}/tarea-${i}` })); const t0 = performance.now()
     expect(treeRows(many, () => false)).toHaveLength(50); expect(performance.now() - t0).toBeLessThan(400)
+  })
+})
+
+describe('el botón del remoto', () => {
+  const at = (over: Parameters<typeof nextStep>[0]['upstream'] | null, remotes = 1) => nextStep({ head: { kind: 'branch', branch: 'x', ref: 'refs/heads/x', oid: A }, upstream: over, remotes: Array.from({ length: remotes }, () => ({ name: 'origin', url: 'u' })) })
+  const up = (ahead: number, behind: number) => ({ name: 'origin/x', ref: 'refs/remotes/origin/x', remote: 'origin', remoteRef: 'refs/heads/x', gone: false, ahead, behind })
+  it('enseña lo que toca: traer, publicar, consultar, o que han divergido', () => {
+    expect(at(up(0, 3))).toEqual({ step: 'pull', count: 3 }); expect(at(up(2, 0))).toEqual({ step: 'push', count: 2 }); expect(at(up(0, 0))).toEqual({ step: 'fetch', count: 0 }); expect(at(up(2, 1)).step).toBe('diverged')
+  })
+  it('sin rama remota, publicarla; sin remotos no hay nada que publicar', () => {
+    expect(at(null)).toEqual({ step: 'push', count: 0 }); expect(at({ ...up(0, 0), gone: true })).toEqual({ step: 'push', count: 0 }); expect(at(null, 0).step).toBe('fetch')
   })
 })
 

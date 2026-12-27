@@ -10,8 +10,8 @@ import { CommitPanel } from '@/features/history/CommitPanel'
 import { HistoryView } from '@/features/history/HistoryView'
 import { DEFAULT_LAYOUT } from '@/features/settings/SettingsDialog'
 import { call } from '@/lib/api'
-import { useDelayed, useKept, useMediaQuery } from '@/lib/hooks'
-import { cn, formatNumber, openFocusedMenu, plural, shortOid } from '@/lib/utils'
+import { useKept, useMediaQuery } from '@/lib/hooks'
+import { openFocusedMenu, plural, shortOid } from '@/lib/utils'
 import { closeTab, cycleTab, handleEvent, openRepository, refresh, reopen, setPreferences, show, undoIndex, verifyPush } from '@/state/app'
 import { openCompareFile } from '@/state/compare'
 import { openCommitFile } from '@/state/history'
@@ -22,7 +22,7 @@ import { Dialogs } from './Dialogs'
 import { Notices } from './Notices'
 import { Sidebar } from './Sidebar'
 import { TabStrip } from './TabStrip'
-import { TopBar, countLabel } from './TopBar'
+import { TopBar } from './TopBar'
 import { Welcome } from './Welcome'
 
 const editing = (target: EventTarget | null): boolean => target instanceof HTMLElement && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
@@ -170,24 +170,10 @@ function Banner({ text, action, busy = false, dismiss }: { text: string; action?
   )
 }
 
-/** Franja inferior: qué está haciendo Trama y con qué Git. El registro completo está a un clic. */
+/** Franja inferior, solo si este clon no es uno corriente: lo que no se ve en él puede existir en otro sitio. */
 function StatusBar() {
-  const snapshot = useSnapshot()
-  const busy = useTab((s) => s.busy)
-  const git = useShell((s) => s.boot!.git)
-  const slow = useDelayed(busy !== null, 200)
-  const { counts } = snapshot
-  const parts = [counts.conflicts && plural(counts.conflicts, 'conflicto', 'conflictos'), counts.staged && plural(counts.staged, 'preparado', 'preparados'), counts.unstaged && `${formatNumber(counts.unstaged)} sin preparar`, counts.untracked && plural(counts.untracked, 'nuevo', 'nuevos')].filter(Boolean)
-  const twice = counts.staged + counts.unstaged + counts.untracked + counts.conflicts - counts.paths
-  if (twice > 0) parts.push(`${formatNumber(twice)} en las dos listas`)
-  const limits = [snapshot.shallow && 'clon poco profundo', snapshot.partialClone && 'clon parcial', snapshot.linkedWorktree && 'worktree enlazado'].filter(Boolean)
-  return (
-    <footer data-busy={busy ?? undefined} className="flex h-6 shrink-0 items-center gap-4 border-t bg-base px-3 text-[12px] text-fg-3">
-      <span role="status" title={counts.paths > 0 ? countLabel(counts) : undefined} className={cn('truncate', slow && 'text-accent')}>{slow ? `${busy}…` : parts.length > 0 ? `${plural(counts.paths, 'archivo', 'archivos')}: ${parts.join(', ')}` : 'Árbol limpio'}</span>
-      {limits.length > 0 && <span className="shrink-0 text-warn">{limits.join(', ')}</span>}
-      <span className="flex-1" />
-      <button type="button" className="shrink-0 rounded-sm hover:text-fg" onClick={() => openShell({ kind: 'log' })}>Registro de Git</button>
-      {git.available && <span className="shrink-0">Git {git.info.version}</span>}
-    </footer>
-  )
+  const { shallow, partialClone, linkedWorktree } = useSnapshot()
+  const limits = [shallow && 'Clon poco profundo: falta historial antiguo', partialClone && 'Clon parcial: faltan contenidos que Git descarga al pedirlos', linkedWorktree && 'Worktree enlazado: comparte ramas y stashes con otra carpeta'].filter(Boolean)
+  if (limits.length === 0) return null
+  return <footer className="flex h-6 shrink-0 items-center border-t bg-base px-3 text-[12px] text-warn"><span className="truncate">{limits.join('. ')}.</span></footer>
 }

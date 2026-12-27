@@ -4,7 +4,7 @@
 
 Cliente Git de escritorio para Windows 11, macOS y Fedora. Usa el Git que ya tienes instalado, con tu configuración, tus credenciales, tus hooks y tu firma. Sin cuentas, sin telemetría y sin servidor propio.
 
-**Estado: candidata 1.2.0-rc.1, para un piloto pequeño.** Todavía no hay una versión estable ni paquetes firmados. Qué está comprobado en cada sistema y qué falta: [VALIDATION.md](VALIDATION.md).
+**Estado: candidata 1.3.0-rc.1, para un piloto pequeño.** Todavía no hay una versión estable ni paquetes firmados. Qué está comprobado en cada sistema y qué falta: [VALIDATION.md](VALIDATION.md).
 
 ![Soltar una rama sobre otra: fusionar, crear una PR o comparar](docs/capturas/menu-al-soltar.png)
 
@@ -26,6 +26,7 @@ Cuando haya una candidata publicada estará en [Releases](https://github.com/Jac
 | --- | --- |
 | Proyectos | Varios repositorios en pestañas. Cada una conserva su vista, su borrador y sus operaciones; las que no se ven no consultan Git |
 | Cambios | Estado, diff preparado y sin preparar, preparar y retirar archivos **o bloques**, commit con hooks y firma, primer commit |
+| Corregir | El último commit, si no está publicado: solo el mensaje, o también con lo preparado, viendo antes cómo queda. La versión anterior se guarda y se puede abrir en otra rama |
 | Archivos | Con el clic derecho: descartar lo que no está preparado, restaurar, mover a la papelera, añadir a `.gitignore` con vista previa, copiar la ruta y mostrar en el Explorador, Finder o el gestor de archivos |
 | Historial | Grafo de todas las ramas, padres alternativos en merges, archivos y diff de cada commit, búsqueda en lo cargado, columnas a elegir |
 | Comparar | Dos ramas, tags o commits: qué aporta uno al otro o en qué se diferencian, con archivos y diffs. Arrastrando, con el teclado o desde el menú |
@@ -33,8 +34,8 @@ Cuando haya una candidata publicada estará en [Releases](https://github.com/Jac
 | Pull requests | Crearlas en GitHub.com con la sesión de GitHub CLI, normales o en borrador. Encuentra la que ya esté abierta para el mismo par |
 | Tareas | GitHub Issues y Azure Boards en una sola vista: buscar, leer, crear, editar, asignarse, cambiar de estado y comentar. Empezar una tarea con una rama en uno o varios repositorios |
 | Conflictos | Resolver una fusión de texto tramo a tramo. Guardar, marcar como resuelto y terminar son tres pasos aparte |
-| Ramas y stash | En árbol por carpetas o en lista. Crear (también desde cualquier commit), cambiar con árbol limpio, guardar y aplicar conservando índice y disco |
-| Remotos | Clonar por HTTPS o SSH, Fetch, Pull solo si es avance rápido, Push con destino confirmado. Nunca fuerza |
+| Ramas y stash | Por carpetas o en una lista, a elegir en Ajustes. Crear (también desde cualquier commit), cambiar con árbol limpio, guardar y aplicar conservando índice y disco |
+| Remotos | Clonar por HTTPS o SSH, Fetch, Pull solo si es avance rápido, Push con destino confirmado. El botón de arriba enseña lo que toca ahora; los demás están en su menú. Nunca fuerza |
 | Asistente | Propone el mensaje del commit y el título y la descripción de una PR con un modelo que va dentro de Trama: sin conexión, sin cuenta y sin clave |
 
 | Historial | Cambios | Conflictos |
@@ -48,6 +49,16 @@ Cuando haya una candidata publicada estará en [Releases](https://github.com/Jac
 3. Revisa y confirma. Si estás en la rama que aporta los cambios, el botón dice **Cambiar a main y fusionar**. Al terminar te quedas en `main` y no se publica nada.
 
 Si hay conflictos se abre el primero. **Abortar fusión…** vuelve al punto de partida; si ya habías decidido algo, antes lo guarda en un stash.
+
+### Corregir el último commit
+
+![Corregir el último commit: qué entra, el mensaje y la diferencia final](docs/capturas/corregir-commit.png)
+
+1. En la flecha junto a **Confirmar**, elige **Corregir el último commit…**. También está en el historial y en Ctrl+K.
+2. Decide si cambias solo el mensaje o añades lo que has preparado. A la derecha ves cómo quedará el commit.
+3. Confirma. Trama guarda antes la versión actual en **Puntos de recuperación**, desde donde se abre en otra rama. No caducan: los quitas tú.
+
+No corrige lo publicado, lo que tiene un tag ni nada de `main`. Si no puede asegurar que el commit sea solo tuyo, tampoco, y dice por qué.
 
 ### Empezar una tarea
 
@@ -74,15 +85,16 @@ Asignártela, cambiar su estado y nombrarla o cerrarla en una PR son decisiones 
 - **Una PR, una vez.** Trama fija cuenta, repositorio, ramas y commits, y lo comprueba todo otra vez antes de crearla. Si se pierde la respuesta, pregunta a GitHub en lugar de repetir.
 - **Seguir el hilo.** Resalta antepasados y descendientes del commit elegido y atenúa el resto.
 - **Revisión previa.** Antes de confirmar avisa de marcas de conflicto, posibles secretos, `.only` olvidados y archivos a medias. Es local.
-- **Registro de Git.** Cada orden que Trama ha ejecutado, con su resultado y su duración.
+- **Registro de Git.** Cada orden que Trama ha ejecutado, con su resultado y su duración. En Ctrl+K o en Ajustes.
 
 ## Atajos
 
-En Mac, ⌘ en lugar de Ctrl, salvo en Ctrl+Tab. Ctrl+K busca ramas, archivos, commits y acciones. Ctrl+O abre, Ctrl+R actualiza, Ctrl+W cierra la pestaña, Ctrl+Tab pasa a la siguiente, Ctrl+1 a Ctrl+4 cambian de vista, Ctrl+Intro confirma desde el mensaje, Ctrl+Z deshace la última preparación, Espacio prepara o retira el archivo elegido y Mayús+F10 abre el menú del archivo, de la rama o de la pestaña. En el árbol de ramas, las flechas izquierda y derecha pliegan y despliegan. La lista completa está en Ajustes.
+En Mac, ⌘ en lugar de Ctrl, salvo en Ctrl+Tab. Ctrl+K busca ramas, archivos, commits y acciones. Ctrl+O abre, Ctrl+R relee la carpeta, Ctrl+W cierra la pestaña, Ctrl+Tab pasa a la siguiente, Ctrl+1 a Ctrl+4 cambian de vista, Ctrl+Intro confirma desde el mensaje, Ctrl+Z deshace la última preparación, Espacio prepara o retira el archivo elegido y Mayús+F10 abre el menú del archivo, de la rama o de la pestaña. En el árbol de ramas, las flechas izquierda y derecha pliegan y despliegan. La lista completa está en Ajustes.
 
 ## Límites de esta versión
 
-- No hace rebase, squash, amend, reset, borrado de ramas ni push forzado.
+- No hace rebase, squash, reset, borrado de ramas ni push forzado. De la historia solo cambia el último commit, si es privado y no es de fusión. Lo que viene después: [docs/HOJA-DE-RUTA.md](docs/HOJA-DE-RUTA.md).
+- Un punto de recuperación guarda un commit. Lo preparado y lo que solo está en el disco, no.
 - Descartar no se puede deshacer: Ctrl+Z solo recupera el índice. Trama lo dice antes de confirmar.
 - Fusionar exige el árbol limpio, también sin archivos nuevos. Los submódulos que cambien se actualizan después con Git.
 - Las PR son solo para GitHub.com. Un alias de SSH, como `git@github-trabajo:`, no se reconoce como GitHub. El inicio de sesión se hace en un terminal, con la orden que Trama te da para copiar.

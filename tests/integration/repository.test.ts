@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { AppEvent } from '../../src/shared/types'
+import { MemoryJournal } from '../../src/main/git/recovery'
 import { locateGit, candidatePaths } from '../../src/main/git/locate'
 import { PreferenceStore } from '../../src/main/preferences/store'
 import { Workspace } from '../../src/main/workspace'
@@ -16,7 +17,7 @@ function workspace(events: AppEvent[] = []): { ws: Workspace; store: PreferenceS
   const store = new PreferenceStore(join(box.base, 'datos'))
   const ws = new Workspace({
     store, env: { ...box.env, PATH: process.env['PATH'] }, neutralDir: box.home, policy: { allowLocal: true }, allowProtocol: 'file',
-    aiTransport: () => Promise.reject(new Error('sin red')), openExternal: () => undefined, taskCacheDir: box.home, emit: (e) => events.push(e)
+    aiTransport: () => Promise.reject(new Error('sin red')), openExternal: () => undefined, taskCacheDir: box.home, recovery: new MemoryJournal(), emit: (e) => events.push(e)
   })
   return { ws, store }
 }

@@ -81,7 +81,7 @@ async function pending(runner: GitRunner, repo: Repo, state: RepoState, branch: 
   if (!follows?.startsWith('refs/remotes/')) return null
   const r = await runner.run({ cwd: repo.root, quiet: true, args: ['rev-list', '--count', follows, `^${branch.ref}`, '--'] })
   const n = r.code === 0 ? Number(text(r.stdout).trim()) : 0
-  return n > 0 ? `${branch.name} tiene ${n === 1 ? 'un commit' : `${n} commits`} por traer de ${branch.upstream}. Conviene hacer Pull FF antes de fusionar.` : null
+  return n > 0 ? `${branch.name} tiene ${n === 1 ? 'un commit' : `${n} commits`} por traer de ${branch.upstream}. Conviene hacer Pull antes de fusionar.` : null
 }
 
 /** Con HEAD separado, cambiar de rama puede dejar atrás commits que nadie más nombra. */
@@ -244,7 +244,7 @@ async function finish(runner: GitRunner, repo: Repo, state: RepoState, base: Awa
   let outcome: CommitOutcome
   try {
     const unchanged = async (): Promise<boolean> => (await readMergeInfo(repo, state)).heads.join() === heads.join()
-    outcome = await commit(runner, repo, state, draft, message, { heads, unchanged, expected: tree })
+    outcome = await commit(runner, repo, state, draft, message, { merge: { heads, unchanged, expected: tree } })
   } finally {
     await draft.dispose()
   }

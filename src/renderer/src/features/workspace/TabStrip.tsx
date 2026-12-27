@@ -83,7 +83,8 @@ function TabButton({ tab, title, active, index, drop, onDropHint }: { tab: RepoT
             </span>
             <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
               <span className={cn('min-w-7 truncate', active && 'font-semibold text-fg')}>{title.hint && <span className="font-normal text-fg-3">{title.hint}/</span>}{title.name}</span>
-              <span className="flex min-w-7 shrink-[6] items-center gap-1 text-[12px] text-fg-3">{head.kind === 'detached' ? <GitCommitVertical size={11} className="shrink-0 text-warn" aria-hidden /> : <GitBranch size={11} className="shrink-0" aria-hidden />}<span className="truncate">{branch}</span></span>
+              {/* La rama de la pestaña activa está justo debajo, y en grande. */}
+              {!active && <span className="flex min-w-7 shrink-[6] items-center gap-1 text-[12px] text-fg-3">{head.kind === 'detached' ? <GitCommitVertical size={11} className="shrink-0 text-warn" aria-hidden /> : <GitBranch size={11} className="shrink-0" aria-hidden />}<span className="truncate">{branch}</span></span>}
             </span>
             {working && <ThreadProgress percent={transport?.percent ?? null} width={26} />}
             {draft && !working && <PencilLine size={12} className="shrink-0 text-fg-3" aria-hidden />}

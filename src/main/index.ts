@@ -10,6 +10,7 @@ import { LocalEngine, threadsFor } from './ai/local/engine'
 import { findResources } from './ai/local/resources'
 import { createHandlers } from './ipc/handlers'
 import { dispatch, isTrusted, type TrustedOrigin } from './ipc/guard'
+import { RecoveryLog } from './preferences/recovery-log'
 import { PreferenceStore } from './preferences/store'
 import { APP_ORIGIN, APP_SCHEME, APP_URL, createAssetHandler } from './protocol'
 import { Workspace } from './workspace'
@@ -106,7 +107,7 @@ async function start(): Promise<void> {
     policy = { allowLocal: true }
     allowProtocol = 'file'
   }
-  const workspace = new Workspace({ store, env: process.env, neutralDir, policy, ...(allowProtocol ? { allowProtocol } : {}), aiTransport, localModel, openExternal, ...(github ? { github } : {}), ...(azure ? { azure } : {}), taskCacheDir: join(userData, 'tareas'), emit })
+  const workspace = new Workspace({ store, env: process.env, neutralDir, policy, ...(allowProtocol ? { allowProtocol } : {}), aiTransport, localModel, openExternal, ...(github ? { github } : {}), ...(azure ? { azure } : {}), taskCacheDir: join(userData, 'tareas'), recovery: new RecoveryLog(userData), emit })
   const located = workspace.locate()
 
   const handlers = createHandlers(workspace, store, {

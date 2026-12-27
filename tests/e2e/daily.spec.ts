@@ -158,16 +158,17 @@ test('ramas por carpetas: mil ramas, activa a la vista, plegar, buscar por ruta 
   await expect(nav.getByRole('button', { name: /^feature\/pagos\/tarea-501/ })).toBeInViewport(); expect(await nav.locator('[data-nav]').count()).toBeLessThan(70)
   const top = () => nav.locator('.overflow-y-auto').evaluate((e) => { e.scrollTop = 0 })
   await page.waitForTimeout(200); await page.screenshot({ path: join(shots, '42-mil-ramas.png') }); await top(); await expect(nav.getByRole('button', { name: /^Ramas/ })).toHaveText(/1001$/)
-  // Una carpeta no es una rama: no se arrastra, no recibe, y cuenta ramas.
+  // Una carpeta no es una rama: no se arrastra, no recibe, y cuenta ramas. Con una sola dentro no hay carpeta: sobra.
   await nav.getByLabel('Filtrar referencias').fill('auth/tarea-7'); await expect(nav.getByRole('button', { name: /^feature\/auth\/tarea-7\b/ })).toBeVisible(); await expect(folder('feature/pagos')).toHaveCount(0)
-  await nav.getByLabel('Filtrar referencias').fill('origin/feature'); await expect(nav.getByRole('button', { name: /^origin\/feature\/auth\/login/ })).toBeVisible(); await expect(folder('origin/feature/auth')).toBeVisible(); await nav.getByRole('button', { name: 'Quitar filtro' }).click()
+  await nav.getByLabel('Filtrar referencias').fill('origin/feature'); await expect(nav.getByRole('button', { name: /^origin\/feature\/auth\/login/ })).toBeVisible(); await expect(folder('origin')).toBeVisible(); await expect(folder('origin/feature')).toHaveCount(0); await nav.getByRole('button', { name: 'Quitar filtro' }).click()
   await top()
   await expect(folder('feature')).toHaveAttribute('aria-expanded', 'true'); await expect(folder('feature/auth')).toHaveAttribute('aria-expanded', 'false'); await expect(folder('feature/auth')).toContainText('250'); expect(await folder('feature/auth').getAttribute('draggable')).toBeNull()
   // Plegar a mano la que contiene la activa se respeta, también al reiniciar. Con teclado.
-  await folder('feature').focus(); await page.keyboard.press('ArrowLeft'); await expect(folder('feature')).toHaveAttribute('aria-expanded', 'false'); await expect(nav.getByRole('button', { name: /^Remotas/ })).toBeVisible(); await expect(nav.getByTitle('mi/fork/main')).toBeVisible()
+  await folder('feature').focus(); await page.keyboard.press('ArrowLeft'); await expect(folder('feature')).toHaveAttribute('aria-expanded', 'false'); const far = nav.getByRole('button', { name: /^Remotas/ }); await expect(far).toHaveAttribute('aria-expanded', 'false'); await far.click(); await expect(nav.getByTitle('mi/fork/main')).toBeVisible()
   await t.axe('árbol de ramas'); await page.waitForTimeout(300); await t.close(); await t.launch({ width: 1366, height: 768 }); await t.page.getByRole('button', { name: /^proyecto/ }).click()
-  const again = t.page.getByRole('navigation', { name: 'Referencias' }); await expect(again.locator('button[title="feature"]')).toHaveAttribute('aria-expanded', 'false')
-  await again.getByRole('radio', { name: 'Lista' }).click(); await expect(again.getByRole('button', { name: /^feature\/pagos\/tarea-501/ })).toBeVisible(); await expect(again.locator('button[title="feature"]')).toHaveCount(0); await expect(again.getByRole('button', { name: /^feature\/pagos\/tarea-501/ })).toContainText('activa')
-  await again.getByRole('radio', { name: 'Árbol' }).click(); await expect(again.locator('button[title="feature"]')).toHaveAttribute('aria-expanded', 'false')
+  const again = t.page.getByRole('navigation', { name: 'Referencias' }); await expect(again.locator('button[title="feature"]')).toHaveAttribute('aria-expanded', 'false'); await expect(again.getByTitle('mi/fork/main')).toBeVisible()
+  const see = async (how: string) => { await t.page.getByRole('button', { name: 'Ajustes' }).click(); await t.page.getByRole('radio', { name: how }).click(); await t.page.getByRole('button', { name: 'Listo' }).click() }
+  await see('En una lista'); await expect(again.getByRole('button', { name: /^feature\/pagos\/tarea-501/ })).toBeVisible(); await expect(again.locator('button[title="feature"]')).toHaveCount(0); await expect(again.getByRole('button', { name: /^feature\/pagos\/tarea-501/ })).toContainText('activa')
+  await see('Por carpetas'); await expect(again.locator('button[title="feature"]')).toHaveAttribute('aria-expanded', 'false')
   expect(t.console).toEqual([])
 })

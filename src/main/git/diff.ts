@@ -210,36 +210,50 @@ async function blobImage(runner: GitRunner, repo: Repo, object: string, signal?:
   return r.code === 0 && !r.limit ? toImage(r.stdout) : null
 }
 
-/** Diferencia histórica de un archivo entre un commit y uno de sus padres, o frente a nada si es raíz. */
-export async function diffCommitFile(
-  runner: GitRunner, repo: Repo, oid: string, parent: string | null, path: string, signal?: AbortSignal
-): Promise<DiffDoc> {
+/** Dos versiones de un árbol: cómo se listan, cómo se comparan y dónde está el contenido de cada una. */
+interface Pair { list: string[]; patch: (paths: string[]) => string[]; before: string | null; after: string; to: string; key: string }
+
+async function diffPair(runner: GitRunner, repo: Repo, pair: Pair, path: string, signal?: AbortSignal): Promise<DiffDoc> {
   const opts = { cwd: repo.root, ...(signal ? { signal } : {}) }
-  // La ruta se contrasta con la lista real del commit antes de usarla.
-  const listing = await runner.run({ ...opts, args: listArgs(oid, parent, '--name-status'), limits: { maxBytes: 64 * 1024 * 1024 } })
+  // La ruta se contrasta con la lista real antes de usarla.
+  const listing = await runner.run({ ...opts, args: pair.list, limits: { maxBytes: 64 * 1024 * 1024 } })
   if (listing.code !== 0) throw classifyFailure(listing, 'Git no ha podido leer los archivos del commit.')
   const file = parseNameStatus(listing.stdout).find((f) => f.path === path)
   if (!file) throw new AppError('NOT_FOUND', 'Ese archivo no forma parte de la comparación.')
-  const paths = file.origPath ? [file.origPath, file.path] : [file.path]
-  const args = parent === null
-    ? ['diff-tree', '--root', '--no-commit-id', '-r', '-p', ...PATCH_OPTIONS, oid, '--', ...paths]
-    : ['diff', ...PATCH_OPTIONS, parent, oid, '--', ...paths]
-  const result = await runner.run({ ...opts, args, limits: PATCH_LIMITS })
+  const result = await runner.run({ ...opts, args: pair.patch(file.origPath ? [file.origPath, file.path] : [file.path]), limits: PATCH_LIMITS })
   if (!result.limit && result.code !== 0) throw classifyFailure(result, 'Git no ha podido calcular la diferencia.')
   const base: DiffBase = {
     path: file.path, ...(file.origPath ? { origPath: file.origPath } : {}),
-    from: parent === null ? 'nada' : parent.slice(0, 8), to: oid.slice(0, 8), key: `${parent ?? 'root'}:${oid}:${file.path}`
+    from: pair.before === null ? 'nada' : pair.before.slice(0, 8), to: pair.to, key: `${pair.before ?? 'root'}:${pair.key}:${file.path}`
   }
   const { doc } = describePatch(result, base)
   if (doc.kind !== 'binary' || !IMAGE_NAME.test(file.path)) return doc
-  const before = parent === null || file.status === 'A' ? null : await blobImage(runner, repo, `${parent}:${file.origPath ?? file.path}`, signal)
-  const after = file.status === 'D' ? null : await blobImage(runner, repo, `${oid}:${file.path}`, signal)
+  const before = pair.before === null || file.status === 'A' ? null : await blobImage(runner, repo, `${pair.before}:${file.origPath ?? file.path}`, signal)
+  const after = file.status === 'D' ? null : await blobImage(runner, repo, `${pair.after}:${file.path}`, signal)
   return before || after ? { ...base, kind: 'image', before, after } : doc
 }
 
+/** Diferencia histórica de un archivo entre un commit y uno de sus padres, o frente a nada si es raíz. */
+export const diffCommitFile = (runner: GitRunner, repo: Repo, oid: string, parent: string | null, path: string, signal?: AbortSignal): Promise<DiffDoc> => diffPair(runner, repo, {
+  list: listArgs(oid, parent, '--name-status'), before: parent, after: oid, to: oid.slice(0, 8), key: oid,
+  patch: (paths) => parent === null ? ['diff-tree', '--root', '--no-commit-id', '-r', '-p', ...PATCH_OPTIONS, oid, '--', ...paths] : ['diff', ...PATCH_OPTIONS, parent, oid, '--', ...paths]
+}, path, signal)
+
+/** Lo mismo con el índice en el lado nuevo: lo que llevaría un commit con todo lo preparado, visto desde `parent`. */
+export const diffIndexFile = (runner: GitRunner, repo: Repo, parent: string | null, path: string, key: string, signal?: AbortSignal): Promise<DiffDoc> => diffPair(runner, repo, {
+  list: cachedArgs(repo, parent, '--name-status'), before: parent, after: '', to: 'corregido', key,
+  patch: (paths) => ['diff', '--cached', ...PATCH_OPTIONS, parent ?? emptyTree(repo), '--', ...paths]
+}, path, signal)
+
+const LIST_OPTIONS = ['--no-color', '--no-ext-diff', '--no-textconv', '--no-relative']
+/** El árbol vacío: Git lo conoce aunque no esté en el almacén. */
+const emptyTree = (repo: Repo): string => repo.objectFormat === 'sha256' ? '6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321' : '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
+
 export function listArgs(oid: string, parent: string | null, format: '--name-status' | '--numstat'): string[] {
-  const common = ['--no-color', '--no-ext-diff', '--no-textconv', '--no-relative', format, '-z', '-M']
+  const common = [...LIST_OPTIONS, format, '-z', '-M']
   return parent === null
     ? ['diff-tree', '--root', '--no-commit-id', '-r', ...common, oid, '--']
     : ['diff', ...common, parent, oid, '--']
 }
+export const cachedArgs = (repo: Repo, parent: string | null, format: '--name-status' | '--numstat'): string[] =>
+  ['diff', '--cached', ...LIST_OPTIONS, format, '-z', '-M', parent ?? emptyTree(repo), '--']

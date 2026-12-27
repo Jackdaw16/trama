@@ -35,13 +35,14 @@ No crees una pull request ni publiques nada: esa parte se prueba aparte, con un 
 | 8 | Fusiona de nuevo, resuelve el conflicto, márcalo como resuelto y termina | Un commit con dos padres y el árbol limpio |
 | 9 | Sin conexión, prepara un cambio y pulsa las estrellas junto al mensaje. Repite en el formulario de una PR, con «Proponer texto», y ciérralo sin crearla | Una propuesta que describe solo lo preparado, y que no ha confirmado nada. Anota lo que tarda, y si se equivoca, en qué |
 | 10 | Escribe un mensaje de commit a medias, cambia de pestaña y vuelve. Mueve los divisores, cierra Trama y ábrela | El borrador sigue al volver a la pestaña. Al reabrir, los paneles están como los dejaste |
-| 11 | Trabaja un rato con tu flujo normal sobre el clon | Lo que eches de menos o te frene es lo más útil |
+| 11 | En `prueba-a`, confirma con una errata en el mensaje. Prepara otro cambio y, en la flecha junto a Confirmar, elige «Corregir el último commit…» y «Solo el mensaje». Después abre «Puntos de recuperación…» | El mensaje cambia y lo preparado sigue preparado. La versión con la errata está en la lista y se abre en otra rama |
+| 12 | Trabaja un rato con tu flujo normal sobre el clon | Lo que eches de menos o te frene es lo más útil |
 
 Para terminar, desinstala Trama y borra la carpeta. Desinstalar conserva tus preferencias y no toca los repositorios.
 
 ### Qué anotar
 
-Sistema y versión, versión de Trama (al pie de Ajustes) y de Git, qué hiciste, qué esperabas y qué pasó, con el texto exacto del aviso. Puedes usar la plantilla «Resultado del piloto» en los Issues. **El repositorio es público: no pegues código, nombres de clientes ni capturas de proyectos privados.**
+Sistema y versión, versión de Trama y de Git (las dos en Ajustes), qué hiciste, qué esperabas y qué pasó, con el texto exacto del aviso. Puedes usar la plantilla «Resultado del piloto» en los Issues. **El repositorio es público: no pegues código, nombres de clientes ni capturas de proyectos privados.**
 
 | Sistema | Versión | Acción | Esperado | Observado |
 | --- | --- | --- | --- | --- |

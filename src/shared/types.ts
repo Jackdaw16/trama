@@ -348,6 +348,55 @@ export interface AbortPlan {
 }
 export interface AbortOutcome { branch: string; saved: { oid: string; title: string } | null }
 
+// ── Corregir y recuperar ───────────────────────────────────────────────────
+/** Por qué no se puede sustituir el último commit. `unsure`: podría estar publicado y no se puede descartar. */
+export interface RewriteStop { code: 'operation' | 'nothing' | 'protected' | 'merge' | 'shallow' | 'published' | 'tagged' | 'unsure' | 'submodule' | 'empty'; text: string }
+/** Qué se corrige: solo el texto, o también con lo que está preparado. */
+export type AmendContent = 'message' | 'staged'
+export interface AmendPlan {
+  /** null si no se puede: `stops` dice por qué. */
+  planId: string | null
+  repository: string
+  worktree: string
+  branch: string | null
+  /** El commit que se sustituye. null si todavía no hay ninguno. */
+  commit: { oid: string; message: string; author: { name: string; email: string; time: number }; signed: boolean } | null
+  stops: RewriteStop[]
+  notes: string[]
+  /** Última consulta a un remoto que consta en este clon, en milisegundos. */
+  lastFetch: number | null
+  /** Archivos del commit resultante frente a su padre, según lo que se corrija. */
+  files: { message: CompareFiles; staged: CompareFiles | null } | null
+  /** Rutas preparadas: cambian el commit si se incluyen, y se quedan como están si no. */
+  staged: string[]
+  /** Lo preparado no se puede incluir, aunque el mensaje sí se pueda corregir. */
+  stagedStop: RewriteStop | null
+  unstaged: number
+  untracked: number
+  /** Hooks que Git ejecutará. */
+  hooks: string[]
+}
+export interface AmendOutcome extends CommitOutcome { previous: string; pointId: string }
+
+/** Un commit que se dejó atrás y que una referencia local conserva. */
+export interface RecoveryPoint {
+  id: string
+  operation: string
+  oid: string
+  subject: string
+  /** Fecha del autor del commit, en segundos. */
+  time: number
+  /** Cuándo se guardó, en milisegundos. */
+  at: number
+  /** null si el registro de este equipo no lo recuerda: el commit se recupera igual. */
+  branch: string | null
+  after: string | null
+  /** Solo si se hizo en otro worktree. */
+  worktree: string | null
+  /** Nada más lo contiene. Si se quita el punto, Git acabará borrando el commit. */
+  only: boolean
+}
+
 // ── Archivos sueltos ───────────────────────────────────────────────────────
 export interface FileFailure { path: string; reason: string }
 /** Resultado de un lote. `failed` nombra los que no se han tocado y dice por qué. */

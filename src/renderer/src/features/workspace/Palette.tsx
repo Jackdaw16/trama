@@ -1,4 +1,4 @@
-import { ArrowDownToLine, ArrowUpFromLine, Archive, CloudDownload, FileDiff, FolderGit2, FolderOpen, GitBranch, GitBranchPlus, GitCommitHorizontal, GitCompareArrows, GitMerge, GitPullRequestArrow, History, ListTodo, Keyboard, LocateFixed, Moon, RefreshCw, ScrollText, Search, Settings2, Tag, Undo2, X, type LucideIcon } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpFromLine, Archive, CloudDownload, FileDiff, FolderGit2, FolderOpen, GitBranch, GitBranchPlus, GitCommitHorizontal, GitCompareArrows, GitMerge, GitPullRequestArrow, History, LifeBuoy, ListTodo, Keyboard, LocateFixed, Moon, Pencil, RefreshCw, ScrollText, Search, Settings2, Tag, Undo2, X, type LucideIcon } from 'lucide-react'
 import { Dialog as D } from 'radix-ui'
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { cn, fuzzyScore, normalize, plural, shortOid, visibleName } from '@/lib/utils'
@@ -56,12 +56,14 @@ export function Palette() {
         if (!offline) add({ key: `g-${b.ref}`, quiet: true, icon: GitPullRequestArrow, group: 'Pull request', label: `Crear PR de ${mine.label} hacia ${end.label}`, detail: 'revisar', search: 'pull request', run: () => openPr(tab, { source: mine, target: end }) })
       }
       add({ key: 'new-branch', icon: GitBranchPlus, group: g, label: 'Crear rama', disabled: snapshot.blocked ?? (snapshot.head.kind === 'unborn' ? 'Falta el primer commit' : null), run: () => openDialog(tab, { kind: 'branch', start: null, label: null }) })
+      add({ key: 'amend', icon: Pencil, group: g, label: 'Corregir el último commit…', search: 'amend enmendar mensaje cambiar', disabled: snapshot.blocked ?? (snapshot.head.kind !== 'branch' ? 'No hay una rama con commits' : null), run: () => openDialog(tab, { kind: 'amend' }) })
+      add({ key: 'recovery', icon: LifeBuoy, group: g, label: 'Puntos de recuperación…', search: 'respaldo deshacer version anterior amend', run: () => openDialog(tab, { kind: 'recovery' }) })
       add({ key: 'stash', icon: Archive, group: g, label: 'Guardar en un stash', search: 'apartar cambios', disabled: writeBlock(snapshot) ?? (snapshot.counts.staged + snapshot.counts.unstaged === 0 ? 'No hay cambios en archivos con seguimiento' : null), run: () => openDialog(tab, { kind: 'stash' }) })
       add({ key: 'fetch', icon: CloudDownload, group: g, label: 'Fetch', search: 'consultar remoto', disabled: reasons.fetch, run: () => void fetchNow(tab) })
-      add({ key: 'pull', icon: ArrowDownToLine, group: g, label: 'Pull FF', search: 'traer avanzar', disabled: reasons.pull, run: () => void pullNow(tab) })
+      add({ key: 'pull', icon: ArrowDownToLine, group: g, label: 'Pull', search: 'traer avanzar ff fast forward', disabled: reasons.pull, run: () => void pullNow(tab) })
       add({ key: 'push', icon: ArrowUpFromLine, group: g, label: 'Push', search: 'publicar enviar', disabled: reasons.push, run: () => openDialog(tab, { kind: 'push' }) })
       if (snapshot.head.kind === 'branch') { const { oid } = snapshot.head; add({ key: 'head', icon: LocateFixed, group: g, label: 'Volver a HEAD', search: 'ir', run: () => void revealCommit(tab, oid, 'HEAD') }) }
-      add({ key: 'refresh', icon: RefreshCw, group: g, label: 'Actualizar', keys: 'Ctrl R', run: () => void refresh(tab) })
+      add({ key: 'refresh', icon: RefreshCw, group: g, label: 'Releer la carpeta', search: 'actualizar refrescar', keys: 'Ctrl R', run: () => void refresh(tab) })
       add({ key: 'close', icon: X, group: g, label: `Cerrar ${snapshot.name}`, search: 'pestaña', keys: 'Ctrl W', run: () => closeTab(tab) })
     }
     for (const t of tabs) if (t !== tab) { const { name, head } = t.state.snapshot; add({ key: `t-${t.id}`, icon: FolderGit2, group: 'Proyectos abiertos', label: name, detail: head.kind === 'detached' ? 'HEAD separado' : head.branch, search: t.path, run: () => activate(t) }) }

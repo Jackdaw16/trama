@@ -94,7 +94,7 @@ test('avance rápido con teclado, y sobre origin/main se ofrece la rama local qu
   await expect(page.getByRole('menuitem', { name: 'Fusionar en main…' })).toHaveAttribute('data-disabled', ''); await page.keyboard.press('Escape')
   // Sobre la remota: nunca se escribe en ella.
   const remotes = t.git(d, 'for-each-ref', 'refs/remotes')
-  await branch('fix/iva').first().dragTo(nav().getByTitle('origin/main')); await page.getByRole('menuitem', { name: 'Fusionar en main local…' }).click()
+  await nav().getByRole('button', { name: /^Remotas/ }).click(); await branch('fix/iva').first().dragTo(nav().getByTitle('origin/main')); await page.getByRole('menuitem', { name: 'Fusionar en main local…' }).click()
   await expect(dialog.getByText(/origin\/main no se toca/)).toBeVisible(); await dialog.getByRole('button', { name: 'Fusionar en main' }).click()
   await expect(page.getByText('fix/iva fusionada en main')).toBeVisible(); expect(t.git(d, 'for-each-ref', 'refs/remotes')).toBe(remotes)
   await branch('fix/iva').first().dragTo(nav().getByTitle('origin/develop')); await expect(page.getByRole('menuitem', { name: /Fusionar en develop local/ })).toBeVisible(); await page.keyboard.press('Escape')
@@ -159,7 +159,7 @@ test('PR en GitHub: publicar solo esa rama, volver con el texto, crearla una vez
   // Otra vez la misma: se encuentra, no se crea otra.
   await branch('feature/busqueda').first().dragTo(branch('main').first()); await page.getByRole('menuitem', { name: 'Crear PR en GitHub…' }).click()
   await expect(dialog.getByText('#42 Búsqueda de telas')).toBeVisible(); await expect(dialog.getByRole('button', { name: 'Abrir PR #42' })).toBeVisible(); await expect(dialog.getByRole('button', { name: 'Crear PR', exact: true })).toHaveCount(0)
-  await page.keyboard.press('Escape'); await page.getByRole('button', { name: 'Registro de Git' }).click(); await expect(page.getByText('gh api --hostname github.com --method POST repos/acme/tienda-telas/pulls --input -')).toBeVisible()
+  await page.keyboard.press('Escape'); await t.log(); await expect(page.getByText('gh api --hostname github.com --method POST repos/acme/tienda-telas/pulls --input -')).toBeVisible()
   expect(t.console).toEqual([])
 })
 

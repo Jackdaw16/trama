@@ -1,8 +1,8 @@
 # Validación
 
-Versión **1.2.0-rc.1**, 25-12-2026. Es una candidata para un piloto pequeño, y añade Tareas a 1.1.0-rc.1. **Nadie la ha usado todavía en un equipo real, ningún paquete está firmado, y desde Trama no se ha creado ninguna pull request ni se ha leído o escrito ninguna tarea en GitHub ni en Azure.**
+Versión **1.3.0-rc.1**, 27-12-2026. Es una candidata para un piloto pequeño: simplifica la interfaz de 1.2.0-rc.1 y añade corregir el último commit y los puntos de recuperación. **Esta versión no se ha usado todavía en un equipo real, ningún paquete está firmado, y desde Trama no se ha creado ninguna pull request ni se ha leído o escrito ninguna tarea en GitHub ni en Azure.**
 
-Las cifras por sistema y las de la IA local son de **1.1.0-rc.1**, que pasó todas sus pruebas en Windows, macOS y Fedora, en máquinas de CI. Las de 1.2.0-rc.1 son las del equipo de desarrollo; las de la CI están en su PR.
+Las cifras por sistema y las de la IA local son de **1.1.0-rc.1**, que pasó todas sus pruebas en Windows, macOS y Fedora, en máquinas de CI. Las de 1.3.0-rc.1 son las del equipo de desarrollo; las de la CI están en su PR.
 
 Lo comprobado en rc.2 a rc.6 está en [docs/VALIDACION-ANTERIOR.md](docs/VALIDACION-ANTERIOR.md), y el rendimiento, en [docs/MEDICIONES.md](docs/MEDICIONES.md). Sus cifras no son del piloto.
 
@@ -32,11 +32,25 @@ Ubuntu 24.04, Node 24.24.0, Git 2.56.1, usuario sin privilegios y sandbox de Chr
 
 | Orden | Resultado |
 | --- | --- |
-| `npm run verify`, con 1.2.0-rc.1 | Correcto: tipos y lint sin errores, 67 unitarias, 449 de integración y 51 E2E |
+| `npm run verify`, con 1.3.0-rc.1 | Correcto: tipos y lint sin errores, 70 unitarias, 475 de integración y 54 E2E |
 | `npm run test:packaging` | 11 de 11 |
 | 18 operaciones de Tareas con Azure CLI 2.94.1 y la extensión 1.0.13 de verdad, con la red sustituida | Acepta los argumentos y pide la dirección y el cuerpo esperados. No dice qué contestaría Azure |
 | Ventana en Wayland, 12 arranques | 0 con el paquete recibido, 12 con el arreglo |
 | Firma del RPM con una clave desechable | Se firma y se verifica. Falla sin clave, con una huella corta, con el paquete manipulado y con una clave desconocida |
+
+## Corregir el último commit y recuperarlo
+
+Con Git de verdad, en repositorios temporales y remotos locales. Los casos están en `tests/integration/amend.test.ts` y `tests/e2e/amend.spec.ts`.
+
+| | Qué se ha comprobado |
+| --- | --- |
+| Lo que ya había | Corregir solo el mensaje deja idénticos el índice y el disco, también con el mismo archivo preparado a medias. Con lo preparado entra solo eso, y la diferencia que se enseña es la que resulta. El resultado es el de `git commit --amend` |
+| Recuperar | Tras reiniciar, borrar el registro de Git y ejecutar `git gc --prune=now`, el original se abre en otra rama. También sin el archivo de Trama o con él dañado |
+| Cambios a la vez | Otro commit, otra rama, un reset, otra preparación o la publicación del propio commit: se cancela y lo ajeno se queda. También con HEAD movida después de guardar el punto |
+| Salvaguarda | Si no se puede crear la referencia o apuntar el registro, no se corrige nada |
+| Lo que se rechaza | Ramas protegidas, commits publicados con y sin seguimiento, con tag, de fusión, en el borde de un clon poco profundo, y seis casos en que no se puede saber |
+| Índices poco corrientes | Alta pendiente, checkout parcial, renombrado preparado, primer commit, commit vacío y SHA-256 |
+| Hooks y firma | Uno que se niega, uno que prepara algo, uno que rehace el commit, firma que falla y firma que se perdería. La firma, con un programa de mentira y no en Windows |
 
 ## La IA local
 
@@ -81,7 +95,7 @@ Cada paquete se genera con su `.sha256`. No hay sumas en este documento: valen p
 
 ## Pendiente antes de llamarla estable
 
-1. **Un equipo real de cada sistema**, con la guía de [docs/PILOTO.md](docs/PILOTO.md): Windows 11 con su antivirus, un Mac y Fedora con GNOME, Wayland y SELinux. La CI usa máquinas recién creadas, sin nada de eso. En el Mac, también con Intel.
+1. **Un equipo real de cada sistema**, con la guía de [docs/PILOTO.md](docs/PILOTO.md): Windows 11 con su antivirus (en un equipo de prueba, Avast ha bloqueado dos veces la IA local de una versión anterior, y falta saber con qué detección), un Mac y Fedora con GNOME, Wayland y SELinux. La CI usa máquinas recién creadas, sin nada de eso. En el Mac, también con Intel.
 2. **Una PR de verdad** desde Trama, en un repositorio de pruebas acordado: normal, en borrador, encontrar la que ya existe y desde un fork. Hay que mirar cuenta, origen, destino, dirección devuelta y que no se duplique.
 3. **Tareas de verdad**, en un repositorio y un proyecto de Azure DevOps de pruebas acordados: leer, crear, comentar, asignar y cambiar de estado, y mirar en la web que queda una sola vez. En Windows, con Azure CLI instalado con su instalador.
 4. **Firmas de distribución:** Authenticode con sello de tiempo, Developer ID con notarización, y una clave OpenPGP propia para el RPM.

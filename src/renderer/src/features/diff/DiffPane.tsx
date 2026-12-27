@@ -1,9 +1,8 @@
-import { ArrowLeft, Copy, Columns2, Rows3, WrapText } from 'lucide-react'
+import { ArrowLeft, Copy, Ellipsis } from 'lucide-react'
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { FileIcon } from '@/components/FileIcon'
-import { Segmented } from '@/components/ui/form'
-import { Tip } from '@/components/ui/overlays'
+import { Menu, MenuCheckbox, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@/components/ui/overlays'
 import { ConflictView } from '@/features/changes/ConflictView'
 import { StateRail } from '@/features/changes/StateRail'
 import { Empty } from '@/features/history/HistoryView'
@@ -85,7 +84,7 @@ export function WorktreeDiff() {
           <Button size="sm" variant="primary" aria-disabled={disabled !== null} title={disabled ?? undefined} onClick={() => { if (!disabled) action.run(picked) }}>{verb} {plural(picked.length, 'bloque', 'bloques')}</Button>
         </div>
       )}>
-      <Body doc={visible} error={error} loading={loading} action={action} row={row} scroll={`w:${row.id}:${side}`} />
+      <DiffBody doc={visible} error={error} loading={loading} action={action} row={row} scroll={`w:${row.id}:${side}`} />
     </Pane>
   )
   return row.kind === 'unmerged' ? <ConflictView key={row.path} row={row} fallback={pane} /> : pane
@@ -125,7 +124,7 @@ function ReadOnlyDiff({ path, doc, error, loading, scroll, back, onBack }: { pat
   return (
     <Pane path={path} origPath={doc?.origPath} doc={doc} lead={<Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft size={14} /> {back}</Button>}
       rail={doc && <span className="text-[12px] text-fg-3">De <span className="code text-fg-2">{doc.from}</span> a <span className="code text-fg-2">{doc.to}</span></span>}>
-      <Body doc={doc} error={error} loading={loading} action={null} scroll={scroll} />
+      <DiffBody doc={doc} error={error} loading={loading} action={null} scroll={scroll} />
     </Pane>
   )
 }
@@ -136,22 +135,29 @@ function Pane({ path, origPath, doc, rail, lead, bar, note = null, children }: {
   const { dir, name } = splitPath(path)
   return (
     <section aria-label={`Diferencia de ${path}`} className="flex h-full min-h-0 flex-col bg-panel">
-      <header className="shrink-0 border-b">
-        <div className="flex h-10 items-center gap-2 px-3">
+      {/* Si no caben en una fila, el estado baja a la segunda: la ruta no se recorta por él. */}
+      <header className="@container shrink-0 border-b">
+        <div className="flex flex-wrap items-center gap-x-2 px-3 @max-[720px]:pb-1.5">
           {lead}
           <FileIcon path={path} size={15} />
-          <h2 className="selectable flex min-w-0 items-baseline gap-0" title={path}>
-            {dir && <span className="truncate text-fg-3">{visibleName(dir)}</span>}<span className="max-w-full shrink-0 truncate font-semibold">{visibleName(name)}</span>
-            {origPath && <span className="ml-2 truncate text-[12px] text-fg-3">antes {visibleName(origPath)}</span>}
-          </h2>
-          <Tip content="Copiar ruta relativa"><Button variant="ghost" size="icon-sm" aria-label="Copiar ruta relativa" onClick={() => void copyText(tab, path, 'Ruta')}><Copy size={13} /></Button></Tip>
-          {doc?.kind === 'patch' && doc.hunks.length > 0 && <span className="shrink-0 text-[12px]" aria-label={`${doc.additions} líneas añadidas, ${doc.deletions} eliminadas`}><span className="text-add">+{formatNumber(doc.additions)}</span> <span className="text-del">−{formatNumber(doc.deletions)}</span></span>}
-          <span className="flex-1" />
-          <Tip content="Ajustar líneas largas"><Button variant="ghost" size="icon-sm" aria-label="Ajustar líneas largas" aria-pressed={wrapLines} className={cn(wrapLines && 'bg-hover text-fg')} onClick={() => setPreferences({ wrapLines: !wrapLines })}><WrapText size={14} /></Button></Tip>
-          <Segmented size="sm" label="Presentación del diff" value={diffStyle} onChange={(v) => setPreferences({ diffStyle: v })}
-            options={[{ value: 'unified', label: 'Unificado', icon: <Rows3 size={14} />, hint: 'Unificado' }, { value: 'split', label: 'Lado a lado', icon: <Columns2 size={14} />, hint: 'Lado a lado' }]} />
+          <div className="flex h-10 min-w-0 flex-1 items-center gap-2.5">
+            <h2 className="selectable flex min-w-0 items-baseline" title={path}>
+              {dir && <span className="truncate text-fg-3">{visibleName(dir)}</span>}<span className="max-w-full shrink-0 truncate font-semibold">{visibleName(name)}</span>
+              {origPath && <span className="ml-2 truncate text-[12px] text-fg-3">antes {visibleName(origPath)}</span>}
+            </h2>
+            {doc?.kind === 'patch' && doc.hunks.length > 0 && <span className="shrink-0 text-[12px]" aria-label={`${doc.additions} líneas añadidas, ${doc.deletions} eliminadas`}><span className="text-add">+{formatNumber(doc.additions)}</span> <span className="text-del">−{formatNumber(doc.deletions)}</span></span>}
+          </div>
+          {rail && <div className="flex min-h-7.5 shrink-0 items-center overflow-hidden @max-[720px]:order-last @max-[720px]:-mx-1 @max-[720px]:basis-full">{rail}</div>}
+          <Menu>
+            <MenuTrigger asChild><Button variant="ghost" size="icon-sm" aria-label="Opciones de la diferencia" title="Opciones de la diferencia"><Ellipsis size={15} /></Button></MenuTrigger>
+            <MenuContent align="end">
+              <MenuCheckbox checked={diffStyle === 'split'} onCheckedChange={(on) => setPreferences({ diffStyle: on === true ? 'split' : 'unified' })}>Lado a lado</MenuCheckbox>
+              <MenuCheckbox checked={wrapLines} onCheckedChange={(on) => setPreferences({ wrapLines: on === true })}>Ajustar líneas largas</MenuCheckbox>
+              <MenuSeparator />
+              <MenuItem className="pl-7" onSelect={() => void copyText(tab, path, 'Ruta')}><Copy size={14} className="-ml-5" />Copiar ruta relativa</MenuItem>
+            </MenuContent>
+          </Menu>
         </div>
-        {rail && <div className="flex min-h-9 items-center overflow-hidden px-2.5 pb-1.5">{rail}</div>}
       </header>
       {bar}
       {note && <p role="status" className="fade shrink-0 border-b bg-disk/12 px-3 py-1 text-[12px] text-warn">{note}</p>}
@@ -165,7 +171,7 @@ const LIMITS = { bytes: 'supera los 2 MiB', lines: 'supera las 20 000 líneas', 
 const size = (n: number | null): string => (n === null ? '' : n < 1024 ? `${n} bytes` : n < 1048576 ? `${formatNumber(Math.round(n / 102.4) / 10)} KiB` : `${formatNumber(Math.round(n / 104857.6) / 10)} MiB`)
 const mode = (m: string | undefined): string => ({ '100644': 'normal (100644)', '100755': 'ejecutable (100755)', '120000': 'enlace simbólico (120000)' })[m ?? ''] ?? m ?? ''
 
-function Body({ doc, error, loading, action, row, scroll }: { doc: DiffDoc | null; error: ErrorInfo | null; loading: boolean; action: HunkAction | null; row?: FileRow; scroll: string }) {
+export function DiffBody({ doc, error, loading, action, row, scroll }: { doc: DiffDoc | null; error: ErrorInfo | null; loading: boolean; action: HunkAction | null; row?: FileRow; scroll: string }) {
   const slow = useDelayed(loading && !doc, 300)
   if (error) return <Empty title="No se puede mostrar la diferencia" body={error.message} />
   if (!doc) return slow ? <p role="status" className="p-4 text-fg-3">Calculando la diferencia…</p> : null

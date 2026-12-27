@@ -1,0 +1,67 @@
+import { GitBranchPlus, GitCompareArrows } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/form'
+import { Dialog, Tip } from '@/components/ui/overlays'
+import { Warn } from '@/features/compare/MergeDialog'
+import { call, toInfo } from '@/lib/api'
+import { formatFull, formatWhen, plural, shortOid } from '@/lib/utils'
+import { askForget, openInBranch } from '@/state/amend'
+import { commitEnd, startCompare } from '@/state/compare'
+import { closeDialog, useRepoTab, useSnapshot, useTab } from '@/state/store'
+import type { ErrorInfo } from '../../../../shared/errors'
+import type { RecoveryPoint } from '../../../../shared/types'
+
+/** Lo que cada versión de Trama sabe nombrar. Una posterior puede dejar otras. */
+const OPERATION: Record<string, string> = { amend: 'Corrección del último commit' }
+/** A partir de aquí se proponen para limpiar. Nunca se quitan solos. */
+export const OLD_AFTER = 30 * 24 * 3600_000
+
+export function RecoveryDialog() {
+  const tab = useRepoTab()
+  const { generation, blocked } = useSnapshot()
+  const busy = useTab((s) => s.busy !== null)
+  const [points, setPoints] = useState<RecoveryPoint[] | null>(null)
+  const [error, setError] = useState<ErrorInfo | null>(null)
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
+  const [now] = useState(() => Date.now())
+  // Quitar un punto no mueve ninguna rama: también hay que releer cuando acaba una escritura.
+  useEffect(() => {
+    if (busy) return
+    let live = true
+    call('recoveryPoints', tab.context).then((p) => { if (live) { setPoints(p); setError(null) } }, (e: unknown) => { if (live) setError(toInfo(e)) })
+    return () => { live = false }
+  }, [tab, generation, busy])
+  const list = points ?? []
+  const old = list.filter((p) => now - p.at > OLD_AFTER)
+  const chosen = list.filter((p) => picked.has(p.id))
+  const toggle = (id: string): void => setPicked((s) => { const next = new Set(s); if (!next.delete(id)) next.add(id); return next })
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) closeDialog(tab) }} className="w-[min(720px,calc(100vw-48px))]" title="Puntos de recuperación"
+      description="Antes de sustituir un commit, Trama guarda el que había. Solo guarda commits: ni lo que estaba preparado ni lo que solo estaba en el disco."
+      footer={<>
+        {old.length > 0 && <Button variant="ghost" onClick={() => setPicked(new Set(old.map((p) => p.id)))}>Elegir los de más de 30 días ({old.length})</Button>}
+        <span className="flex-1" />
+        {list.length > 0 && <Button variant="danger" disabled={chosen.length === 0 || busy} onClick={() => askForget(tab, chosen)}>{chosen.length > 0 ? `Quitar ${plural(chosen.length, 'punto', 'puntos')}…` : 'Quitar…'}</Button>}
+        <Button variant="primary" onClick={() => closeDialog(tab)}>Cerrar</Button>
+      </>}>
+      {error && <div role="alert"><Warn>{error.message}</Warn></div>}
+      {points?.length === 0 && <p className="text-fg-3">Todavía no hay ninguno en este repositorio.</p>}
+      {list.length > 0 && <p className="mb-2 text-[12px] text-pretty text-fg-3">Están solo en este clon y no caducan: se quedan hasta que los quites tú.</p>}
+      <ul aria-label="Puntos guardados" className="divide-y border-y empty:border-0">
+        {list.map((p) => (
+          <li key={p.id} className="flex items-start gap-3 py-2">
+            <Checkbox label={`Elegir ${shortOid(p.oid)}`} className="mt-0.5" checked={picked.has(p.id)} onChange={() => toggle(p.id)} />
+            <div className="min-w-0 flex-1">
+              <p className="flex min-w-0 items-baseline gap-2"><span className="code shrink-0 text-fg-3" title={p.oid}>{shortOid(p.oid)}</span><span className="min-w-0 truncate font-medium" title={p.subject}>{p.subject || 'Sin asunto'}</span></p>
+              <p className="mt-0.5 text-[12px] text-pretty text-fg-2">{OPERATION[p.operation] ?? 'Otra operación'}{p.branch && <> de <b className="font-semibold text-fg">{p.branch}</b></>}, <time title={formatFull(p.at / 1000)}>{formatWhen(p.at / 1000)}</time>. {p.after ? <>Pasó a <span className="code">{shortOid(p.after)}</span>.</> : 'No consta cómo acabó.'}{p.worktree && <> Se hizo en <span className="break-all">{p.worktree}</span>.</>}</p>
+              <p className="mt-0.5 text-[12px] text-fg-3">{p.only ? 'Ninguna rama lo contiene: solo está aquí.' : 'También está en alguna rama.'}</p>
+            </div>
+            {p.after && <Tip content="Comparar las dos versiones"><Button variant="ghost" size="icon-sm" aria-label={`Comparar ${shortOid(p.oid)} con ${shortOid(p.after)}`} onClick={() => { closeDialog(tab); void startCompare(tab, commitEnd(p.oid), commitEnd(p.after!), { mode: 'states' }) }}><GitCompareArrows size={14} /></Button></Tip>}
+            <Button size="sm" aria-disabled={blocked !== null} title={blocked ?? undefined} onClick={() => { if (!blocked) openInBranch(tab, p) }}><GitBranchPlus size={14} /> Abrir en otra rama…</Button>
+          </li>
+        ))}
+      </ul>
+    </Dialog>
+  )
+}

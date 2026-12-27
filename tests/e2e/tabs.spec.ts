@@ -237,7 +237,8 @@ test('una baja preparada y el archivo recreado: dos filas, dos diffs y una expli
   writeFileSync(join(d, 'mm.txt'), '2\n'); t.git(d, 'add', 'mm.txt'); writeFileSync(join(d, 'mm.txt'), '3\n')
   await t.open(d)
   await expect(page.getByRole('tab', { name: 'Cambios 2' })).toBeVisible()
-  await expect(page.getByRole('contentinfo')).toContainText('2 archivos: 2 preparados, 1 sin preparar, 1 nuevo, 2 en las dos listas')
+  // Un clon corriente no lleva pie. Que los números de las listas no sumen lo mismo se explica en la propia vista.
+  await expect(page.getByRole('contentinfo')).toHaveCount(0); await page.getByRole('tab', { name: 'Cambios 2' }).hover(); await expect(page.getByRole('tooltip')).toContainText('2 aparecen en las dos listas')
   await list('Preparados').getByRole('option', { name: /^f\.txt.*recreado en el disco/ }).click()
   await expect.poll(code).toBe('abc')
   await expect(page.getByText('Eliminación preparada · Archivo en disco')).toBeVisible()

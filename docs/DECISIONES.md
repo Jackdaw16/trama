@@ -414,3 +414,39 @@ Las reglas están en `.github/reglas`, para importarlas en los ajustes de GitHub
 ## Tiempo de CI
 
 En la ejecución 51842289679 Windows dedicó más de cinco minutos a integración antes de iniciar E2E. Se separan en máquinas paralelas, a cambio de otra instalación de dependencias. Se conservan las suites de los tres sistemas en PR listas. Cuando solo cambian la interfaz o pruebas de aplicación se omiten los instaladores. Las rutas desconocidas, los cambios mixtos y la ejecución manual conservan el empaquetado. La comprobación final exige que cada omisión coincida con el alcance previsto. Preparar Release sigue construyendo sus propios paquetes.
+
+# Iteración 1.3
+
+De `1.2.0-rc.1` a `1.3.0-rc.1`. Interfaz con menos controles, corregir el último commit y puntos de recuperación. La versión sube porque cambia lo que recibe quien prueba, y el borrador de `1.2.0-rc.1` se queda con lo que llevaba. Lo que falta de la guía de Git avanzado, punto por punto, está en [HOJA-DE-RUTA.md](HOJA-DE-RUTA.md).
+
+## Menos controles
+
+En la vista Cambios, con el repositorio de demostración, había 66 controles a la vista. Se ha quitado lo que decía dos veces lo mismo, no funciones.
+
+- **Un botón para el remoto, con lo que toca ahora**, y Fetch, Pull y Push en su menú. Los contadores salían junto a la rama y otra vez en los botones, y «Fetch» y «Actualizar» se confundían: lo segundo se llama ahora «Releer la carpeta». Si la rama ha divergido no hay un siguiente paso evidente, así que el botón lo dice y abre el menú.
+- **Comparar solo tiene pestaña mientras se compara.** Se empieza desde una rama o un commit, arrastrando, con Ctrl+3 o con Ctrl+K. A cambio, cuesta más descubrirla.
+- **Una carpeta con una sola rama no agrupa nada**, así que no ocupa fila. Remotas y Tags empiezan plegadas; lo que se abre o se pliega se recuerda por repositorio. Al arrastrar una rama sobre una sección plegada, se abre.
+- **El pie solo sale si el clon es poco profundo, parcial o un worktree enlazado.** Lo demás ya estaba en otro sitio. Lo que tarda se cuenta arriba. El registro de Git está en Ctrl+K y en Ajustes.
+- **«Irá a `<rama>`» se queda encima del mensaje del commit**, aunque el botón también la nombre. Es una repetición a propósito: evita confirmar donde no toca. La corrección de un commit la lleva igual.
+
+## Puntos de recuperación
+
+- **Lo que recupera es una referencia**, `refs/trama/recuperacion/<fecha>-<operación>-<azar>`, creada con `git update-ref` y la condición de que no existiera. Git no borra lo que una referencia alcanza. Está fuera de `refs/heads` y `refs/tags`: no sale entre las ramas y un push corriente no la envía. `git push --mirror` sí lo haría, y Trama no opera con remotos mirror.
+- **Lo que pasó va aparte**, en los datos de Trama: operación, repositorio, worktree, rama, los dos commits y la fecha. En el repositorio dejaría rutas de este equipo. Si el archivo falta, está dañado o la carpeta se mueve, el commit se recupera igual y la lista dice menos.
+- **Primero la referencia, luego el registro y luego la operación.** Si falla cualquiera de los dos primeros, no se sigue. Si Git se niega, el punto sobra y se quita. Si el resultado es incierto, se queda.
+- **No caducan.** Los de más de 30 días se proponen para limpiar, y quitarlos se confirma diciendo cuántos commits no están en ninguna otra parte.
+- **No guardan ni el índice ni el disco**, y se dice. Corregir un commit no toca el disco, y lo preparado o entra en el commit o se queda como estaba.
+
+## Corregir el último commit
+
+- **Es `git commit --amend` por el camino de siempre:** hooks, firma, borrador del índice y rama retenida mientras Git arranca. Corregir solo el mensaje usa un índice aparte que parte del commit, así que lo preparado no participa ni se puede perder. Si un hook prepara algo, entra en el commit y se lleva al índice real solo donde nadie había preparado otra cosa.
+- **Solo si consta que es privado.** No basta con que la rama no siga a ninguna remota. Se niega si alguna copia remota o un tag lo contiene, y también ante la duda: la rama remota desapareció o lo tuvo alguna vez, Trama lanzó un envío y no sabe si llegó, el clon no guarda copia de todas las ramas del remoto, o el registro de Git no dice que se hiciera aquí. Lo que se hace en este clon y se envía desde él deja rastro en él; por eso una consulta antigua no basta para negarse, pero se enseña su fecha.
+- **`main`, `master`, `trunk` y la rama predeterminada de cada remoto no se reescriben nunca**, tampoco sin remotos. Las que proteja el servidor con otras reglas no se conocen: eso es E4.
+- **Los commits de fusión se dejan para cuando tengan sus pruebas.** Git los admite. El borde de un clon poco profundo se rechaza: ahí `--amend` haría un commit raíz y cortaría la historia.
+- **No confundirlo con el amend de un hook.** Si un hook rehace el commit recién creado, Trama lo sigue por la traza de Git y da el definitivo. Eso ya existía y vale también aquí.
+- **Lo escrito es de un commit.** Si el último pasa a ser otro con el diálogo abierto, el texto no se le pone encima: se enseña y se avisa.
+
+## Lo que queda abierto
+
+- Un `git push` a una dirección suelta, o cortado en un terminal, no deja rastro en el clon. Trama no lo puede saber, y corregir ese commit dejaría dos versiones. Nada se pierde: la anterior está en su punto.
+- En un clon de una sola rama no se puede corregir. Preguntar al remoto lo resolvería, y es otra acción.
