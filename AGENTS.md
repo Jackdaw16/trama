@@ -14,7 +14,8 @@ Cliente Git de escritorio para Windows, macOS y Fedora (Electron, React, TypeScr
 
 - Una tarea, una rama, una PR pequeña. Ramas: `claude/<tema>`, `codex/<tema>` o `<persona>/<tema>`.
 - Nadie escribe en la rama de otro sin que se lo pidan. Para continuar un trabajo ajeno, dilo antes en la PR.
-- Abre la PR **en borrador** y agrupa los cambios antes de subirlos: así la CI solo pasa Linux. Márcala como lista una vez, al terminar, para que pasen los tres sistemas. No relances ni subas commits para «ver qué dice la CI» si puedes comprobarlo en local.
+- Abre la PR **en borrador**. Ni abrirla ni subirle commits lanza la CI: se lanza una vez, cuando la persona responsable la marca como lista. Hasta entonces, lo que vale es `npm run verify` en local, y la PR dice qué sistemas faltan por probar.
+- Un agente no lanza la CI por su cuenta, tampoco a mano ni cerrando y reabriendo la PR, salvo que se lo pidan. Si hay que corregir algo después de una pasada, agrupa los arreglos y avisa de que hará falta otra.
 - `main` solo cambia por pull request con la CI en verde. Quien decide fusionar es la persona responsable del repositorio, no un agente.
 - Nunca `push --force` a una rama compartida, ni reescribir `main`, ni borrar ramas de otros.
 - Si la persona responsable acepta una entrega asíncrona, deja la CI final en marcha con el enlace y su estado. No esperes sin trabajo pendiente ni declares que ha pasado antes de tiempo.
@@ -48,11 +49,12 @@ Un cambio que rompa una de estas no entra, aunque pasen las pruebas:
 
 | Orden | Qué comprueba |
 | --- | --- |
-| `npm run verify` | Tipos, lint, unitarias, integración y E2E. Es lo que hay que pasar antes de pedir revisión |
+| `npm run verify` | Tipos, lint, unitarias, integración, E2E y prueba de humo. Es lo que hay que pasar antes de pedir revisión |
 | `npm test` | Unitarias y componentes |
 | `npm run test:integration -- <nombre>` | Un archivo de `tests/integration`, con Git de verdad |
 | `npm run test:e2e -- <nombre>` | La aplicación real con Playwright |
-| `npm run test:packaging` | Configuración de paquetes, versiones y permisos de los workflows |
+| `npm run test:humo` | El recorrido que se hace con cada paquete instalado, sobre la compilación de producción. Pulsa controles por su nombre: si cambias uno, falla aquí y no en los tres paquetes |
+| `npm run test:packaging` | Configuración de paquetes, versiones, permisos de los workflows y qué decide probar la CI |
 
 Node 24.15 o posterior de la rama 24 y Git 2.50 o posterior. En Linux sin pantalla, `xvfb-run -a npm run test:e2e`, con un usuario normal.
 
@@ -61,7 +63,7 @@ Node 24.15 o posterior de la rama 24 y Git 2.50 o posterior. En Linux sin pantal
 - Con el modelo de verdad: `npm run ia:preparar` y luego `npm run ia:evaluar` o `npm run ia:medir`. Si cambias las instrucciones, el contexto o la revisión de lo que escribe, repite la evaluación y actualiza `docs/IA-LOCAL.md` con lo que salga, también lo que salga mal.
 - Un fallo se corrige empezando por una prueba que falle. No subas tiempos de espera ni añadas reintentos para tapar una intermitencia: busca la causa.
 - En una E2E, tras una escritura y antes de la siguiente orden, `await t.idle()`: la lista cambia un instante antes de que la operación acabe, y lo que se pide en ese hueco no se hace.
-- `verify` deja compilado el modo de pruebas. Antes de empaquetar a mano, `npm run build`; los `dist:*` ya lo hacen.
+- `verify` deja en `out-e2e/` la compilación de pruebas y en `out/` la de producción, que es la que se empaqueta. Los `dist:*` la vuelven a hacer.
 - Di qué has ejecutado y dónde. «Debería funcionar en Windows» no es un resultado: la CI sí lo es, y un equipo real vale más que la CI.
 
 ## Dónde está cada cosa
@@ -98,7 +100,7 @@ Si algo falla solo en un sistema, empieza por lo que depende de él: `replace` y
 ## Versiones y paquetes
 
 - La versión está en `package.json` y `package-lock.json`. Sube cuando cambia lo que se entrega a quien prueba.
-- `.github/workflows/ci.yml`: en una PR en borrador y en `main`, la suite en Linux; en una PR lista o a mano, los tres sistemas con integración y E2E de Windows en paralelo. Se construye y prueba cada paquete salvo en PR limitadas a `src/renderer/src/`, `tests/unit/`, `tests/integration/` y `tests/e2e/` junto a documentación. A mano siempre se prueban los paquetes. Si solo cambia documentación, no prueba nada. **«Lista para fusionar» resume el resultado y es la única comprobación que exige la protección de `main`**: si le cambias el nombre, cambia también `.github/reglas/main.json` y avisa, porque GitHub no lo lee del repositorio.
+- `.github/workflows/ci.yml` se lanza al marcar una PR como lista, al reabrirla o a mano. Prueba según lo que cambia: solo documentación, nada; interfaz, contrato, unitarias y E2E, Linux; `src/main`, `src/preload` o integración, los tres sistemas; empaquetado, dependencias, workflows, el arranque, la IA local o algo que no conoce, también los paquetes. Subir la versión no cuenta. En `main` solo pasa Linux si la fusión da algo distinto de lo probado en la PR. A mano se eligen sistemas y paquetes, pero **una pasada a mano no cuenta para fusionar**: GitHub solo acepta las de la propia PR. Antes de preparar una Release, lánzala a mano en `main` con todo. **«Lista para fusionar» resume el resultado y es la única comprobación que exige la protección de `main`**: si le cambias el nombre, cambia también `.github/reglas/main.json` y avisa, porque GitHub no lo lee del repositorio.
 - `.github/workflows/paquetes.yml` se lanza a mano y puede conservar los paquetes 3 días como artefactos. **Cualquiera con cuenta de GitHub puede descargarlos.** No crea Releases.
 - `.github/workflows/publicar.yml`, «Preparar Release», es el único que puede escribir. Lo lanza la persona responsable desde `main` y deja un **borrador**; publicarlo es otro paso, a mano.
 - `.github/workflows/modelo.yml` compara modelos con los mismos ejemplos. Pesa: solo a mano y cuando se cambie de modelo.

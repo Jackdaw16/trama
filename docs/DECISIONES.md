@@ -403,7 +403,21 @@ Las prepara un workflow que se lanza a mano, solo desde `main` y escribiendo la 
 
 ## Proteger main
 
-Las reglas están en `.github/reglas`, para importarlas en los ajustes de GitHub. Piden una PR y una sola comprobación, «Lista para fusionar», que resume las demás. Exigir cada trabajo por su nombre tenía dos trampas: una PR que solo cambia documentación se quedaba esperando para siempre una comprobación que nunca iba a llegar, y GitHub da por buena una que se ha omitido. En borrador se llama de otra forma, para que la pasada corta no valga por la completa. No se pide aprobación, porque en un proyecto de una persona nadie podría darla.
+Las reglas están en `.github/reglas`, para importarlas en los ajustes de GitHub. Piden una PR y una sola comprobación, «Lista para fusionar», que resume las demás. Exigir cada trabajo por su nombre tenía dos trampas: una PR que solo cambia documentación se quedaba esperando para siempre una comprobación que nunca iba a llegar, y GitHub da por buena una que se ha omitido. En borrador se llama de otra forma, para que no valga por una PR probada. No se pide aprobación, porque en un proyecto de una persona nadie podría darla.
+
+## Cuándo se lanza la CI
+
+Una pasada completa son unos 51 minutos de máquina, y se lanzaba al abrir cada PR, con cada commit posterior y otra vez, en Linux, al fusionar. Ahora la lanza quien decide fusionar.
+
+- **Abrir una PR o subirle commits no lanza nada.** Se lanza al marcarla como lista. Si luego cambia, GitHub no deja fusionar hasta otra pasada, porque la comprobación exigida falta en el commit nuevo. Eso es lo que hace segura la regla: no hace falta fiarse de nadie.
+- **Se prueba lo que el cambio puede romper.** La interfaz va dentro del mismo Chromium en los tres sistemas, así que con Linux basta, unos 6 minutos. Git, rutas y procesos sí se comportan distinto: tres sistemas, unos 35. Los paquetes, solo si cambia algo que se ve instalado. Lo que la CI no reconoce se prueba entero.
+- **Subir la versión no obliga a empaquetar**, y tipos y lint pasan solo en Linux: dicen lo mismo en todas partes.
+- **En `main` no se repite lo ya probado.** Si la fusión da el mismo árbol que la rama, no hay nada nuevo que mirar. Si entró otra PR por medio, pasa Linux.
+- **La prueba de humo pasa también sin empaquetar**, en `verify`. Una vez falló en los tres paquetes porque un control había cambiado de sitio, y costó una pasada entera.
+- **Se descartó una etiqueta para lanzarla.** Con cualquier otra etiqueta, el trabajo exigido saldría omitido, y GitHub da por bueno lo omitido. Lanzarla a mano tampoco sirve para fusionar: solo cuentan las pasadas de la propia PR.
+- A cambio, un fallo que solo se vea en Windows o macOS con un cambio de interfaz aparece más tarde. Por eso, antes de preparar una Release, se lanza entera a mano en `main`.
+
+Sustituye a lo que dice «Tiempo de CI», más abajo, sobre cuándo se pasa cada cosa.
 
 ## Lo que queda abierto
 

@@ -8,7 +8,7 @@ Lo comprobado en rc.2 a rc.6 está en [docs/VALIDACION-ANTERIOR.md](docs/VALIDAC
 
 ## Por sistema
 
-Cuando una PR está lista, la CI ejecuta la suite completa en los tres sistemas y además construye cada paquete, lo instala, lo prueba y lo desinstala. El estado de cada cambio está en [Actions](https://github.com/Jackdaw16/trama/actions/workflows/ci.yml).
+Cuando una PR se marca como lista, la CI prueba lo que ese cambio puede romper: en Linux, en los tres sistemas o también construyendo, instalando, probando y desinstalando cada paquete. A mano se puede lanzar entera. El estado de cada cambio está en [Actions](https://github.com/Jackdaw16/trama/actions/workflows/ci.yml).
 
 | | Windows | macOS | Linux |
 | --- | --- | --- | --- |
