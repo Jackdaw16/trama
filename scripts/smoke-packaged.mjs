@@ -103,6 +103,8 @@ try {
   const rama = 'feature/telas/retales'; const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: other, env, input: 'retales\n', encoding: 'utf8' }).trim()
   const arbol = execFileSync('git', ['mktree'], { cwd: other, env, input: `${git(other, 'ls-tree', 'suya')}100644 blob ${blob}\tretales.txt\n`, encoding: 'utf8' }).trim()
   const aporta = git(other, 'commit-tree', arbol, '-p', 'suya', '-m', 'retales').trim(); git(other, 'update-ref', `refs/heads/${rama}`, aporta); const antes = git(other, 'rev-parse', 'main').trim()
+  // Con una sola rama dentro no habría carpeta.
+  git(other, 'update-ref', 'refs/heads/feature/telas/rollos', 'suya')
   await refresh()
   // En una ventana estrecha el panel de ramas está recogido: se abre con su botón y se cierra con Esc.
   const side = page.getByRole('button', { name: 'Ramas y stashes' }); const narrow = await side.isVisible(); if (narrow) await side.click()
@@ -166,7 +168,8 @@ try {
   await page.getByLabel('Asunto del commit').fill('')
   step('al volver a la primera pestaña, su borrador sigue ahí')
   // Un remoto local tiene que estar cerrado en producción.
-  await page.getByRole('button', { name: 'Fetch' }).click()
+  // Hay un commit por publicar: a la vista está Push, y Fetch, en el menú.
+  await expect(page.getByRole('button', { name: /^Push/ })).toBeVisible(); await page.getByRole('button', { name: 'Más acciones con el remoto' }).click(); await page.getByRole('menuitem', { name: /^Fetch/ }).click()
   await page.getByText(/usa un transporte que Trama no admite/).waitFor()
   step('el transporte local de las pruebas no existe en producción')
   await stop()

@@ -32,7 +32,7 @@ Ubuntu 24.04, Node 24.24.0, Git 2.56.1, usuario sin privilegios y sandbox de Chr
 
 | Orden | Resultado |
 | --- | --- |
-| `npm run verify`, con 1.3.0-rc.1 | Correcto: tipos y lint sin errores, 70 unitarias, 474 de integración y 54 E2E |
+| `npm run verify`, con 1.3.0-rc.1 | Correcto: tipos y lint sin errores, 70 unitarias, 475 de integración y 54 E2E |
 | `npm run test:packaging` | 11 de 11 |
 | 18 operaciones de Tareas con Azure CLI 2.94.1 y la extensión 1.0.13 de verdad, con la red sustituida | Acepta los argumentos y pide la dirección y el cuerpo esperados. No dice qué contestaría Azure |
 | Ventana en Wayland, 12 arranques | 0 con el paquete recibido, 12 con el arreglo |
@@ -49,6 +49,7 @@ Con Git de verdad, en repositorios temporales y remotos locales. Los casos está
 | Cambios a la vez | Otro commit, otra rama, un reset, otra preparación o la publicación del propio commit: se cancela y lo ajeno se queda. También con HEAD movida después de guardar el punto |
 | Salvaguarda | Si no se puede crear la referencia o apuntar el registro, no se corrige nada |
 | Lo que se rechaza | Ramas protegidas, commits publicados con y sin seguimiento, con tag, de fusión, en el borde de un clon poco profundo, y seis casos en que no se puede saber |
+| Índices poco corrientes | Alta pendiente, checkout parcial, renombrado preparado, primer commit, commit vacío y SHA-256 |
 | Hooks y firma | Uno que se niega, uno que prepara algo, uno que rehace el commit, firma que falla y firma que se perdería. La firma, con un programa de mentira y no en Windows |
 
 ## La IA local

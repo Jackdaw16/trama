@@ -85,6 +85,13 @@ describe('corregir el último commit', () => {
     const e = repo('e'); box.git(e, 'restore', '--source=HEAD^', '--staged', '--worktree', 'f.txt', 'nuevo.txt'); const t = await box.open(e); const plan = await t.planAmend(ctx(t))
     expect(plan.stagedStop?.code).toBe('empty'); expect((await failure(t.confirmAmend(plan.planId!, 'staged', 'x'))).code).toBe('NOTHING_STAGED'); expect(refs(e)).toEqual([])
   })
+  it('con altas pendientes, un checkout parcial y un renombrado preparado, el índice tampoco cambia', async () => {
+    const d = box.init('s'); box.git(d, 'config', 'core.autocrlf', 'false'); box.git(d, 'switch', '-qc', 'x'); for (const f of ['a/1.txt', 'b/2.txt', 'c.txt']) box.put(d, f, `${f}\n`.repeat(20)); box.commitAll(d, 'uno'); box.git(d, 'commit', '-q', '--allow-empty', '-m', 'dos'); box.git(d, 'sparse-checkout', 'set', 'a')
+    box.put(d, 'nuevo.txt', 'n\n'); box.git(d, 'add', '-N', 'nuevo.txt'); box.git(d, 'mv', 'c.txt', 'k.txt'); const stage = box.git(d, 'ls-files', '-t', '--stage'); const names = (): string[] => box.git(d, 'ls-tree', '-r', '--name-only', 'HEAD').trim().split('\n')
+    const s = await box.open(d); const plan = await s.planAmend(ctx(s)); expect(plan.files!.staged!.files).toMatchObject([{ status: 'R', path: 'k.txt', origPath: 'c.txt' }]); expect(await s.readAmendDiff(ctx(s), plan.planId!, 'staged', 'k.txt')).toMatchObject({ kind: 'rename-only' })
+    await s.confirmAmend(plan.planId!, 'message', 'tres'); expect(box.git(d, 'ls-files', '-t', '--stage')).toBe(stage); expect(names()).toEqual(['a/1.txt', 'b/2.txt', 'c.txt'])
+    await amend(s, 'staged', 'cuatro'); expect(names()).toEqual(['a/1.txt', 'b/2.txt', 'k.txt']); expect(box.git(d, 'status', '--porcelain').trim()).toBe('A nuevo.txt')
+  })
   it('sin nada que cambiar, o sin mensaje, no se crea otro commit', async () => {
     const d = repo(); const s = await box.open(d); const head = box.head(d); const plan = await s.planAmend(ctx(s))
     expect((await failure(s.confirmAmend(plan.planId!, 'message', ' \n'))).code).toBe('EMPTY_MESSAGE'); expect((await failure(s.confirmAmend(plan.planId!, 'message', 'arregla el prezio\n\nCuerpo con ñ.\n'))).message).toMatch(/es el mismo/)
