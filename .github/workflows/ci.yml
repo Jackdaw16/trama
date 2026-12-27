@@ -1,19 +1,31 @@
 # El repositorio es público: aquí no hay secretos, ni permiso de escritura, ni entregas.
-# Para no gastar de más:
-#   - PR en borrador y `main`: solo la suite en Linux.
-#   - PR lista para revisar, o a mano: los tres sistemas. Se omiten paquetes en PR limitadas a interfaz y pruebas.
-#   - Cambios que solo tocan documentación: nada, salvo decir en la PR que se puede fusionar.
-# «Lista para fusionar» resume todo lo demás. Es la única comprobación que tiene que exigir la protección de `main`: siempre
-# contesta, también si solo cambia documentación, y en borrador se llama de otra forma para que no valga por la completa.
+# Cuándo se lanza:
+#   - Abrir una PR o subirle commits no lanza nada. Se lanza una vez, al marcarla como lista para revisar («Ready for review»).
+#   - Si después se le suben commits, GitHub no deja fusionar hasta lanzarla otra vez: pasarla a borrador y de nuevo a lista,
+#     o cerrarla y reabrirla.
+#   - En `main`, solo si la fusión da algo distinto de lo que ya pasó en la PR.
+#   - A mano, lo que se elija.
+# Qué se lanza lo decide «Qué toca», según los archivos que cambian. Lo que no conoce lo prueba entero.
+# «Lista para fusionar» resume todo lo demás. Es la única comprobación que tiene que exigir la protección de `main`. Un trabajo
+# omitido cuenta como bueno para GitHub: por eso este no se omite nunca en una PR, y en borrador se llama de otra forma.
 name: CI
 "on":
   push:
     branches: [main]
     paths-ignore: ['**/*.md', 'docs/**', '.github/ISSUE_TEMPLATE/**']
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [ready_for_review, reopened]
   workflow_dispatch:
     inputs:
+      sistemas:
+        description: Dónde pasar las pruebas
+        type: choice
+        default: todos
+        options: [todos, linux, windows, mac]
+      paquetes:
+        description: Construir, instalar y probar también los paquetes
+        type: boolean
+        default: true
       medir:
         description: Medir también el rendimiento en cada sistema
         type: boolean
@@ -30,45 +42,73 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      codigo: ${{ steps.mirar.outputs.codigo }}
+      sistemas: ${{ steps.mirar.outputs.sistemas }}
       paquetes: ${{ steps.mirar.outputs.paquetes }}
     steps:
-      # En una PR se descarga la fusión de prueba: su primer padre es el destino.
+      # En una PR se descarga la fusión de prueba: su primer padre es el destino. En `main`, la fusión y sus dos padres.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'pull_request'
         with: { persist-credentials: false, fetch-depth: 2 }
       - id: mirar
+        env:
+          BORRADOR: ${{ github.event.pull_request.draft }}
+          ELEGIDOS: ${{ inputs.sistemas }}
+          EMPAQUETAR: ${{ inputs.paquetes }}
         run: |
           set -euo pipefail
-          codigo=true
+          linux='{"sistema":"Linux","equipo":"ubuntu-24.04"}'
+          windows='{"sistema":"Windows","equipo":"windows-latest"},{"sistema":"Windows E2E","equipo":"windows-latest"}'
+          mac='{"sistema":"macOS","equipo":"macos-15"}'
+          sistemas="[$linux,$windows,$mac]"
           paquetes=true
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            # Examina también la ruta antigua si el cambio es un traslado.
-            git diff --no-renames --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/rutas"
-            codigo=false
-            paquetes=false
-            while IFS= read -r -d '' ruta; do
-              case "$ruta" in
-                *.md|docs/*|.github/ISSUE_TEMPLATE/*) continue ;;
-                src/renderer/src/*|tests/unit/*|tests/integration/*|tests/e2e/*) codigo=true ;;
-                *) codigo=true; paquetes=true; break ;;
-              esac
-            done < "$RUNNER_TEMP/rutas"
-          fi
+          # Subir la versión no cambia lo que se instala ni cómo se construye.
+          sin_version() { git show "$1" | jq -S 'del(.version, .packages[""].version)'; }
+          case "$GITHUB_EVENT_NAME" in
+            workflow_dispatch)
+              paquetes="$EMPAQUETAR"
+              case "$ELEGIDOS" in linux) sistemas="[$linux]" ;; windows) sistemas="[$windows]" ;; mac) sistemas="[$mac]" ;; esac
+              ;;
+            push)
+              paquetes=false
+              sistemas="[$linux]"
+              # Si la rama estaba al día, la fusión es exactamente lo que ya se probó en la PR.
+              probado=$(git rev-parse --quiet --verify 'HEAD^2^{tree}' || true)
+              if [ "$probado" = "$(git rev-parse 'HEAD^{tree}')" ]; then sistemas='[]'; fi
+              ;;
+            pull_request)
+              algo=false; motor=false; paquetes=false
+              # Examina también la ruta antigua si el cambio es un traslado.
+              git diff --no-renames --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/rutas"
+              while IFS= read -r -d '' ruta; do
+                case "$ruta" in
+                  *.md|docs/*|.github/ISSUE_TEMPLATE/*) ;;
+                  package.json|package-lock.json)
+                    algo=true
+                    if [ "$(sin_version "HEAD^1:$ruta")" != "$(sin_version "HEAD:$ruta")" ]; then motor=true; paquetes=true; fi ;;
+                  # La interfaz y el contrato son los mismos en los tres sistemas, con el mismo Chromium dentro.
+                  src/renderer/src/*|src/shared/*|tests/unit/*|tests/e2e/*|.github/reglas/*) algo=true ;;
+                  # Lo que solo se ve instalado: recursos, protocolo propio y el proceso de la IA.
+                  src/main/index.ts|src/main/protocol.ts|src/main/ai/local/*) algo=true; motor=true; paquetes=true ;;
+                  # Git, rutas, procesos y permisos: aquí es donde los sistemas se parecen menos.
+                  src/main/*|src/preload/*|tests/integration/*|tests/fixtures/*) algo=true; motor=true ;;
+                  *) algo=true; motor=true; paquetes=true ;;
+                esac
+              done < "$RUNNER_TEMP/rutas"
+              if [ "$motor" = false ]; then sistemas="[$linux]"; fi
+              if [ "$algo" = false ] || [ "$BORRADOR" = true ]; then sistemas='[]'; paquetes=false; fi
+              ;;
+          esac
+          echo "Sistemas: $sistemas. Paquetes: $paquetes"
+          echo "sistemas=$sistemas" >> "$GITHUB_OUTPUT"
           echo "paquetes=$paquetes" >> "$GITHUB_OUTPUT"
-          echo "codigo=$codigo" >> "$GITHUB_OUTPUT"
 
   comprobar:
     name: Pruebas en ${{ matrix.sistema }}
     needs: alcance
-    if: needs.alcance.outputs.codigo == 'true'
+    if: needs.alcance.outputs.sistemas != '[]'
     strategy:
       fail-fast: false
       matrix:
-        include: >-
-          ${{ fromJSON((github.event_name == 'push' || github.event.pull_request.draft)
-          && '[{"sistema":"Linux","equipo":"ubuntu-24.04"}]'
-          || '[{"sistema":"Linux","equipo":"ubuntu-24.04"},{"sistema":"Windows","equipo":"windows-latest"},{"sistema":"Windows E2E","equipo":"windows-latest"},{"sistema":"macOS","equipo":"macos-15"}]') }}
+        include: ${{ fromJSON(needs.alcance.outputs.sistemas) }}
     runs-on: ${{ matrix.equipo }}
     timeout-minutes: 45
     steps:
@@ -80,10 +120,11 @@ jobs:
       - run: git --version && node --version
       - run: npm run test:packaging
         if: matrix.sistema != 'Windows E2E'
+      # Tipos y lint dicen lo mismo en cualquier sistema.
       - run: npm run typecheck
-        if: matrix.sistema != 'Windows E2E'
+        if: matrix.sistema == 'Linux'
       - run: npm run lint
-        if: matrix.sistema != 'Windows E2E'
+        if: matrix.sistema == 'Linux'
       - run: npm test
         if: matrix.sistema != 'Windows E2E'
       - run: npm run test:integration
@@ -95,6 +136,9 @@ jobs:
           sudo chown root:root node_modules/electron/dist/chrome-sandbox
           sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
       - run: xvfb-run -a -s '-screen 0 1920x1200x24' npm run test:e2e
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+      # La compilación de producción, sin empaquetar. Lo que aquí falle fallaría después en los tres paquetes, y más caro.
+      - run: xvfb-run -a -s '-screen 0 1920x1200x24' npm run test:humo
         if: ${{ !cancelled() && runner.os == 'Linux' }}
       - name: Pantalla de 1920×1080
         if: ${{ success() && matrix.sistema == 'Windows E2E' }}
@@ -121,12 +165,12 @@ jobs:
   paquetes:
     name: Paquetes
     needs: alcance
-    if: needs.alcance.outputs.paquetes == 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft))
+    if: needs.alcance.outputs.paquetes == 'true'
     uses: ./.github/workflows/paquetes.yml
     with: { destino: todos, conservar: false }
 
   lista:
-    name: ${{ github.event.pull_request.draft && 'Borrador, solo Linux' || 'Lista para fusionar' }}
+    name: ${{ github.event.pull_request.draft && 'Borrador, sin probar' || 'Lista para fusionar' }}
     # Siempre: GitHub da por buena una comprobación omitida.
     if: always() && github.event_name == 'pull_request'
     needs: [alcance, comprobar, paquetes]
@@ -135,18 +179,14 @@ jobs:
     steps:
       - env:
           ALCANCE: ${{ needs.alcance.result }}
-          CODIGO: ${{ needs.alcance.outputs.codigo }}
+          SISTEMAS: ${{ needs.alcance.outputs.sistemas }}
           PAQUETES: ${{ needs.alcance.outputs.paquetes }}
-          BORRADOR: ${{ github.event.pull_request.draft }}
           SUITE: ${{ needs.comprobar.result }}
           BUILD: ${{ needs.paquetes.result }}
         run: |
           set -euo pipefail
-          echo "Alcance $ALCANCE, pruebas $SUITE, paquetes $BUILD"
+          echo "Alcance $ALCANCE, pruebas $SUITE en $SISTEMAS, paquetes $BUILD ($PAQUETES)"
           test "$ALCANCE" = success
-          case "$CODIGO:$PAQUETES:$BORRADOR" in
-            false:false:*) test "$SUITE:$BUILD" = skipped:skipped ;;
-            true:false:*|true:true:true) test "$SUITE:$BUILD" = success:skipped ;;
-            true:true:false) test "$SUITE:$BUILD" = success:success ;;
-            *) exit 1 ;;
-          esac
+          # Cada omisión tiene que ser la prevista: que algo no se haya lanzado no es que haya pasado.
+          case "$SISTEMAS" in '[]') test "$SUITE" = skipped ;; '[{'*) test "$SUITE" = success ;; *) exit 1 ;; esac
+          case "$PAQUETES" in false) test "$BUILD" = skipped ;; true) test "$BUILD" = success ;; *) exit 1 ;; esac

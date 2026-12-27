@@ -1,17 +1,20 @@
 // Prueba de humo sobre la aplicación empaquetada o instalada: node scripts/smoke-packaged.mjs <ejecutable>
+// Con --compilada en lugar del ejecutable, sobre `out/` y el Electron del proyecto: es lo mismo sin empaquetar (npm run test:humo).
 // No usa el depurador de Node (está cerrado en el binario). Maneja la interfaz por el puerto de Chromium y
 // comprueba cada resultado con Git. Solo toca carpetas temporales nuevas. Con --papelera manda además dos archivos de prueba a
 // la papelera de verdad: en Windows quedan en la Papelera de reciclaje, y por eso hay que pedirlo.
 import { chromium, expect } from '@playwright/test'
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 
-const executable = process.argv[2]
-if (!executable) { console.error('Falta la ruta del ejecutable'); process.exit(2) }
 const root = resolve(import.meta.dirname, '..')
+const compiled = process.argv[2] === '--compilada'
+const executable = compiled ? createRequire(import.meta.url)('electron') : process.argv[2]
+if (!executable) { console.error('Falta la ruta del ejecutable'); process.exit(2) }
 // En macOS la carpeta temporal ya es larga, y un socket de Chromium dentro de otra más pasaría del límite del sistema.
 const base = realpathSync.native(mkdtempSync(join(process.platform === 'darwin' ? '/tmp' : tmpdir(), 'trama-humo-')))
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_|^ELECTRON_/i.test(k)))
@@ -36,7 +39,7 @@ const wayland = process.platform === 'linux' && Boolean(process.env.WAYLAND_DISP
 let windowed = false
 async function start() {
   const port = await freePort()
-  const child = spawn(executable, [`--user-data-dir=${data}`, `--remote-debugging-port=${port}`], { env: wayland ? { ...env, WAYLAND_DEBUG: 'client' } : env, stdio: ['ignore', 'ignore', wayland ? 'pipe' : 'ignore'] })
+  const child = spawn(executable, [...(compiled ? [join(root, 'out/main/index.cjs')] : []), `--user-data-dir=${data}`, `--remote-debugging-port=${port}`], { env: wayland ? { ...env, WAYLAND_DEBUG: 'client' } : env, stdio: ['ignore', 'ignore', wayland ? 'pipe' : 'ignore'] })
   child.stderr?.on('data', (text) => { windowed ||= text.includes('get_toplevel') })
   const exited = new Promise((done) => child.on('exit', done))
   let browser

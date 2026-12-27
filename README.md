@@ -141,7 +141,8 @@ Personas y agentes trabajan con ramas y pull requests. Las normas, la arquitectu
 | `npm test` | Grafo, contraste y componentes |
 | `npm run test:integration` | Git real en carpetas temporales |
 | `npm run test:e2e` | Aplicación real con Playwright |
-| `npm run verify` | Todo lo anterior. Deja compilado el modo de pruebas: compila de nuevo antes de empaquetar a mano |
+| `npm run test:humo` | El recorrido de los paquetes instalados, sobre la compilación de producción y sin empaquetar |
+| `npm run verify` | Todo lo anterior |
 | `TRAMA_SEMILLAS=1-300 npm run test:integration -- differential` | Secuencias aleatorias de Trama contra Git a secas |
 | `npm run ia:preparar` | Compila el motor y descarga el modelo, con su hash. Hace falta una vez para usar las estrellas en `npm run dev`. Necesita CMake y un compilador de C++ |
 | `npm run ia:evaluar`, `npm run ia:medir` | El modelo de verdad con ejemplos inventados: qué propone, y cuánto tarda y ocupa |

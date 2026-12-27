@@ -1,8 +1,8 @@
-import { spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { checksum, macOptions, requireHost, root, rpmVersion, unique, version, winOptions } from './packaging.mjs'
@@ -85,7 +85,7 @@ test('ningún workflow lee secretos, y solo el de las Releases puede escribir', 
   const required = JSON.parse(read('.github/reglas/main.json')).rules.find(r => r.type === 'required_status_checks').parameters.required_status_checks
   assert.deepEqual(required.map(c => c.context), ['Lista para fusionar'])
   const gate = read('.github/workflows/ci.yml').split(/^ {2}lista:$/m)[1]
-  assert.match(gate, /&& 'Borrador, solo Linux' \|\| 'Lista para fusionar'/)
+  assert.match(gate, /&& 'Borrador, sin probar' \|\| 'Lista para fusionar'/)
   assert.match(gate, /if: always\(\)/)
   assert.match(gate, /needs: \[alcance, comprobar, paquetes\]/)
   // Publicar: a mano, desde main, en borrador, y sin código del proyecto en el trabajo que puede escribir.
@@ -96,6 +96,54 @@ test('ningún workflow lee secretos, y solo el de las Releases puede escribir', 
   assert.match(writer, /contents: write/)
   assert.match(writer, /--draft/)
   assert.doesNotMatch(writer, /checkout@|npm |node /)
+})
+// Los trozos de shell de la CI deciden qué se prueba: se ejecutan aquí tal como están en el archivo.
+const shell = (after) => read('.github/workflows/ci.yml').split(after)[1].split('        run: |\n')[1].split(/\n(?! {10}|\n)/)[0].replace(/^ {10}/gm, '')
+test('la CI no se lanza al abrir ni al subir, y elige qué probar según lo que cambia', { skip: process.platform !== 'linux' }, () => {
+  const ci = read('.github/workflows/ci.yml')
+  assert.match(ci, /^ {2}pull_request:\n {4}types: \[ready_for_review, reopened\]$/m)
+  const dir = mkdtempSync(join(tmpdir(), 'trama-alcance-'))
+  try {
+    const env = { PATH: process.env.PATH, HOME: dir, RUNNER_TEMP: dir, GITHUB_OUTPUT: join(dir, 'salida'), GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'P', GIT_AUTHOR_EMAIL: 'p@example.invalid', GIT_COMMITTER_NAME: 'P', GIT_COMMITTER_EMAIL: 'p@example.invalid' }
+    const repo = join(dir, 'r'); mkdirSync(repo)
+    const git = (...args) => execFileSync('git', args, { cwd: repo, env, encoding: 'utf8' }).trim()
+    const put = (file, text) => { mkdirSync(dirname(join(repo, file)), { recursive: true }); writeFileSync(join(repo, file), text) }
+    const json = (version, extra = {}) => JSON.stringify({ name: 'x', version, ...extra })
+    git('init', '-qb', 'main'); put('package.json', json('1.0.0')); put('package-lock.json', json('1.0.0', { packages: { '': { version: '1.0.0' } } })); put('src/main/git/a.ts', '1\n'); git('add', '-A'); git('commit', '-qm', 'base'); const base = git('rev-parse', 'HEAD')
+    const script = shell('      - id: mirar\n')
+    const ask = (extra) => {
+      writeFileSync(env.GITHUB_OUTPUT, ''); execFileSync('bash', ['-c', script], { cwd: repo, env: { ...env, BORRADOR: '', ELEGIDOS: '', EMPAQUETAR: '', ...extra }, stdio: 'pipe' })
+      const out = Object.fromEntries(readFileSync(env.GITHUB_OUTPUT, 'utf8').trim().split('\n').map(l => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]))
+      return [JSON.parse(out.sistemas).map(s => s.sistema).join(), out.paquetes === 'true']
+    }
+    // Como en GitHub: HEAD es la fusión de prueba y su primer padre, el destino.
+    const change = (files, extra = {}) => {
+      git('switch', '-q', '--detach', base); for (const [file, text] of Object.entries(files)) { if (text === null) rmSync(join(repo, file)); else put(file, text) }
+      git('add', '-A'); git('commit', '-qm', 'cambio'); const tip = git('rev-parse', 'HEAD'); git('switch', '-q', '--detach', base); git('merge', '-q', '--no-ff', '-m', 'fusión', tip)
+      return ask({ GITHUB_EVENT_NAME: 'pull_request', BORRADOR: 'false', ...extra })
+    }
+    const all = 'Linux,Windows,Windows E2E,macOS'
+    assert.deepEqual(change({ 'docs/a.md': 'x', 'README.md': 'x', 'docs/capturas/a.png': 'x' }), ['', false])
+    assert.deepEqual(change({ 'src/renderer/src/App.tsx': 'x', 'src/shared/api.ts': 'x', 'tests/e2e/a.spec.ts': 'x', 'docs/a.md': 'x' }), ['Linux', false])
+    assert.deepEqual(change({ 'src/main/git/a.ts': '2\n', 'src/renderer/src/App.tsx': 'x' }), [all, false])
+    assert.deepEqual(change({ 'src/main/git/a.ts': null, 'docs/a.ts.md': '1\n' }), [all, false])
+    assert.deepEqual(change({ 'package.json': json('1.1.0'), 'package-lock.json': json('1.1.0', { packages: { '': { version: '1.1.0' } } }), 'src/renderer/src/ñandú con espacios.tsx': 'x' }), ['Linux', false])
+    assert.deepEqual(change({ 'package.json': json('1.0.0', { dependencies: { a: '1' } }) }), [all, true])
+    for (const file of ['src/main/index.ts', 'src/main/ai/local/engine.ts', 'native/a.cpp', 'packaging/trama.spec', '.github/workflows/ci.yml', 'algo-nuevo']) assert.deepEqual(change({ [file]: 'x' }), [all, true], file)
+    assert.deepEqual(change({ 'src/main/git/a.ts': '2\n' }, { BORRADOR: 'true' }), ['', false])
+    // En main: lo que ya pasó en la PR no se repite; una fusión con novedades de por medio, un squash o un commit suelto, sí.
+    assert.deepEqual(ask({ GITHUB_EVENT_NAME: 'push' }), ['', false])
+    git('switch', '-q', '--detach', base); put('uno', '1'); git('add', '-A'); git('commit', '-qm', 'uno'); const one = git('rev-parse', 'HEAD'); git('switch', '-q', '--detach', base); put('dos', '1'); git('add', '-A'); git('commit', '-qm', 'dos')
+    assert.deepEqual(ask({ GITHUB_EVENT_NAME: 'push' }), ['Linux', false]); git('merge', '-q', '-m', 'fusión', one); assert.deepEqual(ask({ GITHUB_EVENT_NAME: 'push' }), ['Linux', false])
+    assert.deepEqual(ask({ GITHUB_EVENT_NAME: 'workflow_dispatch', ELEGIDOS: 'todos', EMPAQUETAR: 'true' }), [all, true]); assert.deepEqual(ask({ GITHUB_EVENT_NAME: 'workflow_dispatch', ELEGIDOS: 'windows', EMPAQUETAR: 'false' }), ['Windows,Windows E2E', false])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+test('«Lista para fusionar» solo da por buena la omisión prevista', { skip: process.platform !== 'linux' }, () => {
+  const script = shell('          ALCANCE: ')
+  const passes = (ALCANCE, SISTEMAS, SUITE, PAQUETES, BUILD) => spawnSync('bash', ['-c', script], { env: { PATH: process.env.PATH, ALCANCE, SISTEMAS, SUITE, PAQUETES, BUILD } }).status === 0
+  const some = '[{"sistema":"Linux"}]'
+  assert.ok(passes('success', '[]', 'skipped', 'false', 'skipped')); assert.ok(passes('success', some, 'success', 'false', 'skipped')); assert.ok(passes('success', some, 'success', 'true', 'success'))
+  for (const bad of [['failure', '', 'skipped', '', 'skipped'], ['success', '', 'skipped', '', 'skipped'], ['success', some, 'skipped', 'false', 'skipped'], ['success', some, 'failure', 'false', 'skipped'], ['success', some, 'cancelled', 'false', 'skipped'], ['success', some, 'success', 'true', 'skipped'], ['success', some, 'success', 'true', 'failure'], ['success', '[]', 'skipped', 'true', 'skipped']]) assert.ok(!passes(...bad), bad.join())
 })
 test('la IA local sale de orígenes fijados y entra entera en los tres paquetes', () => {
   const pins = JSON.parse(read('native/ia.json'))
