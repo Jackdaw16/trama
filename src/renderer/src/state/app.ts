@@ -1,5 +1,6 @@
 import type { AppEvent, DiffSide, FileRow, IndexChange, OpenOutcome, PreferencesPatch, RepoSnapshot } from '../../../shared/types'
 import { call, operationId, toInfo } from '@/lib/api'
+import { pendingOf } from '@/lib/pending'
 import { formatNumber, plural } from '@/lib/utils'
 import { commitEnd, resumeCompare, startCompare } from './compare'
 import { resumeDetails, revealCommit, syncHistory } from './history'
@@ -70,8 +71,8 @@ export function keepSelection(file: TabState['file'], snapshot: RepoSnapshot): T
 export function receiveSnapshot(tab: RepoTab, snapshot: RepoSnapshot): void {
   tab.set((s) => {
     if (s.snapshot.generation > snapshot.generation || (s.snapshot.generation === snapshot.generation && s.file !== null)) return s.lost ? { lost: null } : {}
-    // Al acabar o abortar la fusión, lo que se había decidido para ella deja de tener sentido.
-    const merging = snapshot.operation === 'merge' || snapshot.counts.conflicts > 0
+    // Al acabar o abortar, lo que se había decidido para ella deja de tener sentido.
+    const merging = pendingOf(snapshot.operation) !== null || snapshot.counts.conflicts > 0
     return { snapshot, lost: null, file: keepSelection(s.file, snapshot), ...(merging ? {} : { resolutions: {}, marks: {}, mergeMessage: null }) }
   })
   if (isActive(tab)) void syncHistory(tab)

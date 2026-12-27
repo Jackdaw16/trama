@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { lstat } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { BranchRef, FileRow, Head, OperationKind, RemoteBranchRef, RemoteInfo, RepoSnapshot, StashEntry, TagRef, Upstream } from '../../shared/types'
+import type { BranchRef, FileRow, Head, OperationKind, PendingKind, RemoteBranchRef, RemoteInfo, RepoSnapshot, StashEntry, TagRef, Upstream } from '../../shared/types'
 import { AppError } from './app-error'
 import { classifyFailure } from './classify'
 import type { GitRunner } from './exec'
@@ -88,9 +88,11 @@ export async function readOperation(runner: GitRunner, repo: Repo): Promise<Oper
   if (has('rebase-merge') || has('rebase-apply')) return 'rebase'
   if (has('MERGE_HEAD')) return 'merge'
   if (has('CHERRY_PICK_HEAD')) return 'cherry-pick'
-  if (has('REVERT_HEAD')) return 'revert'
+  // Una serie a medias no es una reversión suelta: terminarla o abortarla afecta también a los commits que ya ha hecho.
+  const one = has('sequencer') ? 'sequencer' : 'revert'
+  if (has('REVERT_HEAD')) return one
   if (repo.refFormat !== 'files') {
-    for (const [ref, kind] of [['CHERRY_PICK_HEAD', 'cherry-pick'], ['REVERT_HEAD', 'revert']] as const) {
+    for (const [ref, kind] of [['CHERRY_PICK_HEAD', 'cherry-pick'], ['REVERT_HEAD', one]] as const) {
       const r = await runner.run({ cwd: repo.root, args: ['rev-parse', '--quiet', '--verify', ref], quiet: true })
       if (r.code === 0) return kind
     }
@@ -220,6 +222,9 @@ export function isGitlinkStaged(e: StatusEntry): boolean {
   return e.x !== '.' && e.type !== 'untracked' && (e.modeIndex === GITLINK || e.modeHead === GITLINK)
 }
 
+/** Lo que se puede terminar y abortar desde Trama. Lo demás se enseña y se deja a Git. */
+export const isPending = (operation: OperationKind | null): operation is PendingKind => operation === 'merge' || operation === 'revert'
+
 export const OPERATION_LABEL: Record<OperationKind, string> = {
   merge: 'una fusión', rebase: 'un rebase', 'cherry-pick': 'un cherry-pick', revert: 'un revert',
   bisect: 'un bisect', sequencer: 'una secuencia de commits'
@@ -228,10 +233,12 @@ export const OPERATION_LABEL: Record<OperationKind, string> = {
 /** Motivo global por el que no se permiten escrituras, o null. */
 export function blockedReason(state: RepoState): string | null {
   const conflicts = state.status.entries.filter((e) => e.type === 'unmerged').length
-  if (state.operation === 'merge')
+  if (isPending(state.operation)) {
+    const what = state.operation === 'merge' ? 'una fusión' : 'una reversión'
     return conflicts > 0
-      ? `Hay una fusión en curso con ${conflicts === 1 ? 'un archivo' : `${conflicts} archivos`} por resolver. Hasta terminarla no se puede hacer nada más en este repositorio.`
-      : 'Hay una fusión en curso y todo está resuelto. Revisa lo preparado y termínala; hasta entonces no se puede hacer nada más en este repositorio.'
+      ? `Hay ${what} en curso con ${conflicts === 1 ? 'un archivo' : `${conflicts} archivos`} por resolver. Hasta terminarla no se puede hacer nada más en este repositorio.`
+      : `Hay ${what} en curso y todo está resuelto. Revisa lo preparado y termínala; hasta entonces no se puede hacer nada más en este repositorio.`
+  }
   if (conflicts > 0)
     return `Hay ${conflicts === 1 ? 'un archivo' : `${conflicts} archivos`} con conflictos. ${conflicts === 1 ? 'Resuélvelo' : 'Resuélvelos'} en tu editor y ${state.operation ? `termina ${OPERATION_LABEL[state.operation].replace(/^una? /, (m) => (m === 'una ' ? 'la ' : 'el '))} con Git` : 'márcalo con git add'}. Mientras tanto, Trama solo muestra.`
   if (state.operation)

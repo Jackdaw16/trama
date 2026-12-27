@@ -13,7 +13,12 @@ import type { ErrorInfo } from '../../../../shared/errors'
 import type { RecoveryPoint } from '../../../../shared/types'
 
 /** Lo que cada versión de Trama sabe nombrar. Una posterior puede dejar otras. */
-const OPERATION: Record<string, string> = { amend: 'Corrección del último commit' }
+const OPERATION: Record<string, { name: string; after: string; unknown: string }> = {
+  amend: { name: 'Corrección del último commit de', after: 'Pasó a', unknown: 'No consta cómo acabó.' },
+  uncommit: { name: 'Se deshizo el último commit de', after: 'La rama volvió a', unknown: 'No consta cómo acabó.' },
+  clean: { name: 'Se borró la rama', after: 'Estaba entera en', unknown: 'No consta que llegara a borrarse.' }
+}
+const OTHER = { name: 'Otra operación en', after: 'Pasó a', unknown: 'No consta cómo acabó.' }
 /** A partir de aquí se proponen para limpiar. Nunca se quitan solos. */
 export const OLD_AFTER = 30 * 24 * 3600_000
 
@@ -38,7 +43,7 @@ export function RecoveryDialog() {
   const toggle = (id: string): void => setPicked((s) => { const next = new Set(s); if (!next.delete(id)) next.add(id); return next })
   return (
     <Dialog open onOpenChange={(o) => { if (!o) closeDialog(tab) }} className="w-[min(720px,calc(100vw-48px))]" title="Puntos de recuperación"
-      description="Antes de sustituir un commit, Trama guarda el que había. Solo guarda commits: ni lo que estaba preparado ni lo que solo estaba en el disco."
+      description="Antes de sustituir o deshacer un commit, o de borrar una rama, Trama guarda dónde estaba. Solo guarda commits: ni lo que estaba preparado ni lo que solo estaba en el disco."
       footer={<>
         {old.length > 0 && <Button variant="ghost" onClick={() => setPicked(new Set(old.map((p) => p.id)))}>Elegir los de más de 30 días ({old.length})</Button>}
         <span className="flex-1" />
@@ -49,18 +54,18 @@ export function RecoveryDialog() {
       {points?.length === 0 && <p className="text-fg-3">Todavía no hay ninguno en este repositorio.</p>}
       {list.length > 0 && <p className="mb-2 text-[12px] text-pretty text-fg-3">Están solo en este clon y no caducan: se quedan hasta que los quites tú.</p>}
       <ul aria-label="Puntos guardados" className="divide-y border-y empty:border-0">
-        {list.map((p) => (
+        {list.map((p) => { const words = OPERATION[p.operation] ?? OTHER; return (
           <li key={p.id} className="flex items-start gap-3 py-2">
             <Checkbox label={`Elegir ${shortOid(p.oid)}`} className="mt-0.5" checked={picked.has(p.id)} onChange={() => toggle(p.id)} />
             <div className="min-w-0 flex-1">
               <p className="flex min-w-0 items-baseline gap-2"><span className="code shrink-0 text-fg-3" title={p.oid}>{shortOid(p.oid)}</span><span className="min-w-0 truncate font-medium" title={p.subject}>{p.subject || 'Sin asunto'}</span></p>
-              <p className="mt-0.5 text-[12px] text-pretty text-fg-2">{OPERATION[p.operation] ?? 'Otra operación'}{p.branch && <> de <b className="font-semibold text-fg">{p.branch}</b></>}, <time title={formatFull(p.at / 1000)}>{formatWhen(p.at / 1000)}</time>. {p.after ? <>Pasó a <span className="code">{shortOid(p.after)}</span>.</> : 'No consta cómo acabó.'}{p.worktree && <> Se hizo en <span className="break-all">{p.worktree}</span>.</>}</p>
+              <p className="mt-0.5 text-[12px] text-pretty text-fg-2">{words.name} <b className="font-semibold text-fg">{p.branch ?? 'una rama que no consta'}</b>, <time title={formatFull(p.at / 1000)}>{formatWhen(p.at / 1000)}</time>. {p.after ? <>{words.after} <span className="code">{shortOid(p.after)}</span>.</> : words.unknown}{p.worktree && <> Se hizo en <span className="break-all">{p.worktree}</span>.</>}</p>
               <p className="mt-0.5 text-[12px] text-fg-3">{p.only ? 'Ninguna rama lo contiene: solo está aquí.' : 'También está en alguna rama.'}</p>
             </div>
-            {p.after && <Tip content="Comparar las dos versiones"><Button variant="ghost" size="icon-sm" aria-label={`Comparar ${shortOid(p.oid)} con ${shortOid(p.after)}`} onClick={() => { closeDialog(tab); void startCompare(tab, commitEnd(p.oid), commitEnd(p.after!), { mode: 'states' }) }}><GitCompareArrows size={14} /></Button></Tip>}
-            <Button size="sm" aria-disabled={blocked !== null} title={blocked ?? undefined} onClick={() => { if (!blocked) openInBranch(tab, p) }}><GitBranchPlus size={14} /> Abrir en otra rama…</Button>
+            {p.after && <Tip content="Comparar los dos commits"><Button variant="ghost" size="icon-sm" aria-label={`Comparar ${shortOid(p.oid)} con ${shortOid(p.after)}`} onClick={() => { closeDialog(tab); void startCompare(tab, commitEnd(p.oid), commitEnd(p.after!), { mode: 'states' }) }}><GitCompareArrows size={14} /></Button></Tip>}
+            <Button size="sm" aria-disabled={blocked !== null} title={blocked ?? undefined} onClick={() => { if (!blocked) openInBranch(tab, p) }}><GitBranchPlus size={14} /> {p.operation === 'clean' ? 'Recuperar la rama…' : 'Abrir en otra rama…'}</Button>
           </li>
-        ))}
+        ) })}
       </ul>
     </Dialog>
   )

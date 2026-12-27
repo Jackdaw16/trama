@@ -1,13 +1,13 @@
 import { lstat, mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { CommitOutcome, CompareEnd, MergeOutcome, MergePlan, MergeStop } from '../../shared/types'
+import type { CommitOutcome, CompareEnd, MergeOutcome, MergePlan, MergeStop, PendingKind } from '../../shared/types'
 import { AppError } from './app-error'
 import { switchBranch } from './branches'
 import { classifyFailure } from './classify'
 import { commit } from './commit'
 import { compareEnds, compareFiles, simulateMerge } from './compare'
-import { readMergeInfo } from './conflicts'
+import { readPending } from './conflicts'
 import type { GitRunner } from './exec'
 import { holdHead } from './head-hold'
 import { IndexDraft, readBase } from './index-file'
@@ -104,10 +104,10 @@ async function stopsOf(runner: GitRunner, repo: Repo, state: RepoState, branch: 
   if (lost.length > 0) stops.push(ignoredStop(lost))
   return stops
 }
-const ignoredStop = (files: string[]): MergeStop => ({ code: 'ignored', text: `${files.length === 1 ? 'Un archivo ignorado del disco ocupa' : 'Archivos ignorados del disco ocupan'} el sitio de otros que trae la rama. Git los sobrescribiría sin avisar: muévelos o cámbiales el nombre.`, files })
+export const ignoredStop = (files: string[], from = 'la rama'): { code: 'ignored'; text: string; files: string[] } => ({ code: 'ignored', text: `${files.length === 1 ? 'Un archivo ignorado del disco ocupa' : 'Archivos ignorados del disco ocupan'} el sitio de otros que trae ${from}. Git los sobrescribiría sin avisar: muévelos o cámbiales el nombre.`, files })
 
 /** Cambios entre dos árboles: rutas que no estaban y si hay submódulos de por medio. */
-async function treeChanges(runner: GitRunner, repo: Repo, from: string, to: string, env?: Record<string, string>): Promise<{ added: Buffer[]; submodules: boolean }> {
+export async function treeChanges(runner: GitRunner, repo: Repo, from: string, to: string, env?: Record<string, string>): Promise<{ added: Buffer[]; submodules: boolean }> {
   const r = await runner.run({ cwd: repo.root, quiet: true, ...(env ? { env } : {}), args: ['diff-tree', '-r', '-z', '--raw', '--no-renames', '--no-abbrev', '--no-relative', from, to, '--'] })
   if (r.code !== 0) throw classifyFailure(r, 'Git no ha podido leer qué archivos cambian.')
   const records = splitNul(r.stdout)
@@ -230,21 +230,21 @@ export async function runMerge(runner: GitRunner, repo: Repo, record: MergeRecor
   } catch (error) {
     if (!(error instanceof AppError)) throw error
     // Antes de culpar a la fusión: ¿sigue abierta, o el commit ya existe y lo incierto es dónde ha quedado?
-    const open = merging && error.commit === undefined && (await readMergeInfo(repo, await readState(runner, repo)).then(() => true, () => false))
+    const open = merging && error.commit === undefined && (await readPending(runner, repo, await readState(runner, repo)).then(() => true, () => false))
     const now = [open && `La fusión está hecha y sin confirmar: termínala o abórtala en Cambios.`, switched && `El cambio de rama sí se hizo: ahora estás en ${name}.`].filter(Boolean).join(' ')
     throw now === '' ? error : new AppError(error.code, `${error.message} ${now}`, { cause: error, ...(error.detail ? { detail: error.detail } : {}), ...(error.commit ? { commit: error.commit } : {}) })
   }
 }
 
 async function finish(runner: GitRunner, repo: Repo, state: RepoState, base: Awaited<ReturnType<typeof readBase>>, { plan, tree }: MergeRecord, message: string): Promise<CommitOutcome> {
-  const heads = (await readMergeInfo(repo, state)).heads
+  const heads = (await readPending(runner, repo, state)).heads
   if (heads.join() !== plan.source.oid) throw new AppError('STALE_STATE', 'La fusión en curso no es la que has revisado.')
   if (tree === null) throw new AppError('STALE_STATE', 'El pronóstico esperaba conflictos y Git no ha encontrado ninguno. No se ha confirmado.')
   const draft = await IndexDraft.open(runner, repo, base)
   let outcome: CommitOutcome
   try {
-    const unchanged = async (): Promise<boolean> => (await readMergeInfo(repo, state)).heads.join() === heads.join()
-    outcome = await commit(runner, repo, state, draft, message, { merge: { heads, unchanged, expected: tree } })
+    const unchanged = async (): Promise<boolean> => (await readPending(runner, repo, state)).heads.join() === heads.join()
+    outcome = await commit(runner, repo, state, draft, message, { pending: { kind: 'merge', heads, unchanged, expected: tree } })
   } finally {
     await draft.dispose()
   }
@@ -275,11 +275,14 @@ async function named(runner: GitRunner, repo: Repo, source: CompareEnd): Promise
   return r.code === 0 && text(r.stdout).trim() === source.oid ? name : source.oid
 }
 
+const startMerge = async (runner: GitRunner, repo: Repo, state: RepoState, source: CompareEnd, message: string): Promise<void> =>
+  calculate(runner, repo, state, 'merge', ['merge', '--no-ff', '--no-commit', ...COMMON, '-m', message, await named(runner, repo, source)])
+
 /**
- * Calcula la fusión en el índice y en el disco, sin confirmar. La rama queda retenida mientras tanto: si alguien la
- * moviera a mitad, el resultado partiría de un commit y se confirmaría sobre otro.
+ * Calcula una fusión o una reversión en el índice y en el disco, sin confirmar. La rama queda retenida mientras tanto: si
+ * alguien la moviera a mitad, el resultado partiría de un commit y se confirmaría sobre otro.
  */
-async function startMerge(runner: GitRunner, repo: Repo, state: RepoState, source: CompareEnd, message: string): Promise<void> {
+export async function calculate(runner: GitRunner, repo: Repo, state: RepoState, kind: PendingKind, args: string[]): Promise<void> {
   const dir = await mkdtemp(join(tmpdir(), 'trama-merge-'))
   const trace = join(dir, 'traza')
   try {
@@ -287,7 +290,7 @@ async function startMerge(runner: GitRunner, repo: Repo, state: RepoState, sourc
     try {
       let over = false
       const running = runner.run({
-        cwd: repo.root, kind: 'write', args: ['merge', '--no-ff', '--no-commit', ...COMMON, '-m', message, await named(runner, repo, source)],
+        cwd: repo.root, kind: 'write', args,
         env: { GIT_TRACE2_PERF: trace, GIT_TRACE2_PERF_BRIEF: '1' }
       }).finally(() => { over = true })
       running.catch(() => undefined)
@@ -301,8 +304,8 @@ async function startMerge(runner: GitRunner, repo: Repo, state: RepoState, sourc
       if (r.code === 0) return
       const now = await readState(runner, repo)
       // Con conflictos Git termina con 1, y es un resultado, no un fallo.
-      if (r.code === 1 && now.operation === 'merge' && now.status.entries.some((e) => e.type === 'unmerged')) return
-      throw classifyFailure(r, 'Git no ha podido empezar la fusión.')
+      if (r.code === 1 && now.operation === kind && now.status.entries.some((e) => e.type === 'unmerged')) return
+      throw classifyFailure(r, kind === 'merge' ? 'Git no ha podido empezar la fusión.' : 'Git no ha podido empezar la reversión.')
     } finally {
       await release()
     }

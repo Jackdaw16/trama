@@ -48,6 +48,8 @@ export interface GitStream {
 export interface GitDialog {
   /** Resuelve a true cuando la salida contiene `text`, y a false si Git termina antes. */
   until: (text: string) => Promise<boolean>
+  /** Otra orden para el mismo Git. Sin ella, al cerrar no llega a hacer lo que tuviera preparado. */
+  send: (text: string) => void
   close: () => Promise<{ code: number | null; stderr: string }>
 }
 
@@ -287,6 +289,7 @@ export class GitRunner {
           over = await Promise.race([done.then(() => true), new Promise<boolean>((resolve) => { wake = () => resolve(false) })])
         }
       },
+      send: (text) => { child.stdin?.write(text) },
       close: async () => { child.stdin?.end(); return { code: await done, stderr } }
     }
   }

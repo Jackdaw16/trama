@@ -5,13 +5,14 @@ import { Field } from '@/components/ui/form'
 import { Dialog, Tip } from '@/components/ui/overlays'
 import { call, toInfo } from '@/lib/api'
 import { useDelayed, useKept } from '@/lib/hooks'
+import { PENDING, pendingOf } from '@/lib/pending'
 import { cn, plural, shortOid, stashTitle, visibleName } from '@/lib/utils'
 import { act, explain, show } from '@/state/app'
 import { startCompare } from '@/state/compare'
 import { confirmMerge, openMerge } from '@/state/integrate'
-import { closeDialog, notify, openDialog, useRepoTab, useSnapshot, useTab, type End, type Route } from '@/state/store'
+import { closeDialog, notify, openDialog, useRepoTab, useSnapshot, useTab, type End, type Route, type TabDialog } from '@/state/store'
 import type { ErrorInfo } from '../../../../shared/errors'
-import type { AbortPlan, CompareFiles, MergePlan, MergeStop } from '../../../../shared/types'
+import type { AbortPlan, CompareFiles, MergePlan, MergeStop, RevertStop } from '../../../../shared/types'
 import { ThreadProgress } from '../workspace/ThreadProgress'
 
 export const Warn = ({ children }: { children: ReactNode }) => <div className="mt-2.5 flex gap-2 text-pretty text-warn"><TriangleAlert size={15} className="mt-0.5 shrink-0" aria-hidden /><div className="min-w-0 flex-1">{children}</div></div>
@@ -87,7 +88,7 @@ export function MergeDialog({ route, via }: { route: Route; via?: End | undefine
       {plan && <>
         <Verdict plan={plan} />
         {plan.planId && !plan.active && <p className="mt-1 pl-[27px] text-pretty text-fg-2">{here ? `Pasarás de ${here} a ${target.label} y te quedarás ahí.` : `Pasarás a ${target.label} y te quedarás ahí.`} No se publica nada.</p>}
-        {plan.stops.map((s) => <Stop key={s.code} stop={s} route={route} via={via} />)}
+        {plan.stops.map((s) => <Stop key={s.code} stop={s} back={{ kind: 'merge', route, ...(via ? { via } : {}) }} />)}
         {plan.notes.map((n) => <Warn key={n}>{n}</Warn>)}
         {plan.files && plan.commits.total > 0 && <Contents plan={plan} files={plan.files} />}
         {plan.kind === 'merge' && plan.planId && <div className="mt-3.5 -mb-3"><Field label="Mensaje de la fusión">{(p) => <textarea {...p} value={text} onChange={(e) => setMessage(e.target.value)} rows={2} maxLength={19_000} spellCheck={false} className="block max-h-32 w-full resize-none rounded-md border border-line-strong bg-base px-2.5 py-1.5 outline-none [field-sizing:content] focus-visible:border-accent" />}</Field></div>}
@@ -110,7 +111,8 @@ function Verdict({ plan }: { plan: MergePlan }) {
   )
 }
 
-function Stop({ stop, route, via }: { stop: MergeStop; route: Route; via?: End | undefined }) {
+/** Un impedimento y, si se arregla desde aquí, cómo. `back`: la revisión a la que se vuelve después. */
+export function Stop({ stop, back }: { stop: MergeStop | RevertStop; back: TabDialog }) {
   const tab = useRepoTab()
   const { counts } = useSnapshot()
   const files = stop.files ?? []
@@ -121,7 +123,7 @@ function Stop({ stop, route, via }: { stop: MergeStop; route: Route; via?: End |
       {files.length > 0 && <ul className="code selectable mt-1 max-h-24 overflow-y-auto text-fg-2">{files.slice(0, 50).map((f) => <li key={f} className="break-all">{visibleName(f)}</li>)}{files.length > 50 && <li>y {files.length - 50} más</li>}</ul>}
       {(stop.code === 'dirty' || stop.code === 'operation') && <span className="mt-1.5 flex flex-wrap gap-2">
         <Button size="sm" onClick={go}>Ir a Cambios</Button>
-        {stop.code === 'dirty' && counts.staged + counts.unstaged > 0 && <Button size="sm" onClick={() => openDialog(tab, { kind: 'stash', back: { kind: 'merge', route, ...(via ? { via } : {}) } })}>Guardar en un stash…</Button>}
+        {stop.code === 'dirty' && counts.staged + counts.unstaged > 0 && <Button size="sm" onClick={() => openDialog(tab, { kind: 'stash', back })}>Guardar en un stash…</Button>}
       </span>}
     </Warn>
   )
@@ -140,7 +142,7 @@ function Contents({ plan, files }: { plan: MergePlan; files: CompareFiles }) {
   )
 }
 
-/** Abortar la fusión en curso: qué se pierde, qué se guarda y qué no se toca, antes de hacerlo. */
+/** Abortar la fusión o la reversión en curso: qué se pierde, qué se guarda y qué no se toca, antes de hacerlo. */
 export function AbortDialog() {
   const tab = useRepoTab()
   const { generation, operation } = useSnapshot()
@@ -150,29 +152,32 @@ export function AbortDialog() {
   const [stale, setStale] = useState(false)
   // Decisiones de la interfaz que todavía no se han escrito en el disco: el stash no puede llevarlas.
   const unsaved = useTab((s) => Object.values(s.resolutions).some((r) => r?.picks.some(Boolean)))
-  const aborting = busy === 'Abortando la fusión'
+  // Al terminar de abortar ya no hay operación, y el diálogo aún está a la vista.
+  const [kind] = useState(() => pendingOf(operation) ?? 'merge')
+  const words = PENDING[kind]
+  const aborting = busy === words.aborting
   useEffect(() => {
     let live = true
     call('planAbort', tab.context).then((p) => { if (live) { setPlan(p); setError(null) } }, (e: unknown) => { if (live) setError(toInfo(e)) })
     return () => { live = false }
   }, [tab, generation])
-  const run = (): Promise<unknown> => act(tab, 'Abortando la fusión', async () => {
+  const run = (): Promise<unknown> => act(tab, words.aborting, async () => {
     try {
       const { branch, saved } = await call('confirmAbort', tab.id, plan!.planId)
       closeDialog(tab)
-      notify(tab, { tone: 'ok', title: `Fusión abortada. ${branch} está como antes de empezarla.`, ...(saved ? { text: `Tus ediciones están en el stash «${stashTitle(saved.title)}».`, action: { label: 'Aplicarlo…', run: () => openDialog(tab, { kind: 'apply-stash', oid: saved.oid, title: saved.title }) } } : {}) })
+      notify(tab, { tone: 'ok', title: `${words.aborted}. ${branch} está como antes de empezarla.`, ...(saved ? { text: `Tus ediciones están en el stash «${stashTitle(saved.title)}».`, action: { label: 'Aplicarlo…', run: () => openDialog(tab, { kind: 'apply-stash', oid: saved.oid, title: saved.title }) } } : {}) })
     } catch (e) {
-      if (toInfo(e).code === 'STALE_STATE' && tab.state.snapshot.operation === 'merge') { setStale(true); setPlan(await call('planAbort', tab.context)); return }
+      if (toInfo(e).code === 'STALE_STATE' && tab.state.snapshot.operation === kind) { setStale(true); setPlan(await call('planAbort', tab.context)); return }
       closeDialog(tab); explain(tab, e)
     }
   })
-  const over = operation !== 'merge' && !aborting
+  const over = operation !== kind && !aborting
   return (
-    <Dialog open onOpenChange={(o) => { if (!o && !aborting) closeDialog(tab) }} onEscape={(e) => { if (aborting) e.preventDefault() }} title={plan ? `¿Abortar la fusión de ${plan.source}?` : 'Abortar la fusión'}
+    <Dialog open onOpenChange={(o) => { if (!o && !aborting) closeDialog(tab) }} onEscape={(e) => { if (aborting) e.preventDefault() }} title={plan ? `¿Abortar ${words.the} de ${plan.source}?` : `Abortar ${words.the}`}
       description={plan && !over ? `${plan.branch} vuelve a ${shortOid(plan.oid)}, como antes de empezarla, y te quedas en ella.` : undefined}
-      footer={<><Button disabled={aborting} onClick={() => closeDialog(tab)}>Seguir con la fusión</Button><Button variant="danger" disabled={!plan || over || busy !== null} loading={aborting} onClick={() => void run()}>Abortar fusión</Button></>}>
+      footer={<><Button disabled={aborting} onClick={() => closeDialog(tab)}>Seguir con {words.the}</Button><Button variant="danger" disabled={!plan || over || busy !== null} loading={aborting} onClick={() => void run()}>{words.abort}</Button></>}>
       {stale && <div role="alert"><Warn>Los archivos han cambiado mientras lo revisabas. No se ha abortado nada: míralo otra vez.</Warn></div>}
-      {over && <p className="text-fg-2">Ya no hay ninguna fusión en curso.</p>}
+      {over && <p className="text-fg-2">{words.name} terminada o abortada desde otro sitio: ya no hay nada en curso.</p>}
       {error && !over && <div role="alert"><Warn>{error.message}</Warn></div>}
       {plan && !over && <>
         <p className="text-pretty text-fg-2">{plan.undone === 0 ? 'No hay archivos que devolver.' : `${plural(plan.undone, 'archivo vuelve', 'archivos vuelven')} a su versión de ${plan.branch}.`}{plan.edited.length === 0 && plan.undone > 0 && ' No has editado ninguno desde que empezó.'}</p>

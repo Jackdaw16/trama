@@ -31,8 +31,8 @@ function place(segments: ConflictSegment[]): { segment: ConflictSegment; line: n
 }
 
 /**
- * Resolver una fusión tramo a tramo. Decidir aquí no toca nada; guardar escribe el archivo; marcar lo lleva al
- * índice. El commit de fusión se crea aparte, con su propio botón.
+ * Resolver una fusión o una reversión tramo a tramo. Decidir aquí no toca nada; guardar escribe el archivo; marcar lo lleva al
+ * índice. El commit se crea aparte, con su propio botón.
  */
 export function ConflictView({ row, fallback }: { row: FileRow; fallback: ReactNode }) {
   const tab = useRepoTab()
@@ -78,7 +78,7 @@ export function ConflictView({ row, fallback }: { row: FileRow; fallback: ReactN
   })
   const resolve = (): Promise<unknown> => act(tab, 'Marcando', async () => {
     const { review } = await call('resolveConflict', tab.context, row.id, doc.key)
-    notify(tab, review.length > 0 ? { tone: 'warn', title: 'Marcado, pero otro programa ha cambiado el índice a la vez. Revísalo.', detail: review.join('\n') } : { tone: 'ok', title: `${name} marcado como resuelto. La fusión sigue sin terminar.` })
+    notify(tab, review.length > 0 ? { tone: 'warn', title: 'Marcado, pero otro programa ha cambiado el índice a la vez. Revísalo.', detail: review.join('\n') } : { tone: 'ok', title: `${name} marcado como resuelto. ${doc.reverting ? 'La reversión' : 'La fusión'} sigue sin terminar.` })
   })
   const next = (): void => {
     const waiting = [...(scroller.current?.querySelectorAll<HTMLElement>('article[data-pending]') ?? [])]
@@ -97,14 +97,14 @@ export function ConflictView({ row, fallback }: { row: FileRow; fallback: ReactN
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto py-2">
         {place(doc.segments).map(({ segment: s, line, index }, i) => {
           if (s.kind === 'same') return <Same key={i} lines={s.lines} from={line} first={i === 0} last={i === doc.segments.length - 1} whole={all.length === 0} />
-          return <Block key={i} clash={s} index={index} total={all.length} line={line} labels={doc.labels} ancestor={doc.ancestor} pick={picks[index] ?? null} onPick={(p) => pick(index, p)} disabled={busy} />
+          return <Block key={i} clash={s} index={index} total={all.length} line={line} labels={doc.labels} ancestor={doc.ancestor} words={doc.reverting ? SIDES.revert : SIDES.merge} pick={picks[index] ?? null} onPick={(p) => pick(index, p)} disabled={busy} />
         })}
       </div>
       <footer className="flex min-h-12 shrink-0 items-center gap-3 border-t bg-base px-3 py-2">
         <p className="min-w-0 flex-1 text-pretty text-fg-2">
-          {all.length === 0 ? 'Este es el resultado que quedará. Si es lo que quieres, márcalo; el commit de fusión se crea después, aparte.'
+          {all.length === 0 ? 'Este es el resultado que quedará. Si es lo que quieres, márcalo; el commit se crea después, aparte.'
             : decided === 0 ? 'Elige una versión en cada tramo, o escribe la tuya. Nada se guarda hasta que lo pidas.'
-            : decided < all.length ? 'Puedes guardar ya: los tramos sin decidir conservan sus marcas.' : 'Guardar escribe el archivo. No lo marca como resuelto ni termina la fusión.'}
+            : decided < all.length ? 'Puedes guardar ya: los tramos sin decidir conservan sus marcas.' : 'Guardar escribe el archivo. No lo marca como resuelto ni crea ningún commit.'}
         </p>
         {all.length > 1 && decided < all.length && <Button variant="ghost" onClick={next}>Siguiente por decidir</Button>}
         {all.length > 0
@@ -159,11 +159,16 @@ function Same({ lines, from, first, last, whole }: { lines: string[]; from: numb
   )
 }
 
-function Block({ clash, index, total, line, labels, ancestor, pick, onPick, disabled }: { clash: Clash; index: number; total: number; line: number; labels: TextDoc['labels']; ancestor: boolean; pick: Pick | null; onPick: (p: Pick | null) => void; disabled: boolean }) {
+/** Al revertir, el otro lado no llega de una rama: es el archivo como estaba antes del commit. */
+const SIDES = {
+  merge: { theirs: 'Entrante', reversed: 'Los dos, entrante primero', base: 'antes de separarse', none: 'cada rama añadió este archivo por su cuenta' },
+  revert: { theirs: 'Revertido', reversed: 'Los dos, revertido primero', base: 'como lo dejó el commit que se revierte', none: 'el commit no tenía este archivo' }
+}
+function Block({ clash, index, total, line, labels, ancestor, words, pick, onPick, disabled }: { clash: Clash; index: number; total: number; line: number; labels: TextDoc['labels']; ancestor: boolean; words: (typeof SIDES)['merge']; pick: Pick | null; onPick: (p: Pick | null) => void; disabled: boolean }) {
   const written = pick?.written ?? null
   const options: { from: PickSource; label: string; text: string }[] = [
-    { from: 'ours', label: 'Actual', text: toText(clash.ours) }, { from: 'theirs', label: 'Entrante', text: toText(clash.theirs) },
-    { from: 'both', label: 'Los dos', text: toText([...clash.ours, ...clash.theirs]) }, { from: 'reversed', label: 'Los dos, entrante primero', text: toText([...clash.theirs, ...clash.ours]) },
+    { from: 'ours', label: 'Actual', text: toText(clash.ours) }, { from: 'theirs', label: words.theirs, text: toText(clash.theirs) },
+    { from: 'both', label: 'Los dos', text: toText([...clash.ours, ...clash.theirs]) }, { from: 'reversed', label: words.reversed, text: toText([...clash.theirs, ...clash.ours]) },
     { from: 'edit', label: 'A mano', text: written ?? (pick?.from ? pick.text : toText(clash.ours)) }
   ]
   const done = pick !== null && pick.from !== null
@@ -193,8 +198,8 @@ function Block({ clash, index, total, line, labels, ancestor, pick, onPick, disa
       <div className="code selectable overflow-x-auto border-t py-1 leading-[20px]">
         <div className="w-max min-w-full">
           {side(<><b className="font-semibold">Actual</b>, {labels.ours}</>, clash.ours, 'text-accent', 'border-accent bg-accent/8')}
-          {clash.base === null ? <p className="border-l-2 border-line-strong px-2.5 py-0.5 font-sans text-[12px] text-fg-3">{ancestor ? <><b className="font-semibold">Base no identificada</b>, no se puede saber con certeza de qué líneas parte este tramo</> : <><b className="font-semibold">Sin base</b>, cada rama añadió este archivo por su cuenta</>}</p> : side(<><b className="font-semibold">Base</b>, antes de separarse</>, clash.base, 'text-fg-3', 'border-line-strong text-fg-3')}
-          {side(<><b className="font-semibold">Entrante</b>, {labels.theirs}</>, clash.theirs, 'text-compare', 'border-compare bg-compare/10')}
+          {clash.base === null ? <p className="border-l-2 border-line-strong px-2.5 py-0.5 font-sans text-[12px] text-fg-3">{ancestor ? <><b className="font-semibold">Base no identificada</b>, no se puede saber con certeza de qué líneas parte este tramo</> : <><b className="font-semibold">Sin base</b>, {words.none}</>}</p> : side(<><b className="font-semibold">Base</b>, {words.base}</>, clash.base, 'text-fg-3', 'border-line-strong text-fg-3')}
+          {side(<><b className="font-semibold">{words.theirs}</b>, {labels.theirs}</>, clash.theirs, 'text-compare', 'border-compare bg-compare/10')}
         </div>
       </div>
       <div className="border-t bg-base px-3 py-2">

@@ -1,6 +1,6 @@
 import { existsSync, readdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import type { CommitOutcome } from '../../shared/types'
+import type { CommitOutcome, PendingKind } from '../../shared/types'
 import { AppError } from './app-error'
 import { classifyFailure } from './classify'
 import type { GitResult, GitRunner } from './exec'
@@ -85,28 +85,29 @@ async function launch(runner: GitRunner, repo: Repo, draft: IndexDraft, options:
  * Confirma exactamente lo que se revisó. Git trabaja sobre un borrador privado del índice, así que nada que otro
  * programa prepare entretanto puede entrar. Los hooks se ejecutan como siempre, sobre ese borrador: lo que añadan entra
  * en el commit, se avisa y después se lleva al índice real.
- * `merge.heads`: los otros padres cuando se termina una fusión. Entonces puede no haber nada distinto de HEAD.
- * `merge.expected`: árbol que se revisó cuando la fusión y su commit son un solo paso. Si Git ha llegado a otro, no se confirma.
+ * `pending`: la fusión o la reversión que este commit termina. `heads` son los otros padres, y al fusionar puede no haber
+ * nada distinto de HEAD. `expected`: el árbol que se revisó, si calcularlo y confirmarlo son un solo paso; con otro, no se confirma.
  * `amend`: el commit nuevo ocupa el sitio del último, con sus mismos padres. Con `onlyMessage`, el borrador es `ofCommit`.
  */
-export interface MergeCommit { heads: string[]; unchanged: () => Promise<boolean>; expected?: string }
+export interface PendingCommit { kind: PendingKind; heads: string[]; unchanged: () => Promise<boolean>; expected?: string }
 export interface AmendCommit { parents: string[]; onlyMessage: boolean }
 export async function commit(
-  runner: GitRunner, repo: Repo, state: RepoState, draft: IndexDraft, message: string, { merge, amend }: { merge?: MergeCommit; amend?: AmendCommit } = {}
+  runner: GitRunner, repo: Repo, state: RepoState, draft: IndexDraft, message: string, { pending, amend }: { pending?: PendingCommit; amend?: AmendCommit } = {}
 ): Promise<CommitOutcome> {
   if (message.trim() === '') throw new AppError('EMPTY_MESSAGE', 'Escribe un asunto antes de confirmar.')
   if (message.includes('\0')) throw new AppError('BAD_REQUEST', 'El mensaje contiene caracteres no permitidos.')
   if (state.head.kind === 'detached')
     throw new AppError('OPERATION_IN_PROGRESS', 'HEAD está separado de cualquier rama. Crea una rama antes de confirmar.')
   const staged = amend?.onlyMessage ? [] : state.status.entries.filter((e) => e.x !== '.' && e.type !== 'untracked')
-  if (staged.length === 0 && !merge && !amend) throw new AppError('NOTHING_STAGED', 'No hay cambios preparados.')
+  if (staged.length === 0 && pending?.kind === 'revert') throw new AppError('NOTHING_STAGED', 'Tal como está resuelto, la rama no cambia: no queda nada que revertir. Aborta la reversión.')
+  if (staged.length === 0 && !pending && !amend) throw new AppError('NOTHING_STAGED', 'No hay cambios preparados.')
   const gitlink = staged.find(isGitlinkStaged)
   if (gitlink) throw new AppError('UNSUPPORTED_FILE', `${gitlink.path} es un submódulo preparado. Trama v1 no confirma submódulos; hazlo con Git.`)
 
   await draft.entries([])
   const expected = await stagedRaw(runner, repo, draft)
   assertReviewed(expected, staged)
-  if (merge?.expected !== undefined) await beforeMergeCommit(runner, repo, draft, merge.expected)
+  if (pending?.expected !== undefined) await beforePendingCommit(runner, repo, draft, pending.kind, pending.expected)
   const parent = state.status.oid
   // El reflog pertenece a toda la rama. Para reconocer un amend de nuestros hooks
   // necesitamos la traza privada de este commit, también cuando existe el reflog.
@@ -116,7 +117,7 @@ export async function commit(
   try {
     // Última mirada, con la rama ya quieta. Lo que llegue después no se confirma: Git no lo ve.
     if (!(await draft.untouched())) throw stale()
-    if (merge && !(await merge.unchanged())) throw new AppError('STALE_STATE', 'La fusión ha cambiado o se ha cancelado desde otro programa. No se ha creado ningún commit.')
+    if (pending && !(await pending.unchanged())) throw new AppError('STALE_STATE', `${pending.kind === 'merge' ? 'La fusión' : 'La reversión'} ha cambiado o se ha cancelado desde otro programa. No se ha creado ningún commit.`)
     // Un commit vacío también puede tener una errata. Sin tocar el contenido, no lo vacía nadie.
     result = await launch(runner, repo, draft, amend ? ['--amend', ...(amend.onlyMessage ? ['--allow-empty'] : [])] : [], message, moves, release)
   } finally {
@@ -134,7 +135,7 @@ export async function commit(
     throw error
   }
   try {
-    return await confirmLanding(runner, repo, draft, { branch: state.head.branch, before: parent, parents: amend?.parents ?? null, expected, heads: merge?.heads ?? [], message, moves, output: result.stdout.toString('utf8') })
+    return await confirmLanding(runner, repo, draft, { branch: state.head.branch, before: parent, parents: amend?.parents ?? null, expected, heads: pending?.heads ?? [], message, moves, output: result.stdout.toString('utf8') })
   } catch (error) {
     // El commit ya existe. Que falle una lectura posterior no puede sonar a que no se ha creado.
     if (error instanceof AppError && error.code === 'RESULT_UNKNOWN') throw await withPending(runner, repo, error)
@@ -144,12 +145,14 @@ export async function commit(
   }
 }
 
-/** Lo que hace `git merge` entre calcular el resultado y confirmarlo. Con `--no-commit` no lo hace nadie más. */
-async function beforeMergeCommit(runner: GitRunner, repo: Repo, draft: IndexDraft, expected: string): Promise<void> {
+/** El resultado es el que se revisó. Y lo que hace `git merge` antes de confirmar: con `--no-commit` no lo hace nadie más. */
+async function beforePendingCommit(runner: GitRunner, repo: Repo, draft: IndexDraft, kind: PendingKind, expected: string): Promise<void> {
+  const what = kind === 'merge' ? 'la fusión' : 'la reversión'
   const tree = await runner.run({ cwd: repo.root, args: ['write-tree'], quiet: true, env: draft.env })
-  if (tree.code !== 0) throw classifyFailure(tree, 'Git no ha podido leer el resultado de la fusión.')
+  if (tree.code !== 0) throw classifyFailure(tree, `Git no ha podido leer el resultado de ${what}.`)
   if (tree.stdout.toString('latin1').trim() !== expected)
-    throw new AppError('STALE_STATE', 'El resultado de la fusión no es el que se simuló: puede ser tu configuración de merge u otro programa. No se ha confirmado.')
+    throw new AppError('STALE_STATE', `El resultado de ${what} no es el que se simuló: puede ser tu configuración de merge u otro programa. No se ha confirmado.`)
+  if (kind !== 'merge') return
   const hook = await runner.run({ cwd: repo.root, kind: 'write', args: ['hook', 'run', '--ignore-missing', 'pre-merge-commit'], env: draft.env })
   if (hook.code === 0) return
   await draft.settle().catch(() => null)

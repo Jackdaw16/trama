@@ -157,28 +157,28 @@ describe('terminar una fusión da las mismas garantías', () => {
   it('lo ajeno que se ve a tiempo la detiene, y la fusión sigue en curso', async () => {
     const { d, runner, s } = await ready(); const head = box.head(d)
     before(runner, reading, () => { box.put(d, 'g', 'ajeno\n'); box.git(d, 'add', 'g') })()
-    expect((await failure(s.finishMerge(ctx(s), 'fusión'))).code).toBe('STALE_STATE')
+    expect((await failure(s.finishPending(ctx(s), 'fusión'))).code).toBe('STALE_STATE')
     expect(box.head(d)).toBe(head); expect(existsSync(join(d, '.git/MERGE_HEAD'))).toBe(true); expect(box.git(d, 'show', ':g')).toBe('ajeno\n')
   })
   it('lo ajeno que llega después no entra', async () => {
     const { d, runner, s } = await ready()
     before(runner, launching, () => { box.put(d, 'g', 'ajeno\n'); box.git(d, 'add', 'g') })()
-    expect(await s.finishMerge(ctx(s), 'fusión')).toMatchObject({ contentChanged: false, aside: [{ path: 'g', committed: false }] })
+    expect(await s.finishPending(ctx(s), 'fusión')).toMatchObject({ contentChanged: false, aside: [{ path: 'g', committed: false }] })
     expect(box.git(d, 'show', 'HEAD:g')).toBe('g\n'); expect(staged(d)).toBe('g')
     expect(box.git(d, 'log', '-1', '--format=%P').trim().split(' ')).toEqual([box.head(d, 'HEAD~1'), box.head(d, 'x')])
   })
   it('si otro programa la cancela, no se crea un commit con lo fusionado', async () => {
     const { d, runner, s } = await ready(); const head = box.head(d)
     before(runner, reading, () => box.git(d, 'merge', '--abort'))()
-    expect((await failure(s.finishMerge(ctx(s), 'fusión'))).code).toBe('STALE_STATE'); expect(box.head(d)).toBe(head)
+    expect((await failure(s.finishPending(ctx(s), 'fusión'))).code).toBe('STALE_STATE'); expect(box.head(d)).toBe(head)
   })
   it('un hook cambia el contenido y se avisa', async () => {
     const { d, s } = await ready(); hook(d, 'pre-commit', 'echo hook > g; git add g')
-    expect(await s.finishMerge(ctx(s), 'fusión')).toMatchObject({ contentChanged: true, aside: [] }); expect(staged(d)).toBe('')
+    expect(await s.finishPending(ctx(s), 'fusión')).toMatchObject({ contentChanged: true, aside: [] }); expect(staged(d)).toBe('')
   })
   it('los cambios que Git apartó con --autostash vuelven al disco', async () => {
     const { d, s } = await ready(undefined, true); expect(box.read(d, 'h')).toBe('h\n')
-    await s.finishMerge(ctx(s), 'fusión')
+    await s.finishPending(ctx(s), 'fusión')
     expect(box.read(d, 'h')).toBe('a medias\n'); expect(box.git(d, 'status', '--porcelain')).toBe(' M h\n'); expect(existsSync(join(d, '.git/MERGE_AUTOSTASH'))).toBe(false)
   })
 })
@@ -335,7 +335,7 @@ describe('en qué rama ha quedado', () => {
   it('terminar una fusión en otra rama también se detecta', async () => {
     const d = box.init('m'); box.put(d, 'f', 'a\n'); box.commitAll(d, 'base'); box.git(d, 'switch', '-q', '-c', 'x'); box.put(d, 'g', 'g\n'); box.commitAll(d, 'g'); box.git(d, 'switch', '-q', 'main'); box.put(d, 'h', 'h\n'); box.commitAll(d, 'h'); box.git(d, 'branch', 'otra')
     box.git(d, 'merge', '-q', '--no-ff', '--no-commit', 'x'); hook(d, 'pre-commit', 'git symbolic-ref HEAD refs/heads/otra'); hook(d, 'post-commit', 'git symbolic-ref HEAD refs/heads/main')
-    const s = await box.open(d); const head = box.head(d, 'main'); const error = await failure(s.finishMerge(ctx(s), 'fusión'))
+    const s = await box.open(d); const head = box.head(d, 'main'); const error = await failure(s.finishPending(ctx(s), 'fusión'))
     expect(error).toMatchObject({ code: 'RESULT_UNKNOWN', commit: box.head(d, 'otra') }); expect(box.head(d, 'main')).toBe(head)
   })
   it.each([['va a otra rama antes', 'otra'], ['confirma encima después', null]])('Pull FF cuando otro programa %s', async (_name, branch) => {
@@ -462,7 +462,7 @@ describe('una rama sin registro', () => {
     const d = box.init('primero'); box.git(d, 'config', 'core.logAllRefUpdates', 'false'); box.put(d, 'a', 'a\n'); box.git(d, 'add', 'a'); hook(d, 'post-commit', `${once}; ${amend}`)
     const first = await box.open(d); expect(await first.commit(ctx(first), 'x')).toMatchObject({ oid: box.head(d, 'main'), aside: [] }); expect(status(d)).toBe('')
     const m = bare(); box.git(m, 'commit', '-qm', 'dos'); box.git(m, 'switch', '-q', 'otra'); box.put(m, 'h', 'h\n'); box.commitAll(m, 'h'); box.git(m, 'switch', '-q', 'main'); box.git(m, 'merge', '-q', '--no-ff', '--no-commit', 'otra'); hook(m, 'post-commit', `${once}; ${amend}`)
-    const s = await box.open(m); expect(await s.finishMerge(ctx(s), 'fusión')).toMatchObject({ oid: box.head(m, 'main'), aside: [] }); expect(box.git(m, 'log', '-1', '--format=%P', 'main').trim().split(' ')).toHaveLength(2); expect(status(m)).toBe('')
+    const s = await box.open(m); expect(await s.finishPending(ctx(s), 'fusión')).toMatchObject({ oid: box.head(m, 'main'), aside: [] }); expect(box.git(m, 'log', '-1', '--format=%P', 'main').trim().split(' ')).toHaveLength(2); expect(status(m)).toBe('')
   })
   it('de la traza solo valen los reemplazos de esa rama, encadenados desde el commit propio', () => {
     const [a, b, c, z] = ['a', 'b', 'c', 'f'].map((x) => x.repeat(40)) as [string, string, string, string]

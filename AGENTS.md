@@ -71,7 +71,7 @@ Node 24.15 o posterior de la rama 24 y Git 2.50 o posterior. En Linux sin pantal
 
 | Carpeta | Qué hay |
 | --- | --- |
-| `src/main/git` | Todo lo de Git, sin conocer Electron. `exec` (ejecutor), `env`, `locate`, `session`, `state`, `index-file` (borrador del índice), `index-ops`, `commit`, `amend` (corregir el último), `rewrite` (¿es privado?), `recovery` (puntos de recuperación), `head-hold` (retener la rama), `landing` (en qué rama ha quedado), `merge`, `merge-abort`, `conflicts`, `compare`, `discard`, `ignore`, `remotes`, `stash` |
+| `src/main/git` | Todo lo de Git, sin conocer Electron. `exec` (ejecutor), `env`, `locate`, `session`, `state`, `index-file` (borrador del índice), `index-ops`, `commit`, `amend` (corregir el último), `uncommit` (deshacerlo), `revert`, `clean` (borrar ramas), `rewrite` (¿es privado?), `recovery` (puntos de recuperación), `head-hold` (retener la rama), `landing` (en qué rama ha quedado), `merge`, `merge-abort` (también de una reversión), `conflicts`, `compare`, `discard`, `ignore`, `remotes`, `stash` |
 | `src/main/github` | `slug` (de una dirección a un repositorio), `cli` (ejecutar `gh`), `pulls` (revisar, crear y encontrar una PR) |
 | `src/main/cli` | `run`: lanzar `gh` o `az` sin intérprete, con límites y cancelación |
 | `src/main/tasks` | `service` (espacios, listas, escrituras, empezar una tarea y su PR), `provider` (lo que se le pide a un proveedor), `github`, `azure`, `az` (localizar y ejecutar `az`), `remotes`, `cache`, `names` |
@@ -81,7 +81,7 @@ Node 24.15 o posterior de la rama 24 y Git 2.50 o posterior. En Linux sin pantal
 | `src/main/ai/local` | `engine` (el proceso auxiliar: cargar, cancelar, soltar), `context` (de un diff a hechos), `prompt`, `faithful` (qué parte de lo escrito se sostiene), `summary` (sin modelo) y `draft` |
 | `native` | El auxiliar en C++ sobre llama.cpp, y `ia.json`: versión del motor, modelos, orígenes y hashes. Los pesos no se suben a Git |
 | `src/shared` | Tipos, errores y contrato entre procesos |
-| `src/renderer/src/state` | `store` (ventana y pestañas), `app` (acciones), `amend`, `integrate`, `tasks`, `history`, `compare`, `assistant` |
+| `src/renderer/src/state` | `store` (ventana y pestañas), `app` (acciones), `amend`, `undo` (deshacer, revertir, limpiar), `integrate`, `tasks`, `history`, `compare`, `assistant` |
 | `src/renderer/src/features` | `workspace`, `history`, `changes`, `commit`, `diff`, `compare`, `tasks`, `settings` |
 | `packaging`, `scripts` | Paquetes de los tres sistemas y sus pruebas de instalación |
 

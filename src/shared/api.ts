@@ -91,21 +91,28 @@ export const requestSchemas = {
   readConflict: z.tuple([context, id]),
   saveConflict: z.tuple([context, id, id, z.array(z.array(text(100_000)).max(50_000).nullable()).max(5000)]),
   resolveConflict: z.tuple([context, id, id]),
-  mergeInfo: z.tuple([context]),
-  finishMerge: z.tuple([context, text(100_000)]),
+  pendingInfo: z.tuple([context]),
+  finishPending: z.tuple([context, text(100_000)]),
   planMerge: z.tuple([context, ref, ref]),
   confirmMerge: z.tuple([id, id, text(20_000).nullable()]),
+  planRevert: z.tuple([context, oid, z.number().int().min(1).max(1024).nullable()]),
+  readRevertDiff: z.tuple([context, oid, text(32_768)]),
+  confirmRevert: z.tuple([id, id, text(100_000)]),
   planAbort: z.tuple([context]),
   confirmAbort: z.tuple([id, id]),
 
   planAmend: z.tuple([context]),
   readAmendDiff: z.tuple([context, id, z.enum(['message', 'staged']), text(32_768)]),
   confirmAmend: z.tuple([id, id, z.enum(['message', 'staged']), text(100_000)]),
+  planUncommit: z.tuple([context]),
+  confirmUncommit: z.tuple([id, id, z.enum(['index', 'disk'])]),
   recoveryPoints: z.tuple([context]),
   forgetRecovery: z.tuple([context, z.array(z.strictObject({ id: text(80), oid })).min(1).max(500)]),
 
   createBranch: z.tuple([context, text(250), oid.nullable(), z.boolean()]),
   switchBranch: z.tuple([context, ref]),
+  planClean: z.tuple([context, ref.nullable()]),
+  confirmClean: z.tuple([id, id, z.array(ref).min(1).max(5000)]),
   planStash: z.tuple([context]),
   saveStash: z.tuple([context, text(200)]),
   applyStash: z.tuple([context, oid]),
@@ -205,19 +212,26 @@ export interface MethodResults {
   readConflict: T.ConflictDoc
   saveConflict: null
   resolveConflict: { review: string[] }
-  mergeInfo: T.MergeInfo
-  finishMerge: T.CommitOutcome
+  pendingInfo: T.PendingInfo
+  finishPending: T.CommitOutcome
   planMerge: T.MergePlan
   confirmMerge: T.MergeOutcome
+  planRevert: T.RevertPlan
+  readRevertDiff: T.DiffDoc
+  confirmRevert: T.RevertOutcome
   planAbort: T.AbortPlan
   confirmAbort: T.AbortOutcome
   planAmend: T.AmendPlan
   readAmendDiff: T.DiffDoc
   confirmAmend: T.AmendOutcome
+  planUncommit: T.UncommitPlan
+  confirmUncommit: T.UncommitOutcome
   recoveryPoints: T.RecoveryPoint[]
   forgetRecovery: { count: number }
   createBranch: { name: string }
   switchBranch: { name: string }
+  planClean: T.CleanPlan
+  confirmClean: T.CleanOutcome
   planStash: T.StashPlan
   saveStash: { oid: string }
   applyStash: null

@@ -57,7 +57,7 @@ function FileItem({ id, file, top, open, active, clash, tag, onOpen }: { id: str
       <StatusBadge code={file.status} /><FileIcon path={file.path} />
       <span className="flex min-w-0 flex-1 items-baseline"><span className="max-w-full shrink-0 truncate">{visibleName(name)}</span>{(dir || file.origPath) && <span className="ml-2 min-w-0 truncate text-[12px] text-fg-3">{file.origPath ? `antes ${visibleName(file.origPath)}` : visibleName(dir.replace(/\/$/, ''))}</span>}</span>
       <span className="sr-only">, {STATUS_LABEL[file.status]}{clash ? ', chocaría' : ''}</span>
-      {clash && <span title="Chocaría al fusionar" className="flex shrink-0 items-center text-warn"><GitMerge size={13} aria-hidden /></span>}
+      {clash && <span title="Chocaría" className="flex shrink-0 items-center text-warn"><GitMerge size={13} aria-hidden /></span>}
       {tag && <span className="shrink-0 rounded-sm border border-accent/60 px-1 text-[11px] leading-4 text-accent">{tag}</span>}
       <span className="shrink-0 text-[12px]">{file.additions === null ? <span className="text-fg-3">binario</span> : <><span className={file.additions ? 'text-add' : 'text-fg-3'}>+{file.additions}</span> <span className={file.deletions ? 'text-del' : 'text-fg-3'}>−{file.deletions}</span></>}</span>
     </div>

@@ -1,16 +1,19 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type {
-  AbortOutcome, AbortPlan, AmendContent, AmendOutcome, AmendPlan, CommitDetails, CommitOutcome, CompareFiles, Comparison, ConflictDoc, Context, DiffDoc, FetchOutcome, FileKey, FileOutcome, FileRow, HistoryPage, IgnoreOutcome, IgnorePlan, IgnoreRequest, IndexChange, MergeForecast, MergeInfo, MergeOutcome, MergePlan,
-  PreflightReport, PullOutcome, PushCheck, PushOutcome, PushPlan, RecoveryPoint, RepoSnapshot, StashPlan
+  AbortOutcome, AbortPlan, AmendContent, AmendOutcome, AmendPlan, CleanOutcome, CleanPlan, CommitDetails, CommitOutcome, CompareFiles, Comparison,
+  ConflictDoc, Context, DiffDoc, FetchOutcome, FileKey, FileOutcome, FileRow, HistoryPage, IgnoreOutcome, IgnorePlan, IgnoreRequest, IndexChange,
+  MergeForecast, MergeOutcome, MergePlan, PendingInfo, PreflightReport, PullOutcome, PushCheck, PushOutcome, PushPlan, RecoveryPoint, RepoSnapshot,
+  RevertOutcome, RevertPlan, StashPlan, UncommitKeep, UncommitOutcome, UncommitPlan
 } from '../../shared/types'
 import { amendDiff, planAmend, runAmend, type AmendRecord } from './amend'
 import { AppError } from './app-error'
 import { createBranch, switchBranch } from './branches'
+import { planClean, runClean, type CleanRecord } from './clean'
 import { commit } from './commit'
 import { inspectCommit, readParents } from './commits'
 import { compareEnds, compareFiles, forecastMerge, resolveEnd } from './compare'
-import { readConflict, readMergeInfo, resolveConflict, saveConflict } from './conflicts'
+import { readConflict, readPending, resolveConflict, saveConflict } from './conflicts'
 import { canSplit, diffCommitFile, diffRow } from './diff'
 import { discardChanges, trashFiles } from './discard'
 import type { GitRunner } from './exec'
@@ -27,8 +30,10 @@ import { preflight } from './preflight'
 import { MemoryJournal, forgetPoints, listPoints, type RecoveryJournal } from './recovery'
 import { checkPush, countUpdated, fetchRemote, planPush, pullFF, push, type PushPlanRecord, type PushTarget, type TransportOptions, type TransportPolicy } from './remotes'
 import { pathIdentity, type Repo } from './repo'
+import { planRevert, revertDiff, runRevert, type RevertRecord } from './revert'
 import { applyStash, planStash, saveStash } from './stash'
 import { blockedReason, entryKey, fingerprintAll, readState, toSnapshot, twinKey, type RepoState } from './state'
+import { planUncommit, runUncommit, type UncommitRecord } from './uncommit'
 
 const POLL_MS = 5_000
 const KEEP_GENERATIONS = 12
@@ -85,6 +90,9 @@ export class RepoSession {
   #abort: AbortRecord | null = null
   #ignore: IgnoreRecord | null = null
   #amend: AmendRecord | null = null
+  #uncommit: UncommitRecord | null = null
+  #revert: RevertRecord | null = null
+  #clean: CleanRecord | null = null
   readonly #doubtful: Map<string, string>
   readonly #history: HistoryReader
   #undo: UndoRecord | null = null
@@ -581,6 +589,24 @@ export class RepoSession {
     return outcome
   }
 
+  /** Revisión para deshacer el último commit. Solo lee. */
+  async planUncommit(ctx: Context): Promise<UncommitPlan> {
+    this.#seen(ctx)
+    const reading = await this.#take()
+    this.#publish(reading)
+    this.#uncommit = await planUncommit(this.runner, this.repo, reading.state, [...this.#doubtful.values()], randomUUID())
+    return this.#uncommit.plan
+  }
+  async confirmUncommit(planId: string, keep: UncommitKeep): Promise<UncommitOutcome> {
+    const record = this.#uncommit
+    this.#uncommit = null
+    if (record?.plan.planId !== planId || Date.now() - record.createdAt > PLAN_TTL) throw new AppError('STALE_STATE', 'La revisión ha caducado. Mírala otra vez antes de deshacer el commit.')
+    const run = (): Promise<UncommitOutcome> => runUncommit(this.runner, this.repo, this.journal, { ...record, doubtful: [...this.#doubtful.values()] }, keep, () => readState(this.runner, this.repo))
+    const outcome = await this.#exclusive(run).catch((error: unknown) => { throw error instanceof IndexMoved ? new AppError('STALE_STATE', 'Otro programa ha cambiado lo preparado a la vez. No se ha deshecho nada; revísalo y repite.') : error })
+    this.#undo = null
+    return outcome
+  }
+
   recoveryPoints(ctx: Context): Promise<RecoveryPoint[]> {
     this.#seen(ctx)
     return listPoints(this.runner, this.repo, this.journal)
@@ -615,18 +641,19 @@ export class RepoSession {
     const { review } = await this.#indexChange(ctx, [entry!], () => '', (draft, state) => resolveConflict(this.runner, this.repo, state, draft, this.#conflicted(state, entry!), key), undefined, { resolving: true })
     return { review }
   }
-  mergeInfo(ctx: Context): Promise<MergeInfo> {
+  pendingInfo(ctx: Context): Promise<PendingInfo> {
     this.#seen(ctx)
-    return readMergeInfo(this.repo, this.#state!)
+    return readPending(this.runner, this.repo, this.#state!)
   }
-  /** Crea el commit de fusión con lo ya resuelto. Nunca ocurre solo al resolver el último archivo. */
-  async finishMerge(ctx: Context, message: string): Promise<CommitOutcome> {
+  /** Crea el commit de la fusión o de la reversión con lo ya resuelto. Nunca ocurre solo al resolver el último archivo. */
+  async finishPending(ctx: Context, message: string): Promise<CommitOutcome> {
     return this.#confirm(ctx, { index: true, resolving: true }, async (state, draft) => {
-      const info = await readMergeInfo(this.repo, state)
+      const info = await readPending(this.runner, this.repo, state)
       if (info.remaining > 0) throw new AppError('CONFLICTS', `Quedan ${info.remaining === 1 ? 'un archivo' : `${info.remaining} archivos`} por resolver.`)
-      if (state.head.kind !== 'branch') throw new AppError('OPERATION_IN_PROGRESS', 'HEAD está separado de cualquier rama. Termina esta fusión con Git.')
-      const unchanged = async (): Promise<boolean> => (await readMergeInfo(this.repo, state)).heads.join() === info.heads.join()
-      return commit(this.runner, this.repo, state, draft, message, { merge: { heads: info.heads, unchanged } })
+      if (state.head.kind !== 'branch') throw new AppError('OPERATION_IN_PROGRESS', 'HEAD está separado de cualquier rama. Termínalo con Git.')
+      const unchanged = async (): Promise<boolean> => (await readPending(this.runner, this.repo, state)).heads.join() === info.heads.join()
+      // Al revertir, el commit que se deshace no es padre del nuevo.
+      return commit(this.runner, this.repo, state, draft, message, { pending: { kind: info.kind, heads: info.kind === 'merge' ? info.heads : [], unchanged } })
     })
   }
 
@@ -677,6 +704,33 @@ export class RepoSession {
     if (record?.plan.planId !== planId || Date.now() - record.createdAt > PLAN_TTL) throw new AppError('STALE_STATE', 'La revisión ha caducado. Mírala otra vez antes de fusionar.')
     return this.#exclusive(() => runMerge(this.runner, this.repo, record, message))
   }
+  /** Revisión para revertir un commit. En uno de fusión, `mainline` dice qué padre se conserva. */
+  async planRevert(ctx: Context, oid: string, mainline: number | null): Promise<RevertPlan> {
+    this.#seen(ctx)
+    const reading = await this.#take()
+    this.#publish(reading)
+    this.#planAbort?.abort()
+    this.#planAbort = new AbortController()
+    this.#revert = await planRevert(this.runner, this.repo, reading.state, oid, mainline, randomUUID(), this.#planAbort.signal)
+    return this.#revert.plan
+  }
+  #revertOf(planId: string): RevertRecord {
+    const record = this.#revert
+    if (record?.plan.planId !== planId || Date.now() - record.createdAt > PLAN_TTL) throw new AppError('STALE_STATE', 'La revisión ha caducado. Mírala otra vez antes de revertir.')
+    return record
+  }
+  /** Con el árbol sucio no se puede confirmar, pero sí mirar qué cambiaría. */
+  readRevertDiff(ctx: Context, oid: string, path: string): Promise<DiffDoc> {
+    this.#seen(ctx)
+    if (this.#revert?.plan.commit.oid !== oid) throw new AppError('STALE_STATE', 'La revisión ha caducado. Mírala otra vez.')
+    return revertDiff(this.runner, this.repo, this.#revert, path, this.#nextDiff())
+  }
+  confirmRevert(planId: string, message: string): Promise<RevertOutcome> {
+    const record = this.#revertOf(planId)
+    if (message.trim() === '') throw new AppError('EMPTY_MESSAGE', 'Escribe el mensaje del commit.')
+    this.#revert = null
+    return this.#exclusive(() => runRevert(this.runner, this.repo, record, message))
+  }
   async planAbort(ctx: Context): Promise<AbortPlan> {
     this.#seen(ctx)
     const reading = await this.#take()
@@ -708,6 +762,21 @@ export class RepoSession {
   async createBranch(ctx: Context, name: string, start: string | null, switchTo: boolean): Promise<{ name: string }> {
     await this.#mutate(ctx, { detached: true, ...(switchTo ? { status: true } : {}) }, (state) => createBranch(this.runner, this.repo, state, name, start, switchTo))
     return { name }
+  }
+
+  /** Qué ramas locales están ya enteras en otra. Solo lee. */
+  async planClean(ctx: Context, reference: string | null): Promise<CleanPlan> {
+    this.#seen(ctx)
+    const reading = await this.#take()
+    this.#publish(reading)
+    this.#clean = await planClean(this.runner, this.repo, reading.state, reference, randomUUID())
+    return this.#clean.plan
+  }
+  confirmClean(planId: string, refs: string[]): Promise<CleanOutcome> {
+    const record = this.#clean
+    this.#clean = null
+    if (record?.plan.planId !== planId || Date.now() - record.createdAt > PLAN_TTL) throw new AppError('STALE_STATE', 'La revisión ha caducado. Mira la lista otra vez.')
+    return this.#exclusive(() => runClean(this.runner, this.repo, this.journal, record, refs, () => readState(this.runner, this.repo)))
   }
 
   async switchBranch(ctx: Context, ref: string): Promise<{ name: string }> {
