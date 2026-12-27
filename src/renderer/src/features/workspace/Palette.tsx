@@ -1,4 +1,4 @@
-import { ArrowDownToLine, ArrowUpFromLine, Archive, CloudDownload, FileDiff, FolderGit2, FolderOpen, GitBranch, GitBranchPlus, GitCommitHorizontal, GitCompareArrows, GitMerge, GitPullRequestArrow, History, ListTodo, Keyboard, LocateFixed, Moon, RefreshCw, ScrollText, Search, Settings2, Tag, Undo2, X, type LucideIcon } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpFromLine, Archive, CloudDownload, FileDiff, FolderGit2, FolderOpen, GitBranch, GitBranchPlus, GitCommitHorizontal, GitCompareArrows, GitMerge, GitPullRequestArrow, History, LifeBuoy, ListTodo, Keyboard, LocateFixed, Moon, Pencil, RefreshCw, ScrollText, Search, Settings2, Tag, Undo2, X, type LucideIcon } from 'lucide-react'
 import { Dialog as D } from 'radix-ui'
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { cn, fuzzyScore, normalize, plural, shortOid, visibleName } from '@/lib/utils'
@@ -56,6 +56,8 @@ export function Palette() {
         if (!offline) add({ key: `g-${b.ref}`, quiet: true, icon: GitPullRequestArrow, group: 'Pull request', label: `Crear PR de ${mine.label} hacia ${end.label}`, detail: 'revisar', search: 'pull request', run: () => openPr(tab, { source: mine, target: end }) })
       }
       add({ key: 'new-branch', icon: GitBranchPlus, group: g, label: 'Crear rama', disabled: snapshot.blocked ?? (snapshot.head.kind === 'unborn' ? 'Falta el primer commit' : null), run: () => openDialog(tab, { kind: 'branch', start: null, label: null }) })
+      add({ key: 'amend', icon: Pencil, group: g, label: 'Corregir el último commit…', search: 'amend enmendar mensaje cambiar', disabled: snapshot.blocked ?? (snapshot.head.kind !== 'branch' ? 'No hay una rama con commits' : null), run: () => openDialog(tab, { kind: 'amend' }) })
+      add({ key: 'recovery', icon: LifeBuoy, group: g, label: 'Puntos de recuperación…', search: 'respaldo deshacer version anterior amend', run: () => openDialog(tab, { kind: 'recovery' }) })
       add({ key: 'stash', icon: Archive, group: g, label: 'Guardar en un stash', search: 'apartar cambios', disabled: writeBlock(snapshot) ?? (snapshot.counts.staged + snapshot.counts.unstaged === 0 ? 'No hay cambios en archivos con seguimiento' : null), run: () => openDialog(tab, { kind: 'stash' }) })
       add({ key: 'fetch', icon: CloudDownload, group: g, label: 'Fetch', search: 'consultar remoto', disabled: reasons.fetch, run: () => void fetchNow(tab) })
       add({ key: 'pull', icon: ArrowDownToLine, group: g, label: 'Pull', search: 'traer avanzar ff fast forward', disabled: reasons.pull, run: () => void pullNow(tab) })

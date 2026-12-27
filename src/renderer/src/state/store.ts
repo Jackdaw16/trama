@@ -28,14 +28,16 @@ export interface Notice {
 export type TransportKind = 'fetch' | 'pull' | 'push' | 'verify' | 'clone' | 'pr'
 export interface Transport { id: string; kind: TransportKind; phase: string; percent: number | null }
 
-interface Confirm { kind: 'confirm'; title: string; body: string; files?: string[]; confirm: string; danger?: boolean; run: () => void }
+/** `back`: diálogo al que se vuelve, se confirme o no. */
+interface Confirm { kind: 'confirm'; title: string; body: string; files?: string[]; confirm: string; danger?: boolean; back?: TabDialog; run: () => void }
 /** Diálogos de la ventana. Mientras hay uno abierto no se cambia de pestaña. */
 export type ShellDialog =
   | { kind: 'trust'; requestId: string; path: string; root: string; widened: boolean; reason: 'new' | 'moved' }
   | { kind: 'clone' } | { kind: 'settings' } | { kind: 'log' } | { kind: 'palette' } | { kind: 'shortcuts' } | Confirm
 /** Diálogos de un proyecto. Se quedan en su pestaña: al volver siguen donde estaban. */
 export type TabDialog =
-  | { kind: 'branch'; start: string | null; label: string | null }
+  /** `name`: el que se propone. */
+  | { kind: 'branch'; start: string | null; label: string | null; name?: string }
   /** `back`: diálogo al que se vuelve al acabar o al cancelar. */
   | { kind: 'stash'; back?: TabDialog }
   | { kind: 'apply-stash'; oid: string; title: string }
@@ -48,6 +50,7 @@ export type TabDialog =
   /** `via`: se soltó sobre esta rama remota y se fusiona en la local que la sigue. */
   | { kind: 'merge'; route: Route; via?: End }
   | { kind: 'abort' }
+  | { kind: 'amend' } | { kind: 'recovery' }
   | { kind: 'task-space' }
   /** Sin tarea, una nueva. */
   | { kind: 'task-edit'; key: string | null }

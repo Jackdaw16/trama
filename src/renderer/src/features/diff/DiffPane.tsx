@@ -84,7 +84,7 @@ export function WorktreeDiff() {
           <Button size="sm" variant="primary" aria-disabled={disabled !== null} title={disabled ?? undefined} onClick={() => { if (!disabled) action.run(picked) }}>{verb} {plural(picked.length, 'bloque', 'bloques')}</Button>
         </div>
       )}>
-      <Body doc={visible} error={error} loading={loading} action={action} row={row} scroll={`w:${row.id}:${side}`} />
+      <DiffBody doc={visible} error={error} loading={loading} action={action} row={row} scroll={`w:${row.id}:${side}`} />
     </Pane>
   )
   return row.kind === 'unmerged' ? <ConflictView key={row.path} row={row} fallback={pane} /> : pane
@@ -124,7 +124,7 @@ function ReadOnlyDiff({ path, doc, error, loading, scroll, back, onBack }: { pat
   return (
     <Pane path={path} origPath={doc?.origPath} doc={doc} lead={<Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft size={14} /> {back}</Button>}
       rail={doc && <span className="text-[12px] text-fg-3">De <span className="code text-fg-2">{doc.from}</span> a <span className="code text-fg-2">{doc.to}</span></span>}>
-      <Body doc={doc} error={error} loading={loading} action={null} scroll={scroll} />
+      <DiffBody doc={doc} error={error} loading={loading} action={null} scroll={scroll} />
     </Pane>
   )
 }
@@ -171,7 +171,7 @@ const LIMITS = { bytes: 'supera los 2 MiB', lines: 'supera las 20 000 líneas', 
 const size = (n: number | null): string => (n === null ? '' : n < 1024 ? `${n} bytes` : n < 1048576 ? `${formatNumber(Math.round(n / 102.4) / 10)} KiB` : `${formatNumber(Math.round(n / 104857.6) / 10)} MiB`)
 const mode = (m: string | undefined): string => ({ '100644': 'normal (100644)', '100755': 'ejecutable (100755)', '120000': 'enlace simbólico (120000)' })[m ?? ''] ?? m ?? ''
 
-function Body({ doc, error, loading, action, row, scroll }: { doc: DiffDoc | null; error: ErrorInfo | null; loading: boolean; action: HunkAction | null; row?: FileRow; scroll: string }) {
+export function DiffBody({ doc, error, loading, action, row, scroll }: { doc: DiffDoc | null; error: ErrorInfo | null; loading: boolean; action: HunkAction | null; row?: FileRow; scroll: string }) {
   const slow = useDelayed(loading && !doc, 300)
   if (error) return <Empty title="No se puede mostrar la diferencia" body={error.message} />
   if (!doc) return slow ? <p role="status" className="p-4 text-fg-3">Calculando la diferencia…</p> : null

@@ -244,7 +244,7 @@ async function finish(runner: GitRunner, repo: Repo, state: RepoState, base: Awa
   let outcome: CommitOutcome
   try {
     const unchanged = async (): Promise<boolean> => (await readMergeInfo(repo, state)).heads.join() === heads.join()
-    outcome = await commit(runner, repo, state, draft, message, { heads, unchanged, expected: tree })
+    outcome = await commit(runner, repo, state, draft, message, { merge: { heads, unchanged, expected: tree } })
   } finally {
     await draft.dispose()
   }

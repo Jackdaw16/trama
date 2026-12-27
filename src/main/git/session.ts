@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type {
-  AbortOutcome, AbortPlan, CommitDetails, CommitOutcome, CompareFiles, Comparison, ConflictDoc, Context, DiffDoc, FetchOutcome, FileKey, FileOutcome, FileRow, HistoryPage, IgnoreOutcome, IgnorePlan, IgnoreRequest, IndexChange, MergeForecast, MergeInfo, MergeOutcome, MergePlan,
-  PreflightReport, PullOutcome, PushCheck, PushOutcome, PushPlan, RepoSnapshot, StashPlan
+  AbortOutcome, AbortPlan, AmendContent, AmendOutcome, AmendPlan, CommitDetails, CommitOutcome, CompareFiles, Comparison, ConflictDoc, Context, DiffDoc, FetchOutcome, FileKey, FileOutcome, FileRow, HistoryPage, IgnoreOutcome, IgnorePlan, IgnoreRequest, IndexChange, MergeForecast, MergeInfo, MergeOutcome, MergePlan,
+  PreflightReport, PullOutcome, PushCheck, PushOutcome, PushPlan, RecoveryPoint, RepoSnapshot, StashPlan
 } from '../../shared/types'
+import { amendDiff, planAmend, runAmend, type AmendRecord } from './amend'
 import { AppError } from './app-error'
 import { createBranch, switchBranch } from './branches'
 import { commit } from './commit'
@@ -23,6 +24,7 @@ import type { KeyedMutex } from './mutex'
 import type { PatchFile } from './parse-patch'
 import type { StatusEntry } from './parse-status'
 import { preflight } from './preflight'
+import { MemoryJournal, forgetPoints, listPoints, type RecoveryJournal } from './recovery'
 import { checkPush, countUpdated, fetchRemote, planPush, pullFF, push, type PushPlanRecord, type PushTarget, type TransportOptions, type TransportPolicy } from './remotes'
 import { pathIdentity, type Repo } from './repo'
 import { applyStash, planStash, saveStash } from './stash'
@@ -54,6 +56,9 @@ interface Guards {
   resolving?: boolean
 }
 
+/** Envíos sin resultado conocido, por repositorio: su commit puede estar publicado aunque aquí no conste. Los comparten sus worktrees. */
+const doubts = new Map<string, Map<string, string>>()
+
 interface Reading { ticket: number; state: RepoState }
 interface UndoRecord { id: string; headKey: string; afterKey: string; entries: IndexEntry[] }
 
@@ -79,6 +84,8 @@ export class RepoSession {
   #merge: MergeRecord | null = null
   #abort: AbortRecord | null = null
   #ignore: IgnoreRecord | null = null
+  #amend: AmendRecord | null = null
+  readonly #doubtful: Map<string, string>
   readonly #history: HistoryReader
   #undo: UndoRecord | null = null
   #lastFetch: number | null = null
@@ -99,9 +106,12 @@ export class RepoSession {
     readonly repo: Repo,
     private readonly mutex: KeyedMutex,
     readonly policy: TransportPolicy,
-    private readonly events: SessionEvents
+    private readonly events: SessionEvents,
+    private readonly journal: RecoveryJournal = new MemoryJournal()
   ) {
     this.#history = new HistoryReader(runner, repo)
+    this.#doubtful = doubts.get(repo.commonDir) ?? new Map<string, string>()
+    doubts.set(repo.commonDir, this.#doubtful)
   }
 
   // ── Estado ───────────────────────────────────────────────────────────────
@@ -542,6 +552,45 @@ export class RepoSession {
     }
   }
 
+  // ── Corregir y recuperar ─────────────────────────────────────────────────
+
+  /** Revisión para corregir el último commit. Solo lee. */
+  async planAmend(ctx: Context): Promise<AmendPlan> {
+    this.#seen(ctx)
+    const reading = await this.#take()
+    this.#publish(reading)
+    this.#amend = await planAmend(this.runner, this.repo, reading.state, [...this.#doubtful.values()], randomUUID())
+    return this.#amend.plan
+  }
+  #amendOf(planId: string): AmendRecord {
+    const record = this.#amend
+    if (record?.plan.planId !== planId || Date.now() - record.createdAt > PLAN_TTL) throw new AppError('STALE_STATE', 'La revisión ha caducado. Mírala otra vez antes de corregir el commit.')
+    return record
+  }
+  readAmendDiff(ctx: Context, planId: string, content: AmendContent, path: string): Promise<DiffDoc> {
+    this.#seen(ctx)
+    return amendDiff(this.runner, this.repo, this.#amendOf(planId), content, path, this.#nextDiff())
+  }
+  async confirmAmend(planId: string, content: AmendContent, message: string): Promise<AmendOutcome> {
+    const record = this.#amendOf(planId)
+    // Un mensaje vacío se arregla escribiendo: no gasta la revisión.
+    if (message.trim() === '') throw new AppError('EMPTY_MESSAGE', 'Escribe un asunto antes de corregir el commit.')
+    this.#amend = null
+    const outcome = await this.#exclusive(() => runAmend(this.runner, this.repo, this.journal, { ...record, doubtful: [...this.#doubtful.values()] }, content, message, () => readState(this.runner, this.repo)))
+    this.#undo = null
+    return outcome
+  }
+
+  recoveryPoints(ctx: Context): Promise<RecoveryPoint[]> {
+    this.#seen(ctx)
+    return listPoints(this.runner, this.repo, this.journal)
+  }
+  /** Quita puntos que se han elegido y confirmado. Nunca se quita ninguno solo. */
+  forgetRecovery(ctx: Context, points: { id: string; oid: string }[]): Promise<{ count: number }> {
+    this.#seen(ctx)
+    return this.#exclusive(async () => ({ count: await forgetPoints(this.runner, this.repo, this.journal, points) }))
+  }
+
   // ── Conflictos ───────────────────────────────────────────────────────────
 
   #conflicted(state: RepoState, key: string): StatusEntry {
@@ -577,7 +626,7 @@ export class RepoSession {
       if (info.remaining > 0) throw new AppError('CONFLICTS', `Quedan ${info.remaining === 1 ? 'un archivo' : `${info.remaining} archivos`} por resolver.`)
       if (state.head.kind !== 'branch') throw new AppError('OPERATION_IN_PROGRESS', 'HEAD está separado de cualquier rama. Termina esta fusión con Git.')
       const unchanged = async (): Promise<boolean> => (await readMergeInfo(this.repo, state)).heads.join() === info.heads.join()
-      return commit(this.runner, this.repo, state, draft, message, { heads: info.heads, unchanged })
+      return commit(this.runner, this.repo, state, draft, message, { merge: { heads: info.heads, unchanged } })
     })
   }
 
@@ -732,6 +781,9 @@ export class RepoSession {
       return push(this.runner, this.repo, this.policy, state, record, options, () => {
         if (this.#sent.size >= 20) this.#sent.delete(this.#sent.keys().next().value!)
         this.#sent.set(planId, record)
+      }).catch((error: unknown) => {
+        if (error instanceof AppError && error.code === 'RESULT_UNKNOWN') this.#doubtful.set(planId, record.plan.oid)
+        throw error
       })
     })
   }
@@ -741,7 +793,10 @@ export class RepoSession {
     this.#assertOpen()
     const record = this.#sent.get(planId)
     if (!record) throw new AppError('NOT_FOUND', 'Ese envío no llegó a lanzarse o ya no está pendiente de comprobar.')
-    return checkPush(this.runner, this.repo, this.policy, record, options)
+    const check = await checkPush(this.runner, this.repo, this.policy, record, options)
+    // Solo «no está allí» quita la duda. Si llegó, este clon no lo sabrá hasta el próximo fetch.
+    if (check.published === false) this.#doubtful.delete(planId)
+    return check
   }
 }
 

@@ -10,8 +10,8 @@ import type { CommitFile } from '../../../../shared/types'
 const HEIGHT = 28
 
 /** Lista de archivos de un commit o de una comparación. Virtual, con teclado y con la posición conservada. */
-export function FileList({ name, kept, files, open, truncated, empty, onOpen, clashes, header }: {
-  name: string; kept: string; files: CommitFile[]; open: string | null; truncated: boolean; empty: string; onOpen: (path: string | null) => void; clashes?: ReadonlySet<string>; header?: ReactNode
+export function FileList({ name, kept, files, open, truncated, empty, onOpen, clashes, tagged, header }: {
+  name: string; kept: string; files: CommitFile[]; open: string | null; truncated: boolean; empty: string; onOpen: (path: string | null) => void; clashes?: ReadonlySet<string>; /** Archivos que llevan una etiqueta, y cuál. */ tagged?: { paths: ReadonlySet<string>; label: string }; header?: ReactNode
 }) {
   const [cursor, setCursor] = useKept(`${kept}:cursor`, 0)
   const scroller = useRef<HTMLDivElement>(null)
@@ -42,14 +42,14 @@ export function FileList({ name, kept, files, open, truncated, empty, onOpen, cl
         <div style={{ height: virtual.getTotalSize() }} className="relative">
           {virtual.getVirtualItems().map((v) => {
             const file = files[v.index]!
-            return <FileItem key={v.key} id={id(v.index)} file={file} top={v.start} open={file.path === open} active={v.index === at && open === null} clash={clashes?.has(file.path) ?? false} onOpen={() => { setCursor(v.index); onOpen(file.path) }} />
+            return <FileItem key={v.key} id={id(v.index)} file={file} top={v.start} open={file.path === open} active={v.index === at && open === null} clash={clashes?.has(file.path) ?? false} tag={tagged?.paths.has(file.path) ? tagged.label : null} onOpen={() => { setCursor(v.index); onOpen(file.path) }} />
           })}
         </div>
       </div>
     </div>
   )
 }
-function FileItem({ id, file, top, open, active, clash, onOpen }: { id: string; file: CommitFile; top: number; open: boolean; active: boolean; clash: boolean; onOpen: () => void }) {
+function FileItem({ id, file, top, open, active, clash, tag, onOpen }: { id: string; file: CommitFile; top: number; open: boolean; active: boolean; clash: boolean; tag: string | null; onOpen: () => void }) {
   const { dir, name } = splitPath(file.path)
   return (
     <div id={id} role="option" aria-selected={open} title={file.origPath ? `${file.origPath} → ${file.path}` : file.path} onClick={onOpen}
@@ -58,6 +58,7 @@ function FileItem({ id, file, top, open, active, clash, onOpen }: { id: string; 
       <span className="flex min-w-0 flex-1 items-baseline"><span className="max-w-full shrink-0 truncate">{visibleName(name)}</span>{(dir || file.origPath) && <span className="ml-2 min-w-0 truncate text-[12px] text-fg-3">{file.origPath ? `antes ${visibleName(file.origPath)}` : visibleName(dir.replace(/\/$/, ''))}</span>}</span>
       <span className="sr-only">, {STATUS_LABEL[file.status]}{clash ? ', chocaría' : ''}</span>
       {clash && <span title="Chocaría al fusionar" className="flex shrink-0 items-center text-warn"><GitMerge size={13} aria-hidden /></span>}
+      {tag && <span className="shrink-0 rounded-sm border border-accent/60 px-1 text-[11px] leading-4 text-accent">{tag}</span>}
       <span className="shrink-0 text-[12px]">{file.additions === null ? <span className="text-fg-3">binario</span> : <><span className={file.additions ? 'text-add' : 'text-fg-3'}>+{file.additions}</span> <span className={file.deletions ? 'text-del' : 'text-fg-3'}>−{file.deletions}</span></>}</span>
     </div>
   )

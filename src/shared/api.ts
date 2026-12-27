@@ -98,6 +98,12 @@ export const requestSchemas = {
   planAbort: z.tuple([context]),
   confirmAbort: z.tuple([id, id]),
 
+  planAmend: z.tuple([context]),
+  readAmendDiff: z.tuple([context, id, z.enum(['message', 'staged']), text(32_768)]),
+  confirmAmend: z.tuple([id, id, z.enum(['message', 'staged']), text(100_000)]),
+  recoveryPoints: z.tuple([context]),
+  forgetRecovery: z.tuple([context, z.array(z.strictObject({ id: text(80), oid })).min(1).max(500)]),
+
   createBranch: z.tuple([context, text(250), oid.nullable(), z.boolean()]),
   switchBranch: z.tuple([context, ref]),
   planStash: z.tuple([context]),
@@ -205,6 +211,11 @@ export interface MethodResults {
   confirmMerge: T.MergeOutcome
   planAbort: T.AbortPlan
   confirmAbort: T.AbortOutcome
+  planAmend: T.AmendPlan
+  readAmendDiff: T.DiffDoc
+  confirmAmend: T.AmendOutcome
+  recoveryPoints: T.RecoveryPoint[]
+  forgetRecovery: { count: number }
   createBranch: { name: string }
   switchBranch: { name: string }
   planStash: T.StashPlan

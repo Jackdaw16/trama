@@ -9,6 +9,7 @@ import { buildGitEnv } from '../../src/main/git/env'
 import { GitRunner } from '../../src/main/git/exec'
 import { locateGit } from '../../src/main/git/locate'
 import { KeyedMutex } from '../../src/main/git/mutex'
+import { MemoryJournal, type RecoveryJournal } from '../../src/main/git/recovery'
 import { openRepo } from '../../src/main/git/repo'
 import { RepoSession } from '../../src/main/git/session'
 
@@ -85,9 +86,9 @@ export class Sandbox {
   runner(allowProtocol = 'file'): GitRunner {
     return new GitRunner({ executable: this.executable, env: buildGitEnv(this.env, { allowProtocol }) })
   }
-  async open(dir: string, runner = this.runner()): Promise<RepoSession> {
+  async open(dir: string, runner = this.runner(), journal: RecoveryJournal = new MemoryJournal()): Promise<RepoSession> {
     const repo = await openRepo(runner, dir)
-    const session = new RepoSession(runner, repo, new KeyedMutex(), { allowLocal: true }, { snapshot: (s) => this.snapshots.push(s), lost: () => undefined })
+    const session = new RepoSession(runner, repo, new KeyedMutex(), { allowLocal: true }, { snapshot: (s) => this.snapshots.push(s), lost: () => undefined }, journal)
     this.sessions.push(session)
     await session.refresh()
     return session

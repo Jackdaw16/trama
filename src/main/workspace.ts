@@ -11,6 +11,7 @@ import { buildGitEnv } from './git/env'
 import { GitRunner } from './git/exec'
 import { locateGit } from './git/locate'
 import { KeyedMutex } from './git/mutex'
+import type { RecoveryJournal } from './git/recovery'
 import type { TransportOptions, TransportPolicy } from './git/remotes'
 import { openRepo, pathIdentity, probableRoot, realPath, sameIdentity } from './git/repo'
 import { RepoSession } from './git/session'
@@ -39,6 +40,8 @@ export interface WorkspaceOptions {
   azure?: { locate: () => AzLocation; repoOf?: (url: string) => AzureRepo | null }
   /** Carpeta de la última lista de tareas de cada origen. */
   taskCacheDir: string
+  /** Qué pasó en cada punto de recuperación. */
+  recovery: RecoveryJournal
   emit: (event: AppEvent) => void
 }
 
@@ -174,7 +177,7 @@ export class Workspace {
     const session = new RepoSession(runner, repo, this.#mutex, this.#options.policy, {
       snapshot: (snapshot) => this.#options.emit({ type: 'snapshot', snapshot }),
       lost: (repoId, error) => this.#options.emit({ type: 'repo-lost', repoId, error: { code: error.code, message: error.message } })
-    })
+    }, this.#options.recovery)
     let snapshot
     try {
       snapshot = await session.refresh()

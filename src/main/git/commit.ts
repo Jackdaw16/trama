@@ -59,12 +59,12 @@ const REF_WAIT = '15000'
  * Ejecuta `git commit` con HEAD retenida hasta que Git la ha leído. Desde ahí es el propio Git quien exige que la rama
  * siga donde estaba, por mucho que tarden los hooks. La señal es su traza: Git lee HEAD antes que el índice.
  */
-async function launch(runner: GitRunner, repo: Repo, draft: IndexDraft, message: string, moves: string, release: () => Promise<void>): Promise<GitResult> {
+async function launch(runner: GitRunner, repo: Repo, draft: IndexDraft, options: string[], message: string, moves: string, release: () => Promise<void>): Promise<GitResult> {
   const trace = draft.scratch('traza')
   const config = [['core.filesRefLockTimeout', REF_WAIT], ['reftable.lockTimeout', REF_WAIT], ['maintenance.auto', 'false']] as const
   let over = false
   const running = runner.run({
-    cwd: repo.root, kind: 'write', args: ['commit', '-F', '-'], stdin: Buffer.from(message, 'utf8'),
+    cwd: repo.root, kind: 'write', args: ['commit', ...options, '-F', '-'], stdin: Buffer.from(message, 'utf8'),
     env: {
       ...draft.env, GIT_TRACE2_PERF: trace, GIT_TRACE2_PERF_BRIEF: '1', GIT_TRACE_REFS: moves, GIT_CONFIG_COUNT: String(config.length),
       ...Object.fromEntries(config.flatMap(([key, value], i) => [[`GIT_CONFIG_KEY_${i}`, key], [`GIT_CONFIG_VALUE_${i}`, value]]))
@@ -87,17 +87,19 @@ async function launch(runner: GitRunner, repo: Repo, draft: IndexDraft, message:
  * en el commit, se avisa y después se lleva al índice real.
  * `merge.heads`: los otros padres cuando se termina una fusión. Entonces puede no haber nada distinto de HEAD.
  * `merge.expected`: árbol que se revisó cuando la fusión y su commit son un solo paso. Si Git ha llegado a otro, no se confirma.
+ * `amend`: el commit nuevo ocupa el sitio del último, con sus mismos padres. Con `onlyMessage`, el borrador es `ofCommit`.
  */
 export interface MergeCommit { heads: string[]; unchanged: () => Promise<boolean>; expected?: string }
+export interface AmendCommit { parents: string[]; onlyMessage: boolean }
 export async function commit(
-  runner: GitRunner, repo: Repo, state: RepoState, draft: IndexDraft, message: string, merge?: MergeCommit
+  runner: GitRunner, repo: Repo, state: RepoState, draft: IndexDraft, message: string, { merge, amend }: { merge?: MergeCommit; amend?: AmendCommit } = {}
 ): Promise<CommitOutcome> {
   if (message.trim() === '') throw new AppError('EMPTY_MESSAGE', 'Escribe un asunto antes de confirmar.')
   if (message.includes('\0')) throw new AppError('BAD_REQUEST', 'El mensaje contiene caracteres no permitidos.')
   if (state.head.kind === 'detached')
     throw new AppError('OPERATION_IN_PROGRESS', 'HEAD está separado de cualquier rama. Crea una rama antes de confirmar.')
-  const staged = state.status.entries.filter((e) => e.x !== '.' && e.type !== 'untracked')
-  if (staged.length === 0 && !merge) throw new AppError('NOTHING_STAGED', 'No hay cambios preparados.')
+  const staged = amend?.onlyMessage ? [] : state.status.entries.filter((e) => e.x !== '.' && e.type !== 'untracked')
+  if (staged.length === 0 && !merge && !amend) throw new AppError('NOTHING_STAGED', 'No hay cambios preparados.')
   const gitlink = staged.find(isGitlinkStaged)
   if (gitlink) throw new AppError('UNSUPPORTED_FILE', `${gitlink.path} es un submódulo preparado. Trama v1 no confirma submódulos; hazlo con Git.`)
 
@@ -115,13 +117,14 @@ export async function commit(
     // Última mirada, con la rama ya quieta. Lo que llegue después no se confirma: Git no lo ve.
     if (!(await draft.untouched())) throw stale()
     if (merge && !(await merge.unchanged())) throw new AppError('STALE_STATE', 'La fusión ha cambiado o se ha cancelado desde otro programa. No se ha creado ningún commit.')
-    result = await launch(runner, repo, draft, message, moves, release)
+    // Un commit vacío también puede tener una errata. Sin tocar el contenido, no lo vacía nadie.
+    result = await launch(runner, repo, draft, amend ? ['--amend', ...(amend.onlyMessage ? ['--allow-empty'] : [])] : [], message, moves, release)
   } finally {
     await release()
   }
   if (result.code !== 0) {
-    // Git conserva en el índice lo que un hook prepara antes de negarse.
-    await draft.settle().catch(() => null)
+    // Git conserva en el índice lo que un hook prepara antes de negarse. Aparte de lo preparado, no: ahí no se toca nada.
+    if (!draft.apart) await draft.settle().catch(() => null)
     // Git ha exigido que la rama siguiera donde la leyó, y ya no estaba. Es la garantía funcionando, no un fallo del commit.
     if (/cannot lock ref .*(is at \S+ but expected|reference already exists|unable to resolve)/i.test(result.stderr) && (await readHead(runner, repo))?.oid !== parent)
       throw new AppError('STALE_STATE', 'Otro programa ha confirmado en esta rama mientras se creaba tu commit. El tuyo no se ha creado; revisa el estado y repite.', { detail: result.stderr.trim().slice(0, 2000) })
@@ -131,7 +134,7 @@ export async function commit(
     throw error
   }
   try {
-    return await confirmLanding(runner, repo, draft, { branch: state.head.branch, parent, expected, heads: merge?.heads ?? [], message, moves, output: result.stdout.toString('utf8') })
+    return await confirmLanding(runner, repo, draft, { branch: state.head.branch, before: parent, parents: amend?.parents ?? null, expected, heads: merge?.heads ?? [], message, moves, output: result.stdout.toString('utf8') })
   } catch (error) {
     // El commit ya existe. Que falle una lectura posterior no puede sonar a que no se ha creado.
     if (error instanceof AppError && error.code === 'RESULT_UNKNOWN') throw await withPending(runner, repo, error)
@@ -176,15 +179,16 @@ async function withPending(runner: GitRunner, repo: Repo, error: AppError): Prom
   })
 }
 
-interface Launched { branch: string; parent: string | null; expected: Buffer; heads: string[]; message: string; moves: string; output: string }
+/** `before`: dónde estaba la rama. `parents`: los que tiene que conservar un commit que sustituye a otro; null si va encima. */
+interface Launched { branch: string; before: string | null; parents: string[] | null; expected: Buffer; heads: string[]; message: string; moves: string; output: string }
 
 /** Comprueba en las referencias que el commit recién creado está en la rama revisada, y qué lleva de verdad. */
-async function confirmLanding(runner: GitRunner, repo: Repo, draft: IndexDraft, { branch, parent, expected, heads, message, moves, output }: Launched): Promise<CommitOutcome> {
+async function confirmLanding(runner: GitRunner, repo: Repo, draft: IndexDraft, { branch, before, parents, expected, heads, message, moves, output }: Launched): Promise<CommitOutcome> {
   const ref = `refs/heads/${branch}`
   // De esta línea solo vale el OID. El nombre de rama que la acompaña es el de HEAD al imprimirla, no el de donde se escribió.
   const printed = /^\[.+? ([0-9a-f]{4,64})\] /.exec(output)?.[1]
   const own = await readCommit(runner, repo, printed ?? 'HEAD')
-  const fits = (c: Commit | null): c is Commit => c !== null && c.oid !== parent && (c.parents[0] ?? null) === parent && heads.every((h) => c.parents.includes(h))
+  const fits = (c: Commit | null): c is Commit => c !== null && c.oid !== before && (parents ? c.parents.join() === parents.join() : (c.parents[0] ?? null) === before && heads.every((h) => c.parents.includes(h)))
   if (!fits(own) || (printed && !own.oid.startsWith(printed))) {
     await reconcile(runner, repo, draft).catch(() => undefined)
     throw new AppError('RESULT_UNKNOWN', 'Git ha terminado sin error, pero no se encuentra el commit esperado: otro programa ha movido la rama a la vez. Mira el historial antes de repetir.', { ...(own && printed ? { commit: own.oid } : {}) })
@@ -206,7 +210,7 @@ async function confirmLanding(runner: GitRunner, repo: Repo, draft: IndexDraft, 
 
   const actual = await runner.run({
     cwd: repo.root, quiet: true,
-    args: ['diff-tree', ...(parent === null ? ['--root', '--no-commit-id', ...RAW, made.oid] : ['--no-commit-id', ...RAW, parent, made.oid]), '--']
+    args: ['diff-tree', ...(before === null ? ['--root', '--no-commit-id', ...RAW, made.oid] : ['--no-commit-id', ...RAW, before, made.oid]), '--']
   })
   const carried = new Set(splitNul(actual.stdout).filter((_, i) => i % 2 === 1).map((p) => p.toString('utf8')))
   const gone = await stagedDeletions(runner, repo, left ?? []).catch(() => new Set<string>())

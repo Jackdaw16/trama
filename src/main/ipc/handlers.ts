@@ -137,6 +137,12 @@ export function createHandlers(workspace: Workspace, store: PreferenceStore, des
     planAbort: (ctx) => at(ctx).planAbort(ctx),
     confirmAbort: (repoId, planId) => workspace.session(repoId).confirmAbort(planId),
 
+    planAmend: (ctx) => at(ctx).planAmend(ctx),
+    readAmendDiff: (ctx, planId, content, path) => at(ctx).readAmendDiff(ctx, planId, content, path),
+    confirmAmend: (repoId, planId, content, message) => workspace.session(repoId).confirmAmend(planId, content, message),
+    recoveryPoints: (ctx) => at(ctx).recoveryPoints(ctx),
+    forgetRecovery: (ctx, points) => at(ctx).forgetRecovery(ctx, points),
+
     createBranch: (ctx, name, start, switchTo) => at(ctx).createBranch(ctx, name, start, switchTo),
     switchBranch: (ctx, ref) => at(ctx).switchBranch(ctx, ref),
     planStash: (ctx) => at(ctx).planStash(ctx),

@@ -1,4 +1,4 @@
-import { Copy, GitBranchPlus, GitCompareArrows } from 'lucide-react'
+import { Copy, GitBranchPlus, GitCompareArrows, Pencil } from 'lucide-react'
 import { useMemo } from 'react'
 import { Button } from '@/components/ui/button'
 import { Popover, Tip } from '@/components/ui/overlays'
@@ -54,6 +54,7 @@ export function CommitPanel() {
         </dl>
         <div className="mt-3 flex flex-wrap gap-1.5">
           {head && !isHead && <Button size="sm" onClick={() => void startCompare(tab, head, refs[0] && refs[0].kind !== 'tag' ? { end: refs[0].key, label: refs[0].label, kind: refs[0].kind } : commitEnd(selected))}><GitCompareArrows size={14} /> Qué aporta a {snapshot.head.kind === 'branch' ? <span className="max-w-32 truncate">{snapshot.head.branch}</span> : 'HEAD'}</Button>}
+          {isHead && snapshot.head.kind === 'branch' && <Button size="sm" aria-disabled={blocked} title={snapshot.blocked ?? undefined} onClick={() => { if (!blocked) openDialog(tab, { kind: 'amend' }) }}><Pencil size={13} /> Corregir…</Button>}
           <Button size="sm" aria-disabled={blocked} title={snapshot.blocked ?? undefined} onClick={() => { if (!blocked) openDialog(tab, { kind: 'branch', start: selected, label: shortOid(selected) }) }}><GitBranchPlus size={14} /> Crear rama aquí</Button>
         </div>
       </div>

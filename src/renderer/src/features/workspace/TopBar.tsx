@@ -62,7 +62,7 @@ function Sync({ compact }: { compact: boolean }) {
   const steps: Record<Exclude<Step, 'diverged'>, { icon: LucideIcon; label: string; tip: string }> = {
     fetch: { icon: CloudDownload, label: 'Fetch', tip: `Consulta el remoto sin tocar tu rama. ${seen}` },
     pull: { icon: ArrowDownToLine, label: 'Pull', tip: `Avanza la rama, solo si no ha divergido. ${follows}${seen}` },
-    push: count > 0 ? { icon: ArrowUpFromLine, label: 'Push', tip: `Revisa y publica la rama. ${follows}${seen}` } : { icon: CloudUpload, label: 'Publicar', tip: `La rama no está en el remoto. Revisa dónde irá antes de enviarla. ${seen}` }
+    push: count > 0 ? { icon: ArrowUpFromLine, label: 'Push', tip: `Revisa y publica la rama. ${follows}${seen}` } : { icon: CloudUpload, label: 'Publicar', tip: `${upstream ? `Seguía a ${upstream.name}, que ya no existe aquí.` : 'La rama no sigue a ninguna del remoto.'} Verás dónde irá antes de enviarla. ${seen}` }
   }
   const item = (kind: Exclude<Step, 'diverged'>, label: string, note: string) => {
     const Icon = steps[kind].icon

@@ -1,7 +1,7 @@
-import { CircleAlert, CircleCheck, CircleDashed, GitBranch, Info, Sparkles, TriangleAlert, X } from 'lucide-react'
+import { ChevronDown, CircleAlert, CircleCheck, CircleDashed, GitBranch, Info, LifeBuoy, Pencil, Sparkles, TriangleAlert, X } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Button } from '@/components/ui/button'
-import { Tip } from '@/components/ui/overlays'
+import { Menu, MenuContent, MenuItem, MenuTrigger, Tip } from '@/components/ui/overlays'
 import { call } from '@/lib/api'
 import { cn, formatNumber, plural } from '@/lib/utils'
 import { commitRemarks } from '@/lib/resolution'
@@ -64,11 +64,20 @@ export function Composer({ staged, hiddenStaged }: { staged: FileRow[]; hiddenSt
         {report && staged.length > 0 && <Preflight report={report} files={snapshot.files} />}
         {hiddenStaged > 0 && <p className="mt-1.5 text-[12px] text-warn">El filtro oculta {plural(hiddenStaged, 'archivo preparado', 'archivos preparados')} que también se confirmará{hiddenStaged === 1 ? '' : 'n'}.</p>}
       </div>
-      <Tip content={reason ?? 'Crea el commit con lo preparado'} {...(reason ? {} : { keys: 'Ctrl Intro' })} side="top">
-        <Button type="submit" variant="primary" className="mt-2 h-8.5 w-full" aria-disabled={reason !== null || busy !== null} loading={busy === 'Confirmando'}>
-          <span className="truncate">{staged.length === 0 ? 'Confirmar' : `Confirmar ${plural(staged.length, 'archivo', 'archivos')}`}{branch ? ` en ${branch}` : ''}</span>
-        </Button>
-      </Tip>
+      <div className="mt-2 flex">
+        <Tip content={reason ?? 'Crea el commit con lo preparado'} {...(reason ? {} : { keys: 'Ctrl Intro' })} side="top">
+          <Button type="submit" variant="primary" className="h-8.5 min-w-0 flex-1 shrink rounded-r-none" aria-disabled={reason !== null || busy !== null} loading={busy === 'Confirmando'}>
+            <span className="truncate">{staged.length === 0 ? 'Confirmar' : `Confirmar ${plural(staged.length, 'archivo', 'archivos')}`}{branch ? ` en ${branch}` : ''}</span>
+          </Button>
+        </Tip>
+        <Menu>
+          <MenuTrigger asChild><Button size="icon" aria-label="Más sobre el commit" title="Más sobre el commit" className="ml-px h-8.5 w-7 rounded-l-none"><ChevronDown size={14} /></Button></MenuTrigger>
+          <MenuContent align="end" side="top">
+            <MenuItem disabled={snapshot.blocked !== null || snapshot.head.kind !== 'branch'} onSelect={() => openDialog(tab, { kind: 'amend' })}><Pencil size={14} />Corregir el último commit…</MenuItem>
+            <MenuItem onSelect={() => openDialog(tab, { kind: 'recovery' })}><LifeBuoy size={14} />Puntos de recuperación…</MenuItem>
+          </MenuContent>
+        </Menu>
+      </div>
     </form>
   )
 }
