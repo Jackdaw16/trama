@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type { WorktreeInfo, WorktreeRemoval, WorktreeStart } from '../../shared/types'
 import { AppError } from './app-error'
 import { validateBranchName } from './branches'
@@ -40,7 +40,11 @@ async function listed(runner: GitRunner, repo: Repo): Promise<Listed[]> {
 }
 /** Solo qué carpetas hay, sin mirar dentro. */
 export const listFolders = async (runner: GitRunner, repo: Repo): Promise<{ path: string; missing: boolean }[]> => (await listed(runner, repo)).map((w) => ({ path: real(w.path), missing: w.missing }))
-const real = (path: string): string => { try { return realPath(path) } catch { return path } }
+/**
+ * Git escribe las rutas a su manera: en Windows, con `/`. Si la carpeta ya no está no se puede preguntar por ella, pero sí por la
+ * que la contenía: así una ruta se escribe igual antes y después de borrar la carpeta, y se sigue reconociendo.
+ */
+const real = (path: string): string => { try { return realPath(path) } catch { const up = dirname(path); return up === path ? path : join(real(up), basename(path)) } }
 /** Lo justo de otra carpeta para preguntar por su operación en curso. */
 async function elsewhere(runner: GitRunner, repo: Repo, root: string): Promise<Repo | null> {
   const r = await runner.run({ cwd: root, quiet: true, args: ['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'] }).catch(() => null)
@@ -91,7 +95,8 @@ export async function createWorktree(runner: GitRunner, repo: Repo, state: RepoS
   return realPath(target)
 }
 
-export interface WorktreeRecord { plan: WorktreeRemoval; createdAt: number; oid: string | null; key: string }
+/** `listed`: la ruta tal como la escribe Git, para nombrársela igual. */
+export interface WorktreeRecord { plan: WorktreeRemoval; createdAt: number; oid: string | null; key: string; listed: string }
 /** Qué hay en esa carpeta que no esté en ningún otro sitio. `open`: las que Trama tiene en una pestaña. */
 export async function planRemoval(runner: GitRunner, repo: Repo, state: RepoState, path: string, open: ReadonlySet<string>, planId: string): Promise<WorktreeRecord> {
   const list = await listed(runner, repo)
@@ -99,7 +104,7 @@ export async function planRemoval(runner: GitRunner, repo: Repo, state: RepoStat
   const w = list[at]
   if (!w) throw new AppError('NOT_FOUND', 'Ese worktree ya no está en la lista.')
   const plan: WorktreeRemoval = { planId: null, path, branch: w.branch, missing: w.missing || !existsSync(path), stop: null, notes: [], ignored: [], alone: null }
-  const record: WorktreeRecord = { plan, createdAt: Date.now(), oid: w.oid, key: '' }
+  const record: WorktreeRecord = { plan, createdAt: Date.now(), oid: w.oid, key: '', listed: w.path }
   const stop = (why: string): WorktreeRecord => { plan.stop = why; return record }
   if (at === 0) return stop('Es la carpeta original del repositorio. Git no deja retirarla.')
   if (path === repo.root) return stop('Es la carpeta de esta pestaña. Ábrelo desde otra para retirarla.')
@@ -136,7 +141,7 @@ export async function runRemoval(runner: GitRunner, repo: Repo, journal: Recover
   if (now.oid !== record.oid || now.plan.branch !== plan.branch || now.key !== record.key) throw new AppError('STALE_STATE', 'Esa carpeta ha cambiado desde que lo revisaste. No se ha retirado: míralo otra vez.')
   const point = plan.alone ? await savePoint(runner, repo, journal, { operation: 'worktree', branch: plan.path.split(/[\\/]/).at(-1)!, before: plan.alone }) : null
   // Sin `--force`: si en este momento aparece algo sin guardar, Git se niega.
-  const r = await runner.run({ cwd: repo.root, kind: 'write', args: ['worktree', 'remove', '--', plan.path] })
+  const r = await runner.run({ cwd: repo.root, kind: 'write', args: ['worktree', 'remove', '--', now.listed] })
   if (r.code !== 0) {
     if (point) await dropUnused(runner, repo, journal, point).catch(() => undefined)
     throw classifyFailure(r, existsSync(join(plan.path, '.git')) ? 'Git no ha podido retirar la carpeta. Sigue donde estaba.' : 'Git ha olvidado el worktree, pero no ha podido borrar todos sus archivos. Mira qué queda en la carpeta.')

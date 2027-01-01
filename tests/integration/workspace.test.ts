@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { matches } from '../../src/main/git/guards'
@@ -51,6 +51,13 @@ describe('worktrees', () => {
   it('una carpeta que se borró a mano se olvida, y ni la original ni una ajena se retiran o se abren', async () => {
     const d = repo(); const one = await open(d); chosen = box.base; const home = (await api.chooseWorktreeParent())!; const { path } = await api.createWorktree(at(one), home.token, 'suelta', { kind: 'detached', start: box.git(d, 'rev-parse', 'HEAD').trim() }); const { rmSync } = await import('node:fs'); rmSync(path, { recursive: true }); expect((await api.worktrees(at(one)))[1]).toMatchObject({ missing: true }); const plan = await api.planWorktreeRemoval(at(one), path); expect(plan.missing).toBe(true); await api.confirmWorktreeRemoval(one.repoId, plan.planId!); expect(await api.worktrees(at(one))).toHaveLength(1)
     expect((await api.planWorktreeRemoval(at(one), realPath(d))).stop).toContain('original'); const other = repo('ajeno'); expect((await failure(Promise.resolve(api.openWorktree(at(one), realPath(other))))).code).toBe('NOT_FOUND'); expect((await failure(Promise.resolve(api.createWorktree(at(one), home.token, '../fuera', { kind: 'new', name: 'z', start: 'refs/heads/main' })))).code).toBe('INVALID_FOLDER'); expect((await failure(Promise.resolve().then(() => api.createWorktree(at(one), 'inventado', 'w', { kind: 'new', name: 'z', start: 'refs/heads/main' })))).code).toBe('INVALID_FOLDER')
+  })
+  it('una carpeta borrada se reconoce aunque Git escriba su ruta de otra manera', async () => {
+    // Git guarda la ruta que se le dio. Si por el camino hay un enlace, o las barras son otras como en Windows, no es la de Trama.
+    const d = repo(); const one = await open(d); const site = join(box.base, 'sitio'); mkdirSync(site); chosen = site; const home = (await api.chooseWorktreeParent())!; await api.createWorktree(at(one), home.token, 'suelta', { kind: 'new', name: 'feat/suelta', start: 'refs/heads/main' })
+    const moved = join(box.base, 'otro-sitio'); renameSync(site, moved); symlinkSync(moved, site, 'junction'); await ws.session(one.repoId).refresh()
+    const seen = (await api.worktrees(at(one))).find((w) => w.name === 'suelta')!; expect(seen).toMatchObject({ path: realPath(join(moved, 'suelta')), missing: false })
+    rmSync(seen.path, { recursive: true }); const plan = await api.planWorktreeRemoval(at(one), seen.path); expect(plan).toMatchObject({ missing: true, stop: null }); await api.confirmWorktreeRemoval(one.repoId, plan.planId!); expect(box.git(d, 'worktree', 'list').trim().split('\n')).toHaveLength(1)
   })
 })
 
