@@ -5,6 +5,7 @@ import { Field } from '@/components/ui/form'
 import { Dialog, Tip } from '@/components/ui/overlays'
 import { call, toInfo } from '@/lib/api'
 import { useDelayed, useKept } from '@/lib/hooks'
+import { mergeOutlook } from '@/lib/outlook'
 import { PENDING, pendingOf } from '@/lib/pending'
 import { cn, plural, shortOid, stashTitle, visibleName } from '@/lib/utils'
 import { act, explain, show } from '@/state/app'
@@ -12,7 +13,8 @@ import { startCompare } from '@/state/compare'
 import { confirmMerge, openMerge } from '@/state/integrate'
 import { closeDialog, notify, openDialog, useRepoTab, useSnapshot, useTab, type End, type Route, type TabDialog } from '@/state/store'
 import type { ErrorInfo } from '../../../../shared/errors'
-import type { AbortPlan, CompareFiles, MergePlan, MergeStop, RevertStop } from '../../../../shared/types'
+import type { AbortPlan, CompareFiles, MergePlan, MergeStop, CopyStop, RebaseStop, RevertStop } from '../../../../shared/types'
+import { Outlook } from './Outlook'
 import { ThreadProgress } from '../workspace/ThreadProgress'
 
 export const Warn = ({ children }: { children: ReactNode }) => <div className="mt-2.5 flex gap-2 text-pretty text-warn"><TriangleAlert size={15} className="mt-0.5 shrink-0" aria-hidden /><div className="min-w-0 flex-1">{children}</div></div>
@@ -37,7 +39,7 @@ export function RouteBar({ route, oids, note, onTarget, onSwap }: { route: Route
 /** Revisión de una fusión local. Lo que se confirma es exactamente lo que se ve: si algo se mueve, se vuelve a pedir. */
 export function MergeDialog({ route, via }: { route: Route; via?: End | undefined }) {
   const tab = useRepoTab()
-  const { generation, head } = useSnapshot()
+  const { generation, head, counts } = useSnapshot()
   const busy = useTab((s) => s.busy)
   const [plan, setPlan] = useState<MergePlan | null>(null)
   const [error, setError] = useState<ErrorInfo | null>(null)
@@ -91,6 +93,7 @@ export function MergeDialog({ route, via }: { route: Route; via?: End | undefine
         {plan.stops.map((s) => <Stop key={s.code} stop={s} back={{ kind: 'merge', route, ...(via ? { via } : {}) }} />)}
         {plan.notes.map((n) => <Warn key={n}>{n}</Warn>)}
         {plan.files && plan.commits.total > 0 && <Contents plan={plan} files={plan.files} />}
+        <Outlook of={mergeOutlook(plan, counts)}><p className="code selectable mt-1 break-all">git merge {plan.kind === 'fast-forward' ? '--ff-only' : '--no-ff'} {source.label}</p></Outlook>
         {plan.kind === 'merge' && plan.planId && <div className="mt-3.5 -mb-3"><Field label="Mensaje de la fusión">{(p) => <textarea {...p} value={text} onChange={(e) => setMessage(e.target.value)} rows={2} maxLength={19_000} spellCheck={false} className="block max-h-32 w-full resize-none rounded-md border border-line-strong bg-base px-2.5 py-1.5 outline-none [field-sizing:content] focus-visible:border-accent" />}</Field></div>}
       </>}
     </Dialog>
@@ -112,7 +115,7 @@ function Verdict({ plan }: { plan: MergePlan }) {
 }
 
 /** Un impedimento y, si se arregla desde aquí, cómo. `back`: la revisión a la que se vuelve después. */
-export function Stop({ stop, back }: { stop: MergeStop | RevertStop; back: TabDialog }) {
+export function Stop({ stop, back }: { stop: MergeStop | RevertStop | CopyStop | RebaseStop; back: TabDialog }) {
   const tab = useRepoTab()
   const { counts } = useSnapshot()
   const files = stop.files ?? []

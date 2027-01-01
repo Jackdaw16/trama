@@ -4,7 +4,7 @@ import { delimiter, join } from 'node:path'
 import type { CommitFile, CompareCommits, CompareEnd, CompareFiles, Comparison, ConflictRegion, ForecastConflict, MergeForecast } from '../../shared/types'
 import { AppError } from './app-error'
 import { classifyFailure } from './classify'
-import { decodeText, listArgs } from './diff'
+import { decodeText, emptyTree, listArgs } from './diff'
 import type { GitResult, GitRunner } from './exec'
 import { decodePath, splitNul } from './nul-split'
 import { LOG_FORMAT, LogParser } from './parse-log'
@@ -125,18 +125,47 @@ export interface Simulated {
  * el antepasado común. Revertir es justo eso: ir hacia el padre de un commit partiendo de él.
  */
 export async function simulateMerge<T>(runner: GitRunner, repo: Repo, target: string, source: string, read: (result: Simulated) => Promise<T>, signal?: AbortSignal, base?: string): Promise<T> {
+  return withScratch(repo, async (env) => read({ ...(await mergeTrees(runner, repo, env, target, source, signal, base)), env }))
+}
+
+/** Un almacén aparte para lo que se calcula sin querer guardarlo. Lee del repositorio y escribe solo en él. Se borra al volver. */
+export async function withScratch<T>(repo: Repo, task: (env: Record<string, string>) => Promise<T>): Promise<T> {
   const scratch = await mkdtemp(join(tmpdir(), 'trama-forecast-'))
-  const env = { GIT_OBJECT_DIRECTORY: scratch, GIT_ALTERNATE_OBJECT_DIRECTORIES: quoteAlternate(repo.objectsDir) }
   try {
-    const result = await runner.run({
-      cwd: repo.root, ...(signal ? { signal } : {}), env, args: ['-c', 'merge.conflictStyle=zdiff3', 'merge-tree', '--write-tree', '-z', '--messages', ...(base ? [`--merge-base=${base}`] : []), target, source]
-    })
-    if (result.code !== 0 && result.code !== 1) throw failure(repo, result, base ? 'Git no ha podido simular la reversión.' : 'Git no ha podido simular la fusión.')
-    const parsed = parseMergeTree(result.stdout)
-    return await read({ ...parsed, paths: result.code === 0 ? [] : parsed.paths, env })
+    return await task({ GIT_OBJECT_DIRECTORY: scratch, GIT_ALTERNATE_OBJECT_DIRECTORIES: quoteAlternate(repo.objectsDir) })
   } finally {
     await rm(scratch, { recursive: true, force: true })
   }
+}
+
+/** Una fusión de tres versiones calculada en `env`. Con `base`, los dos lados pueden ser árboles sueltos. */
+export async function mergeTrees(runner: GitRunner, repo: Repo, env: Record<string, string>, target: string, source: string, signal?: AbortSignal, base?: string): Promise<Omit<Simulated, 'env'>> {
+  const result = await runner.run({
+    cwd: repo.root, ...(signal ? { signal } : {}), env, args: ['-c', 'merge.conflictStyle=zdiff3', 'merge-tree', '--write-tree', '-z', '--messages', ...(base ? [`--merge-base=${base}`] : []), target, source]
+  })
+  if (result.code !== 0 && result.code !== 1) throw failure(repo, result, 'Git no ha podido simular el resultado.')
+  const parsed = parseMergeTree(result.stdout)
+  return { ...parsed, paths: result.code === 0 ? [] : parsed.paths }
+}
+
+export interface Replayed { oid: string; status: 'clean' | 'conflict' | 'empty' | 'unknown'; paths: string[]; /** Árbol después de este paso. null si no se puede saber. */ tree: string | null }
+/**
+ * Qué pasaría al aplicar estos commits, uno tras otro, sobre `onto`. Detrás de un conflicto ya no se puede saber nada: depende
+ * de cómo se resuelva. Un commit que no cambia nada está ya dentro.
+ */
+export async function replay(runner: GitRunner, repo: Repo, env: Record<string, string>, onto: string, steps: { oid: string; parent: string | null }[], signal?: AbortSignal): Promise<{ steps: Replayed[]; tree: string }> {
+  const treeOf = async (at: string): Promise<string> => text(await runner.run({ cwd: repo.root, quiet: true, env, args: ['rev-parse', '--verify', `${at}^{tree}`] })).trim()
+  let tree = await treeOf(onto)
+  let lost = false
+  const out: Replayed[] = []
+  for (const { oid, parent } of steps) {
+    if (lost) { out.push({ oid, status: 'unknown', paths: [], tree: null }); continue }
+    const r = await mergeTrees(runner, repo, env, tree, oid, signal, parent ?? emptyTree(repo))
+    if (r.paths.length > 0) { lost = true; out.push({ oid, status: 'conflict', paths: r.paths, tree: null }); continue }
+    out.push({ oid, status: r.tree === tree ? 'empty' : 'clean', paths: [], tree: r.tree })
+    tree = r.tree
+  }
+  return { steps: out, tree }
 }
 
 /** Salida de `merge-tree -z --messages`: árbol, entradas en conflicto, separador vacío y mensajes por ruta. */

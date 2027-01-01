@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { AiDraft, AiLanguage, AiPreview, AiState, AiSuggestion, Context } from '../../shared/types'
+import type { AiDraft, AiLanguage, AiPreview, AiState, AiSuggestion, Context, Telling, Told } from '../../shared/types'
 import { AppError } from '../git/app-error'
 import type { Repo } from '../git/repo'
 import { compareEnds, resolveEnd } from '../git/compare'
@@ -9,6 +9,7 @@ import { collect, type Collected, type Scope } from './collect'
 import { draftLocally, type DraftRequest, type LocalModel } from './local/draft'
 import type { Phase } from './local/engine'
 import { isOrder } from './local/context'
+import { mergeLocally, tellLocally } from './local/tell'
 import { contentFor, nameGrammar, namePrefix } from './local/prompt'
 import { ENDPOINT, REQUEST_TIMEOUT, SYSTEM_PROMPT, buildContent, collectStagedPatch, requestBody, sendRequest, type AiTransport } from './request'
 
@@ -108,6 +109,45 @@ export class Assistant {
     const plain = (s: string): string[] => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
     const [words, known] = [plain(answer.text), new Set(plain(text))]
     return words.length >= 2 && words.every((w) => known.has(w)) ? words.join('-') : null
+  }
+
+  /**
+   * Explicar un fallo, contar en qué se ha trabajado o proponer cómo queda un conflicto. Solo con el modelo local, y solo con datos
+   * de este repositorio. Nada de lo que escribe se aplica: se enseña junto a lo que ha leído.
+   */
+  async tell(session: RepoSession, ctx: Context, what: Telling, language: AiLanguage, outer: AbortSignal, onPhase: (phase: Phase) => void): Promise<Told> {
+    const { local } = this
+    if (!local) throw new AppError('AI_NO_MODEL', 'Esta copia de Trama no lleva el modelo local.')
+    const controller = new AbortController()
+    const abort = (): void => controller.abort(outer.reason)
+    if (outer.aborted) abort(); else outer.addEventListener('abort', abort, { once: true })
+    this.#drafting.set(controller, session)
+    const { signal } = controller
+    const safe = (text: string): string => { if (findSecret(text)) throw new AppError('AI_BLOCKED', 'Ese texto parece contener credenciales. El modelo no lee nada.'); return text }
+    try {
+      let told: Told
+      if (what.kind === 'conflict') {
+        const doc = await session.readConflict(ctx, what.fileId)
+        const clash = doc.kind === 'text' && doc.key === what.key ? doc.segments.filter((s) => s.kind === 'conflict')[what.index] : undefined
+        if (!clash) throw new AppError('STALE_STATE', 'El archivo ha cambiado desde que lo abriste aquí. Míralo otra vez.')
+        safe([...clash.ours, ...(clash.base ?? []), ...clash.theirs].join('\n'))
+        told = await mergeLocally(local, clash, signal, onPhase)
+      } else if (what.kind === 'activity') {
+        const digest = await session.digest(ctx, { kind: 'activity', days: what.days, mine: what.mine })
+        if (digest.commits.length === 0) throw new AppError('NOT_FOUND', digest.stop ?? 'No hay nada que contar.')
+        told = await tellLocally(local, 'activity', safe(`Commits:\n${digest.commits.map((c) => `- ${c.subject}`).join('\n')}`), language, signal, onPhase)
+      } else {
+        const now = await session.peek()
+        const { head, upstream } = now
+        const state = head.kind !== 'branch' ? (head.kind === 'detached' ? 'sin rama activa' : 'sin ningún commit') : upstream ? `${head.branch} sigue a ${upstream.name}${upstream.ahead === undefined ? '' : `, ${upstream.ahead} por delante y ${upstream.behind} por detrás`}` : `${head.branch} no sigue a ninguna rama remota`
+        told = await tellLocally(local, 'error', safe([`Mensaje: ${what.message.replace(/\s+/g, ' ')}`, `Estado: ${state}`, ...(what.detail ? ['Salida de Git:', ...what.detail.split('\n').slice(0, 30)] : [])].join('\n')), language, signal, onPhase)
+      }
+      if (signal.aborted) throw new AppError('CANCELLED', 'Propuesta cancelada.')
+      return told
+    } finally {
+      outer.removeEventListener('abort', abort)
+      this.#drafting.delete(controller)
+    }
   }
 
   /** Justo antes de aplicar: lo que describe sigue siendo lo que hay. */

@@ -2,10 +2,13 @@ import { createContext, use } from 'react'
 import { create, createStore, useStore, type StoreApi } from 'zustand'
 import type { ErrorInfo } from '../../../shared/errors'
 import type {
-  AiDraft, AiLanguage, AiPreview, AiSuggestion, Bootstrap, CommitDetails, CommitRow, CompareFiles, Comparison, Context, DiffSide, MergeForecast, PushCheck, PushPlan, RepoSnapshot, TaskDetail, TaskList, TaskProvider, TaskScope, TaskSetup, TaskStateFilter, UndoToken
+  AiDraft, AiLanguage, AiPreview, AiSuggestion, Bootstrap, CommitDetails, CommitRow, CompareFiles, Comparison, Context, DiffSide, LinePick, MergeForecast, PatchPlan, PushCheck, PushPlan, RepoSnapshot, TaskDetail, TaskList, TaskProvider, TaskScope, TaskSetup, TaskStateFilter, UndoToken
 } from '../../../shared/types'
+import type { DigestMode } from '../../../shared/digest'
 import { GraphModel } from '@/features/history/layout'
 import { toInfo } from '@/lib/api'
+import { WORTH } from '@/lib/diagnosis'
+import type { PatchRow } from '@/lib/patch'
 
 /**
  * Estado de la interfaz. Lo común a la ventana vive en `useShell`; todo lo que pertenece a un proyecto, en su
@@ -25,7 +28,7 @@ export interface Notice {
   action?: { label: string; run: () => void }
   sticky: boolean
 }
-export type TransportKind = 'fetch' | 'pull' | 'push' | 'verify' | 'clone' | 'pr'
+export type TransportKind = 'fetch' | 'pull' | 'push' | 'verify' | 'clone' | 'pr' | 'tag' | 'check' | 'integrity'
 export interface Transport { id: string; kind: TransportKind; phase: string; percent: number | null }
 
 /** `back`: diálogo al que se vuelve, se confirme o no. */
@@ -39,7 +42,26 @@ export type TabDialog =
   /** `name`: el que se propone. */
   | { kind: 'branch'; start: string | null; label: string | null; name?: string }
   /** `back`: diálogo al que se vuelve al acabar o al cancelar. */
-  | { kind: 'stash'; back?: TabDialog }
+  /** `pick`: los archivos desde los que se ha pedido. Sin él, todos los seguidos. */
+  | { kind: 'stash'; back?: TabDialog; pick?: string[] }
+  | { kind: 'stash-part'; path: string; patchId: string; hunks: number[]; lines: LinePick[] | null }
+  | { kind: 'stash-branch'; oid: string; title: string }
+  | { kind: 'lines'; path: string; side: 'index' | 'worktree'; patchId: string; hunk: number; rows: PatchRow[] }
+  | { kind: 'patch'; plan: PatchPlan }
+  /** Del más antiguo al más reciente. */
+  | { kind: 'copy'; oids: string[] }
+  /** `now`: cómo se llama hoy en el disco. */
+  | { kind: 'file'; path: string; rev: string; now: string } | { kind: 'pick-file' }
+  | { kind: 'search' }
+  | { kind: 'worktrees' } | { kind: 'worktree-new'; start: string | null; label: string | null } | { kind: 'worktree-remove'; path: string }
+  | { kind: 'remotes'; pick?: string } | { kind: 'guards'; name?: string } | { kind: 'identity' } | { kind: 'sync' }
+  /** `onto`: dónde se vuelven a apoyar los commits. Sin él, donde ya están: solo se ordenan. `from`: el primero que se toca. */
+  | { kind: 'rebase'; onto?: string; label?: string; from?: string; /** Se abre con estos ya unidos. */ join?: string[]; /** Se abre con las correcciones ya en su sitio. */ place?: boolean }
+  | { kind: 'fixup' }
+  /** `good`: donde funcionaba. */
+  | { kind: 'bisect'; good?: string }
+  | { kind: 'inside'; view: InsideView }
+  | { kind: 'series'; before: End; after: End }
   | { kind: 'apply-stash'; oid: string; title: string }
   | { kind: 'push'; publish?: Publish; back?: TabDialog }
   | { kind: 'assistant' }
@@ -50,10 +72,19 @@ export type TabDialog =
   /** `via`: se soltó sobre esta rama remota y se fusiona en la local que la sigue. */
   | { kind: 'merge'; route: Route; via?: End }
   | { kind: 'abort' }
-  | { kind: 'amend' } | { kind: 'uncommit' } | { kind: 'recovery' }
+  | { kind: 'amend' } | { kind: 'uncommit' } | { kind: 'recovery' } | { kind: 'operations' }
+  /** Entender un fallo. `back`: diálogo en el que ocurrió. */
+  | { kind: 'explain'; error: ErrorInfo; back?: TabDialog }
+  | { kind: 'digest'; mode: DigestMode; from?: string; to?: string }
+  | { kind: 'groups' }
   | { kind: 'revert'; oid: string }
   /** `pick`: la rama desde la que se ha pedido. */
   | { kind: 'clean'; pick?: string }
+  /** `branch`: la referencia completa de la rama local. */
+  | { kind: 'tracking'; branch: string } | { kind: 'rename'; branch: string }
+  | { kind: 'new-tag'; oid: string; label: string } | { kind: 'tags'; pick?: string }
+  | { kind: 'sequence'; action: 'skip' | 'abort' }
+  | { kind: 'health' } | { kind: 'moves' }
   | { kind: 'task-space' }
   /** Sin tarea, una nueva. */
   | { kind: 'task-edit'; key: string | null }
@@ -61,6 +92,7 @@ export type TabDialog =
   | { kind: 'ignore'; files: { id: string; path: string }[]; context: Context }
   | Confirm
 
+export type InsideView = 'submodules' | 'lfs' | 'folders'
 /** Qué se va a hacer con la rama que se elija. Sin nada, comparar. */
 export type Goal = 'route' | 'merge' | 'pr'
 /** De dónde salen los cambios y quién los recibe. Siempre referencias completas de este repositorio. */
@@ -188,6 +220,8 @@ export interface HistoryState {
   loading: boolean
   error: ErrorInfo | null
   selected: string | null
+  /** Varios elegidos a la vez, para hacer algo con todos. Con uno solo manda `selected`. */
+  picked: ReadonlySet<string>
   parentIndex: number
   details: CommitDetails | null
   detailsError: ErrorInfo | null
@@ -205,7 +239,7 @@ export interface HistoryState {
 
 export const blankHistory = (): HistoryState => ({
   refsKey: null, rows: [], graph: new GraphModel(), index: new Map(), shallow: new Set(), cursor: null, done: false, loading: false, error: null,
-  selected: null, parentIndex: 0, details: null, detailsError: null, file: null, seeking: null, reveal: null, query: '', follow: false, anchor: null
+  selected: null, picked: new Set(), parentIndex: 0, details: null, detailsError: null, file: null, seeking: null, reveal: null, query: '', follow: false, anchor: null
 })
 
 /** Un proyecto abierto. */
@@ -283,11 +317,13 @@ export function dismiss(tab: RepoTab | null, id: number): void {
   if (tab) tab.set((s) => ({ notices: without(s.notices) }))
   else useShell.setState((s) => ({ notices: without(s.notices) }))
 }
+/** Lo que se mira en el propio repositorio: ahí el diagnóstico dice más que una explicación. */
+const INSIDE = new Set(['BROKEN_REF', 'REF_CONFLICT', 'INDEX_LOCKED', 'OBJECTS_MISSING'])
 export function report(tab: RepoTab | null, error: unknown): ErrorInfo {
   const info = toInfo(error)
   if (info.code === 'CANCELLED') return info
   if (info.code === 'STALE_STATE') notify(tab, { tone: 'warn', title: info.message })
-  else notify(tab, { tone: 'error', title: info.message, ...(info.detail ? { detail: info.detail } : {}) })
+  else notify(tab, { tone: 'error', title: info.message, ...(info.detail ? { detail: info.detail } : {}), ...(tab && INSIDE.has(info.code) ? { action: { label: 'Ver diagnóstico', run: () => openDialog(tab, { kind: 'health' }) } } : tab && WORTH.has(info.code) ? { action: { label: 'Entenderlo…', run: () => openDialog(tab, { kind: 'explain', error: info }) } } : {}) })
   return info
 }
 

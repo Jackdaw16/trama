@@ -8,7 +8,7 @@ import { Checkbox } from '@/components/ui/form'
 import { splitPath } from '@/lib/utils'
 import { registerThemes } from './themes'
 
-export interface HunkAction { label: string; disabled: string | null; picked: number[]; run: (hunks: number[]) => void; toggle: (hunk: number) => void }
+export interface HunkAction { label: string; disabled: string | null; picked: number[]; run: (hunks: number[]) => void; /** Abre la elección de líneas de un bloque. */ lines: (hunk: number) => void; toggle: (hunk: number) => void }
 interface Props { patch: string; path: string; hunks: HunkInfo[]; action: HunkAction | null; scroll: string }
 
 const THEMES = { dark: 'trama-dark', light: 'trama-light' } as const
@@ -60,7 +60,7 @@ export default function PatchView({ patch, path, hunks, action, scroll }: Props)
     const name = splitPath(path).name
     return { ...parsed, name: path, lang: parsed.lang ?? getFiletypeFromFileName(name) }
   }, [patch, path])
-  const marks = useMemo(() => (action && hunks.length > 1 && file.hunks.length === hunks.length ? annotations(file, hunks) : []), [action, file, hunks])
+  const marks = useMemo(() => (action && file.hunks.length === hunks.length ? annotations(file, hunks) : []), [action, file, hunks])
   const options = useMemo(() => ({
     theme: THEMES, themeType: theme, diffStyle, overflow: wrapLines ? ('wrap' as const) : ('scroll' as const), disableFileHeader: true, hunkSeparators: 'metadata' as const,
     diffIndicators: 'classic' as const, lineDiffType: 'word' as const, preferredHighlighter: 'shiki-js' as const
@@ -72,8 +72,9 @@ export default function PatchView({ patch, path, hunks, action, scroll }: Props)
         <FileDiff<number> fileDiff={file} options={options} lineAnnotations={marks} disableWorkerPool={false}
           renderAnnotation={(note) => (action ? (
             <div className="flex h-8 items-center gap-3 border-y bg-base px-3 font-sans text-[12px] text-fg-3">
-              <label className="flex items-center gap-2 hover:text-fg"><Checkbox label={`Elegir el bloque ${note.metadata + 1}`} checked={action.picked.includes(note.metadata)} onChange={() => action.toggle(note.metadata)} /> Bloque {note.metadata + 1} de {hunks.length}</label>
-              <Button size="sm" variant="secondary" className="ml-auto h-6" title={action.disabled ?? undefined} aria-disabled={action.disabled !== null} onClick={() => { if (!action.disabled) action.run([note.metadata]) }}>{action.label}</Button>
+              {hunks.length > 1 && <label className="flex items-center gap-2 hover:text-fg"><Checkbox label={`Elegir el bloque ${note.metadata + 1}`} checked={action.picked.includes(note.metadata)} onChange={() => action.toggle(note.metadata)} /> Bloque {note.metadata + 1} de {hunks.length}</label>}
+              <Button size="sm" variant="ghost" className="ml-auto h-6" title={action.disabled ?? undefined} aria-disabled={action.disabled !== null} onClick={() => { if (!action.disabled) action.lines(note.metadata) }}>Elegir líneas…</Button>
+              {hunks.length > 1 && <Button size="sm" variant="secondary" className="h-6" title={action.disabled ?? undefined} aria-disabled={action.disabled !== null} onClick={() => { if (!action.disabled) action.run([note.metadata]) }}>{action.label}</Button>}
             </div>
           ) : null)} />
       </Virtualizer>

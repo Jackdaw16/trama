@@ -387,6 +387,11 @@ export class Tasks {
     this.#save((t) => ({ ...t, links: [...t.links, link].slice(-MAX.links) }))
     return link
   }
+  /** La rama se ha renombrado desde Trama: las tareas que la tenían siguen con ella. */
+  renamed(repo: RepoSession['repo'], from: string, to: string): void {
+    const mine = (l: StoredLink): boolean => l.root === repo.root && sameIdentity(l.identity, repo.identity) && l.branch === from
+    if (this.#links.some(mine)) this.#save((t) => ({ ...t, links: t.links.map((l) => (mine(l) ? { ...l, branch: to } : l)) }))
+  }
   /** Quita la asociación de este equipo. No toca la rama, la PR ni la tarea. */
   unlink(linkId: string): null { this.#pulls.delete(linkId); this.#save((t) => ({ ...t, links: t.links.filter((l) => l.id !== linkId) })); return null }
 

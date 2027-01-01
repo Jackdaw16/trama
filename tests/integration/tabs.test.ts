@@ -22,7 +22,7 @@ beforeEach(async () => {
   store = new PreferenceStore(join(box.base, 'datos'))
   ws = new Workspace({ store, env: { ...box.env, PATH: process.env['PATH'] }, neutralDir: box.home, policy: { allowLocal: true }, allowProtocol: 'file', aiTransport: (u, i) => ai(u, i), openExternal: () => undefined, taskCacheDir: box.home, recovery: new MemoryJournal(), emit: (e) => events.push(e) })
   await ws.locate()
-  api = createHandlers(ws, store, { chooseFolder: () => Promise.resolve(null), chooseExecutable: () => Promise.resolve(null), copy: () => undefined, applyTheme: () => undefined, trash: () => Promise.reject(new Error('sin papelera')), reveal: () => undefined, allowClose: () => undefined, version: '0', platform: 'x' })
+  api = createHandlers(ws, store, { chooseFolder: () => Promise.resolve(null), chooseExecutable: () => Promise.resolve(null), savePatch: () => Promise.resolve(null), openPatch: () => Promise.resolve(null), copy: () => undefined, applyTheme: () => undefined, trash: () => Promise.reject(new Error('sin papelera')), reveal: () => undefined, allowClose: () => undefined, version: '0', platform: 'x' })
 })
 afterEach(() => { ws.dispose(); box?.dispose() })
 

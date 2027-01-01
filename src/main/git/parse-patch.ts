@@ -170,3 +170,43 @@ export function applyHunks(source: Buffer, file: PatchFile, selected: readonly n
   while (at < src.length) out.push(src[at++]!)
   return Buffer.concat(out)
 }
+
+/** Las líneas de un bloque, numeradas como las ve quien elige: las marcas «sin salto final» van con la suya. */
+export interface HunkLine { kind: ' ' | '-' | '+'; content: Buffer; bare: boolean }
+export function hunkLines(hunk: PatchHunk): HunkLine[] {
+  const out: HunkLine[] = []
+  for (const { start, end } of lines(hunk.body)) {
+    const first = hunk.body[start]
+    if (first === 92) { out.at(-1)!.bare = true; continue }
+    out.push({ kind: first === 45 ? '-' : first === 43 ? '+' : ' ', content: hunk.body.subarray(first === NL ? start : start + 1, end), bare: false })
+  }
+  return out
+}
+
+/**
+ * Un bloque con solo algunos de sus cambios. Los no elegidos se quedan como están en el lado del que se parte: al preparar,
+ * una línea quitada sin elegir sigue ahí y una añadida sin elegir no aparece; al retirar o apartar, al revés. Nunca se toca
+ * una línea que no se ha elegido: si el cambio la obliga, porque le faltaba el salto final, no se hace y se dice cuál es.
+ */
+export function selectLines(file: PatchFile, chosen: ReadonlyMap<number, ReadonlySet<number>>, direction: 'forward' | 'reverse'): PatchFile {
+  const hunks = file.hunks.map((hunk): PatchHunk => {
+    const wanted = chosen.get(hunk.index)
+    if (!wanted) return hunk
+    const all = hunkLines(hunk)
+    if ([...wanted].some((i) => !all[i] || all[i].kind === ' ')) throw new ParseError('Línea inexistente')
+    const stays = direction === 'forward' ? '-' : '+'
+    const kept = all.flatMap((l, i): HunkLine[] => (l.kind === ' ' || wanted.has(i) ? [l] : l.kind === stays ? [{ ...l, kind: ' ' }] : []))
+    // Una línea sin salto final solo puede ser la última de su lado. Si detrás queda otra, habría que añadírselo.
+    for (const side of ['-', '+'] as const) {
+      const mine = kept.filter((l) => l.kind === ' ' || l.kind === side)
+      if (mine.slice(0, -1).some((l) => l.bare)) throw new NeedsNewline()
+    }
+    const count = (side: '-' | '+'): number => kept.filter((l) => l.kind === ' ' || l.kind === side).length
+    const body = Buffer.concat(kept.flatMap((l) => [Buffer.from(l.kind), l.content, ...(l.bare ? [Buffer.from('\\ No newline at end of file\n')] : [])]))
+    const [oldLines, newLines] = [count('-'), count('+')]
+    return { ...hunk, body, oldLines, newLines }
+  })
+  return { ...file, hunks }
+}
+/** La última línea no tiene salto final y el cambio elegido va detrás: hay que elegir también el que se lo pone. */
+export class NeedsNewline extends Error {}

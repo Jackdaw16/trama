@@ -1,16 +1,19 @@
 import { randomUUID } from 'node:crypto'
-import { statSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import type { AppEvent, CloneRequest, GitStatus, OpenOutcome, OperationRecord } from '../shared/types'
+import type { AppEvent, BisectCommand, BisectRun, BisectState, BisectTest, CloneRequest, Context, GitStatus, OpenOutcome, OperationRecord } from '../shared/types'
 import { Assistant } from './ai/assistant'
 import type { LocalModel } from './ai/local/draft'
 import { DEFAULT_MODEL, type AiTransport } from './ai/request'
+import { buildCommand, readVerdict, type TestVerdict } from './cli/build'
+import { runTool } from './cli/run'
 import { AppError } from './git/app-error'
 import { cloneRepository } from './git/clone'
 import { buildGitEnv } from './git/env'
 import { GitRunner } from './git/exec'
 import { locateGit } from './git/locate'
 import { KeyedMutex } from './git/mutex'
+import { unsafePath } from './git/patches'
 import type { RecoveryJournal } from './git/recovery'
 import type { TransportOptions, TransportPolicy } from './git/remotes'
 import { openRepo, pathIdentity, probableRoot, realPath, sameIdentity } from './git/repo'
@@ -38,6 +41,8 @@ export interface WorkspaceOptions {
   github?: { locate: () => GhLauncher | null; slugOf?: (url: string) => string | null }
   /** Lo mismo con `az`. */
   azure?: { locate: () => AzLocation; repoOf?: (url: string) => AzureRepo | null }
+  /** Carpeta donde se crean las de las búsquedas. Sin ella, dentro de la neutra. */
+  workDir?: string
   /** Carpeta de la última lista de tareas de cada origen. */
   taskCacheDir: string
   /** Qué pasó en cada punto de recuperación. */
@@ -66,6 +71,7 @@ export class Workspace {
   #git: GitStatus = { available: false, reason: 'Git todavía no se ha comprobado.', searched: [] }
   #runner: GitRunner | null = null
   readonly #sessions = new Map<string, RepoSession>()
+  #approved: { id: string; session: string; test: BisectTest; cwd: string; root: string } | null = null
   #current: string | null = null
   #focused = true
 
@@ -160,7 +166,7 @@ export class Workspace {
     return [...this.#sessions.values()].find((s) => s.repo.root === root && s.repo.identity === identity)
   }
 
-  async #open(root: string, identity: string): Promise<OpenOutcome> {
+  async #open(root: string, identity: string, commonDir: string | null = null): Promise<OpenOutcome> {
     const runner = this.#requireRunner()
     // Misma raíz física, misma pestaña: da igual si se llega por recientes, una subcarpeta o un alias.
     const existing = this.#find(root, identity)
@@ -168,6 +174,7 @@ export class Workspace {
     const repo = await openRepo(runner, root)
     if (repo.root === root && repo.identity !== identity)
       throw new AppError('STALE_STATE', 'La carpeta ha cambiado mientras se abría. Vuelve a elegirla.')
+    if (commonDir !== null && (repo.root !== root || repo.commonDir !== commonDir)) throw new AppError('STALE_STATE', 'En esa carpeta ya no está este repositorio.')
     if (repo.root !== root) {
       // La raíz que dice Git no es la que se confirmó: hay que volver a preguntar.
       const requestId = randomUUID()
@@ -231,9 +238,61 @@ export class Workspace {
     return { token, path: real }
   }
 
+  cloneParent(token: string): string {
+    const parent = this.#parents.get(token)
+    if (!parent) throw new AppError('INVALID_FOLDER', 'Elige la carpeta donde crearla.')
+    return parent
+  }
+  /** Carpetas abiertas en alguna pestaña. */
+  get roots(): ReadonlySet<string> { return new Set([...this.#sessions.values()].map((s) => s.repo.root)) }
+  /**
+   * Otra carpeta del mismo repositorio. No se vuelve a pedir confianza: comparte configuración y hooks con el que ya está abierto,
+   * y Git es quien dice que es suya.
+   */
+  async openWorktree(session: RepoSession, ctx: Context, path: string): Promise<OpenOutcome> {
+    const root = await session.worktreeFolder(ctx, path)
+    return this.#open(root, pathIdentity(root), session.repo.commonDir)
+  }
+
+  /** Dónde crea Trama sus carpetas de trabajo. */
+  get workDir(): string { return this.#options.workDir ?? join(this.#options.neutralDir, 'busquedas') }
+  /** Compone la orden y la deja aprobada para esa carpeta exacta. Lo que después se lanza es justo lo que se ha enseñado. */
+  async bisectCommand(session: RepoSession, ctx: Context, test: BisectTest): Promise<BisectCommand> {
+    const { path } = await session.bisect(ctx)
+    if (!path) throw new AppError('NOT_FOUND', 'No hay ninguna búsqueda en curso.')
+    const inner = test.folder.trim().replaceAll('\\', '/').replace(/\/+$/, '')
+    if (inner !== '' && unsafePath(inner)) throw new AppError('BAD_REQUEST', 'La carpeta es relativa a la raíz del repositorio, como servicios/precios.')
+    const cwd = join(path, inner)
+    const command = buildCommand(test, this.#toolEnv())
+    this.#approved = command.missing ? null : { id: randomUUID(), session: session.id, test, cwd, root: path }
+    return { shown: command.shown, folder: cwd, approval: this.#approved?.id ?? null, missing: command.missing }
+  }
+  async testBisect(session: RepoSession, ctx: Context, approval: string, { signal }: TransportOptions): Promise<{ state: BisectState; run: BisectRun }> {
+    const ok = this.#approved
+    if (ok?.id !== approval || ok.session !== session.id) throw new AppError('STALE_STATE', 'Esa orden ya no está aprobada. Revísala otra vez.')
+    const before = await session.bisect(ctx)
+    if (before.path !== ok.root || !before.current) throw new AppError('STALE_STATE', 'La búsqueda ha terminado o es otra.')
+    const { oid, subject } = before.current
+    const at = Date.now()
+    const done = (v: TestVerdict, output: string, state = before): { state: BisectState; run: BisectRun } => ({ state, run: { oid, subject, ...v, tail: output.trimEnd().split('\n').slice(-60).join('\n').slice(-12_000), ms: Date.now() - at } })
+    if (!existsSync(ok.cwd)) { const v: TestVerdict = { verdict: 'skip', reason: 'En esta versión no existe esa carpeta.' }; return done(v, '', await session.markBisect(ctx, 'skip', oid)) }
+    const command = buildCommand(ok.test, this.#toolEnv())
+    if (command.missing) throw new AppError('TOOL_MISSING', command.missing)
+    const r = await runTool({
+      launcher: command.launcher, args: command.args, shown: command.shown, where: basename(ok.cwd), cwd: ok.cwd, env: this.#toolEnv(), timeout: 30 * 60_000, signal, onRecord: (record) => this.#record(record),
+      words: { slow: 'Las pruebas llevan más de media hora. Se han detenido, y el commit se queda sin marcar.', big: 'Las pruebas escriben demasiado. Se han detenido, y el commit se queda sin marcar.', missing: 'No se ha podido lanzar la orden.', code: 'TOOL_MISSING' }
+    })
+    const output = `${r.stdout}\n${r.stderr}`
+    const v = readVerdict(ok.test.tool, r.code, output, ok.test.filter.trim() !== '')
+    return done(v, output, v.verdict === 'stop' ? before : await session.markBisect(ctx, v.verdict, oid))
+  }
+  /** El entorno de quien usa Trama, sin claves de servicios de IA ni nada que apunte a otro repositorio. */
+  #toolEnv(): NodeJS.ProcessEnv {
+    return { ...Object.fromEntries(Object.entries(buildGitEnv(this.#options.env)).filter(([k]) => !/^GIT_/i.test(k))), DOTNET_CLI_UI_LANGUAGE: 'en', DOTNET_NOLOGO: '1', DOTNET_CLI_TELEMETRY_OPTOUT: '1' }
+  }
+
   async clone(request: CloneRequest): Promise<OpenOutcome> {
-    const parent = this.#parents.get(request.parentToken)
-    if (!parent) throw new AppError('INVALID_FOLDER', 'Elige la carpeta donde clonar.')
+    const parent = this.cloneParent(request.parentToken)
     const target = await this.operation(request.operationId, (options) =>
       cloneRepository(this.#requireRunner(), this.#options.policy, { url: request.url, parent, folder: request.folder }, options))
     if (target !== join(parent, request.folder) && target !== realPath(join(parent, request.folder)))

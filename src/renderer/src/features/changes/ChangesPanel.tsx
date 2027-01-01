@@ -3,17 +3,20 @@ import { Archive, ChevronDown, ListFilter, Lock, Maximize2, Minimize2, Minus, Pl
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, type KeyboardEvent, type MouseEvent } from 'react'
 import { Group, Panel, Separator, type GroupImperativeHandle } from 'react-resizable-panels'
 import { Button } from '@/components/ui/button'
-import { ContextContent, ContextItem, ContextLabel, ContextMenu, ContextSeparator, ContextTrigger, Tip } from '@/components/ui/overlays'
+import { ContextContent, ContextItem, ContextLabel, ContextMenu, ContextMore, ContextSeparator, ContextTrigger, Tip } from '@/components/ui/overlays'
 import { FileIcon } from '@/components/FileIcon'
 import { useKept, useKeptScroll } from '@/lib/hooks'
-import { pendingOf } from '@/lib/pending'
+import { pendingOf, sequenceOf } from '@/lib/pending'
 import { cn, formatNumber, normalize, openRowMenu, plural, splitPath, visibleName } from '@/lib/utils'
 import { call } from '@/lib/api'
 import { copyText, moveFiles, openFile, setPreferences, stagedRows, unstagedRows, writeBlock } from '@/state/app'
 import { askDiscard, askTrash } from '@/state/integrate'
+import { exportChanges } from '@/state/parts'
+import { traceFile } from '@/state/trace'
 import { notify, openDialog, report, shell, useRepoTab, useShell, useSnapshot, useTab } from '@/state/store'
 import type { ChangesLayout, DiffSide, FileRow } from '../../../../shared/types'
 import { Composer } from '@/features/commit/Composer'
+import { SequenceComposer } from '../commit/SequenceComposer'
 import { MergeComposer } from '@/features/commit/MergeComposer'
 import { STATUS_LABEL, StatusBadge, rowCode } from './StatusBadge'
 
@@ -26,6 +29,7 @@ const direction = (side: DiffSide): 'stage' | 'unstage' => (side === 'worktree' 
 export function ChangesPanel() {
   const snapshot = useSnapshot()
   const pending = pendingOf(snapshot.operation)
+  const sequence = sequenceOf(snapshot.operation)
   const [filter, setFilter] = useKept('changes:filter', '')
   const [filtering, setFiltering] = useKept('changes:filtering', false)
   const all = useMemo(() => ({ worktree: unstagedRows(snapshot), index: stagedRows(snapshot) }), [snapshot])
@@ -46,7 +50,7 @@ export function ChangesPanel() {
         </div>
       )}
       <Lists worktree={shown.worktree} index={shown.index} totals={{ worktree: all.worktree.length, index: all.index.length }} onFilter={() => setFiltering((f) => !f)} filtering={filtering} />
-      {pending ? <MergeComposer key={pending} kind={pending} staged={all.index.length} /> : <Composer staged={all.index} hiddenStaged={hiddenStaged} />}
+      {pending ? <MergeComposer key={pending} kind={pending} staged={all.index.length} /> : sequence ? <SequenceComposer key={sequence} kind={sequence} /> : <Composer staged={all.index} hiddenStaged={hiddenStaged} />}
     </div>
   )
 }
@@ -168,7 +172,7 @@ function FileList({ side, rows, total, folded, focused, onFold, onFilter, filter
         </button></h2>
         <span className="flex-1" />
         {side === 'index' && !folded && <Tip content={focused ? 'Volver al reparto anterior' : 'Centrar en preparados'}><Button variant="ghost" size="icon-sm" aria-label={focused ? 'Volver al reparto anterior' : 'Centrar en preparados'} aria-pressed={focused} onClick={() => saveLayout({ folded: focused ? null : 'worktree' })}>{focused ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</Button></Tip>}
-        {side === 'worktree' && snapshot.counts.staged + snapshot.counts.unstaged > 0 && !block && <Tip content="Guardar en un stash"><Button variant="ghost" size="icon-sm" aria-label="Guardar en un stash" onClick={() => openDialog(tab, { kind: 'stash' })}><Archive size={14} /></Button></Tip>}
+        {side === 'worktree' && snapshot.files.length > 0 && !block && <Tip content="Guardar en un stash"><Button variant="ghost" size="icon-sm" aria-label="Guardar en un stash" onClick={() => openDialog(tab, { kind: 'stash' })}><Archive size={14} /></Button></Tip>}
         {onFilter && (total > 6 || filtering) && <Tip content="Filtrar archivos"><Button variant="ghost" size="icon-sm" aria-label="Filtrar archivos" aria-pressed={filtering} onClick={onFilter}><ListFilter size={14} /></Button></Tip>}
         {files.length > 0 && !snapshot.blocked && (
           <Tip content={block ?? (rows.length < total && picked.length <= 1 ? `Solo los ${rows.length} que muestra el filtro, incluidos los nuevos` : null)}>
@@ -241,6 +245,11 @@ const Item = memo(function Item({ row, side, top, open, marked, locked, frozen, 
         <ContextLabel>{markedCount > 1 ? `${markedCount} archivos elegidos` : visibleName(row.path)}</ContextLabel>
         <ContextItem disabled={locked || row.locked !== undefined} onSelect={onMove}>{verb}{markedCount > 1 ? ` (${markedCount})` : ''}</ContextItem>
         <FileActions row={row} side={side} group={group()} disabled={locked} />
+        <ContextMore>
+          {row.kind !== 'untracked' && row.index !== 'A' && <ContextItem disabled={markedCount > 1} onSelect={() => traceFile(tab, row.origPath ?? row.path, undefined, row.path)}>Historial de este archivo…</ContextItem>}
+          {side === 'worktree' && <ContextItem disabled={locked || group().every((r) => r.locked !== undefined)} onSelect={() => openDialog(tab, { kind: 'stash', pick: group().map((r) => r.id) })}>Guardar en un stash{markedCount > 1 ? ` (${markedCount})` : ''}…</ContextItem>}
+          <ContextItem disabled={group().every((r) => r.locked !== undefined)} onSelect={() => void exportChanges(tab, group().filter((r) => !r.locked).map((r) => r.id), side)}>Exportar como parche{markedCount > 1 ? ` (${markedCount})` : ''}…</ContextItem>
+        </ContextMore>
         <ContextSeparator />
         <ContextItem onSelect={() => void copyText(tab, row.path, 'Ruta')}>Copiar ruta relativa</ContextItem>
         <ContextItem onSelect={() => void call('copyFilePath', tab.context, row.id).then(() => notify(tab, { tone: 'ok', title: 'Ruta completa copiada' }), (e: unknown) => report(tab, e))}>Copiar ruta completa</ContextItem>

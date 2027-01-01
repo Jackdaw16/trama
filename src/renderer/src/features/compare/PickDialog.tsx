@@ -23,6 +23,9 @@ export function PickDialog({ other, goal }: { other: End | null; goal?: Goal | u
   const [query, setQuery] = useState('')
   const [cursor, setCursor] = useState(0)
   const list = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLInputElement>(null)
+  // Cada pregunta empieza con el cursor en el campo, también la segunda, aunque algo se lo haya llevado entre medias.
+  useEffect(() => { input.current?.focus() }, [fixed])
   const head = headEnd(snapshot)
   const options = useMemo<Option[]>(() => {
     // Para fusionar, el destino es siempre local. Una PR también puede ir a la rama de otro remoto.
@@ -62,13 +65,13 @@ export function PickDialog({ other, goal }: { other: End | null; goal?: Goal | u
     <D.Root open onOpenChange={(o) => { if (!o) closeDialog(tab) }}>
       <D.Portal>
         <D.Overlay className={cn('fade fixed z-40 bg-[#05070a80] light:bg-[#1a2a3a40]', box)} />
-        <D.Content aria-describedby={undefined} onInteractOutside={(e) => { if ((e.target as HTMLElement | null)?.closest?.('[data-tabstrip]')) e.preventDefault() }}
+        <D.Content aria-describedby={undefined} onOpenAutoFocus={(e) => { e.preventDefault(); input.current?.focus() }} onInteractOutside={(e) => { if ((e.target as HTMLElement | null)?.closest?.('[data-tabstrip]')) e.preventDefault() }}
           className="pop fixed top-[12vh] left-1/2 z-40 flex max-h-[62vh] w-[min(560px,calc(100vw-48px))] -translate-x-1/2 flex-col overflow-hidden rounded-lg border border-line-strong bg-raised shadow-pop">
           <D.Title className="px-4 pt-3 font-semibold text-pretty break-words">{title}</D.Title>
           <p className="px-4 text-[12px] text-fg-3">{note}</p>
           <div className="mt-2 flex h-11 shrink-0 items-center gap-3 border-y px-4">
             <Search size={16} className="text-fg-3" aria-hidden />
-            <input autoFocus value={query} onChange={(e) => { setQuery(e.target.value); setCursor(0) }} role="combobox" aria-expanded aria-controls="pick" aria-activedescendant={options[at] ? `pick-${at}` : undefined} aria-label={title} placeholder={goal ? 'Nombre de la rama' : 'Rama, tag, asunto u OID'} spellCheck={false}
+            <input ref={input} value={query} onChange={(e) => { setQuery(e.target.value); setCursor(0) }} role="combobox" aria-expanded aria-controls="pick" aria-activedescendant={options[at] ? `pick-${at}` : undefined} aria-label={title} placeholder={goal ? 'Nombre de la rama' : 'Rama, tag, asunto u OID'} spellCheck={false}
               onKeyDown={(e) => {
                 if (e.key === 'ArrowDown') { e.preventDefault(); setCursor((at + 1) % Math.max(1, options.length)) } else if (e.key === 'ArrowUp') { e.preventDefault(); setCursor((at - 1 + options.length) % Math.max(1, options.length)) } else if (e.key === 'Enter') { e.preventDefault(); choose(options[at]) }
               }} className="min-w-0 flex-1 bg-transparent text-[14px] outline-none" />

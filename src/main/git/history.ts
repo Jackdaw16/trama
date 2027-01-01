@@ -1,17 +1,18 @@
 import { randomUUID } from 'node:crypto'
-import type { CommitRow, HistoryPage } from '../../shared/types'
+import type { BrokenRef, CommitRow, HistoryPage } from '../../shared/types'
 import { AppError } from './app-error'
 import { classifyFailure } from './classify'
 import type { GitRunner, GitStream } from './exec'
 import { LOG_FORMAT, LogParser } from './parse-log'
+import { tips } from './refs'
 import type { Repo } from './repo'
 
 export const PAGE_SIZE = 400
 export const IDLE_MS = 60_000
 
-export function historyArgs(hasHead: boolean): string[] {
+export function historyArgs(hasHead: boolean, broken: BrokenRef[] = []): string[] {
   return [
-    'log', '--topo-order', '--branches', '--tags', '--remotes', ...(hasHead ? ['HEAD'] : []),
+    'log', '--topo-order', ...tips(broken), ...(hasHead ? ['HEAD'] : []),
     '--no-color', '--no-decorate', '--no-show-signature', '--no-notes', '-z', LOG_FORMAT, '--'
   ]
 }
@@ -32,14 +33,20 @@ class HistorySession {
   #idle: NodeJS.Timeout | undefined
   #busy: Promise<unknown> = Promise.resolve()
 
+  /** Lectura pedida que todavía no ha llegado. Si se acaba el tiempo, espera aquí a la página siguiente. */
+  #waiting: Promise<IteratorResult<Buffer, void>> | null = null
+
   constructor(
     private readonly runner: GitRunner,
     private readonly repo: Repo,
+    private readonly args: string[],
     private readonly hasTips: boolean,
-    private readonly hasHead: boolean,
     private readonly refsKey: string,
     private readonly shallow: string[],
-    private readonly idleMs: number
+    private readonly idleMs: number,
+    /** Cuánto se espera a completar una página antes de entregar lo que haya. 0: lo que haga falta. */
+    private readonly budgetMs: number,
+    private readonly size: number
   ) {}
 
   next(): Promise<HistoryPage> {
@@ -56,8 +63,8 @@ class HistorySession {
       this.#open()
       if (this.#delivered > 0) await this.#resume()
     }
-    await this.#fill(PAGE_SIZE + 1)
-    const rows = this.#ready.splice(0, PAGE_SIZE)
+    await this.#fill(this.size + 1, this.budgetMs > 0 ? Date.now() + this.budgetMs : Infinity)
+    const rows = this.#ready.splice(0, this.size)
     this.#delivered += rows.length
     this.#lastOid = rows.at(-1)?.oid ?? this.#lastOid
     const done = this.#ended && this.#ready.length === 0
@@ -69,20 +76,25 @@ class HistorySession {
   }
 
   #open(): void {
-    this.#stream = this.runner.stream({ cwd: this.repo.root, args: historyArgs(this.hasHead) })
+    this.#stream = this.runner.stream({ cwd: this.repo.root, args: this.args })
     this.#iterator = this.#stream.stdout
+    this.#waiting = null
     this.#parser = new LogParser()
     this.#ready = []
   }
 
-  async #fill(count: number): Promise<void> {
+  async #fill(count: number, until = Infinity): Promise<void> {
     while (this.#ready.length < count && !this.#ended && this.#iterator && this.#stream) {
-      const step = await this.#iterator.next()
+      this.#waiting ??= this.#iterator.next()
+      const step = until === Infinity ? await this.#waiting : await Promise.race([this.#waiting, new Promise<null>((resolve) => { setTimeout(() => resolve(null), Math.max(0, until - Date.now())).unref() })])
+      if (step === null) return
+      this.#waiting = null
       if (!step.done) {
         this.#ready.push(...this.#parser.push(step.value))
         continue
       }
       const { code, stderr } = await this.#stream.done
+      if (code !== 0 && /invalid (?:log-grep )?regex/i.test(stderr)) throw new AppError('BAD_REQUEST', 'Esa expresión no es válida. Si buscas un texto tal cual, elige «un texto».')
       if (code !== 0) throw classifyFailure({ code: code ?? -1, stderr }, 'Git no ha podido leer el historial.')
       this.#ready.push(...this.#parser.end())
       this.#ended = true
@@ -112,6 +124,7 @@ class HistorySession {
     this.#stream?.cancel()
     this.#stream = null
     this.#iterator = null
+    this.#waiting = null
     this.#ready = []
   }
 
@@ -132,9 +145,9 @@ export class HistoryReader {
 
   constructor(private readonly runner: GitRunner, private readonly repo: Repo, private readonly idleMs = IDLE_MS) {}
 
-  async start(options: { hasTips: boolean; hasHead: boolean; refsKey: string; shallow: string[] }): Promise<HistoryPage> {
+  async start(options: { hasTips: boolean; hasHead: boolean; refsKey: string; shallow: string[]; broken?: BrokenRef[]; /** Otro recorrido, en vez de todo el historial. */ search?: { args: string[]; budgetMs: number; size: number } }): Promise<HistoryPage> {
     this.closeAll()
-    const session = new HistorySession(this.runner, this.repo, options.hasTips, options.hasHead, options.refsKey, options.shallow, this.idleMs)
+    const session = new HistorySession(this.runner, this.repo, options.search?.args ?? historyArgs(options.hasHead, options.broken), options.hasTips, options.refsKey, options.shallow, this.idleMs, options.search?.budgetMs ?? 0, options.search?.size ?? PAGE_SIZE)
     this.#sessions.set(session.id, session)
     return this.#track(session)
   }

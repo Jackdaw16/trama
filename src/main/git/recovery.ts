@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto'
-import type { RecoveryPoint } from '../../shared/types'
+import type { BrokenRef, RecoveryPoint } from '../../shared/types'
 import { AppError } from './app-error'
 import { classifyFailure } from './classify'
 import type { GitRunner } from './exec'
+import { tips } from './refs'
 import type { Repo } from './repo'
 
 /**
@@ -77,34 +78,36 @@ export async function dropUnused(runner: GitRunner, repo: Repo, journal: Recover
   await journal.drop(new Set(entries.map((e) => e.id)))
 }
 
-export async function listPoints(runner: GitRunner, repo: Repo, journal: RecoveryJournal): Promise<RecoveryPoint[]> {
+export async function listPoints(runner: GitRunner, repo: Repo, journal: RecoveryJournal, broken: BrokenRef[] = []): Promise<RecoveryPoint[]> {
   const r = await runner.run({
     cwd: repo.root, quiet: true,
-    args: ['for-each-ref', `--count=${MAX_POINTS}`, '--sort=-refname', '--format=%(refname)%00%(objectname)%00%(objecttype)%00%(authordate:unix)%00%(subject)', RECOVERY_SPACE]
+    args: ['for-each-ref', `--count=${MAX_POINTS}`, '--sort=-refname', '--format=%(refname)%00%(objectname)%00%(objecttype)%00%(authordate:unix)%00%(subject)%00%(*objectname)%00%(*objecttype)%00%(*authordate:unix)%00%(*subject)', RECOVERY_SPACE]
   })
   if (r.code !== 0) throw classifyFailure(r, 'Git no ha podido leer los puntos de recuperación.')
   const known = new Map(journal.all().map((e) => [e.id, e] as const))
   const points = r.stdout.toString('utf8').split('\n').filter(Boolean).flatMap((line): Omit<RecoveryPoint, 'only'>[] => {
-    const [ref, oid, type, time, subject] = line.split('\0')
+    const [ref, oid, type, ...own] = line.split('\0')
+    const tag = type === 'tag'
+    const [time, subject, , , peeledTime, peeledSubject] = own
     const id = ref!.slice(RECOVERY_SPACE.length)
-    if (!RECOVERY_ID.test(id) || type !== 'commit') return []
+    if (!RECOVERY_ID.test(id) || (tag ? own[3] : type) !== 'commit') return []
     // El registro solo se cree si habla del mismo commit que guarda la referencia.
     const entry = known.get(id)
     const sure = entry?.before === oid ? entry : undefined
     return [{
-      id, operation: id.slice(20, -13), oid: oid!, subject: subject ?? '', time: Number(time) || 0, at: sure?.at ?? readStamp(id),
+      id, operation: id.slice(20, -13), oid: oid!, commit: tag ? own[2]! : oid!, subject: (tag ? peeledSubject : subject) ?? '', time: Number(tag ? peeledTime : time) || 0, at: sure?.at ?? readStamp(id),
       branch: sure?.branch ?? null, after: sure?.after ?? null, worktree: sure && sure.worktree !== repo.root ? sure.worktree : null
     }]
   })
-  const only = await unreachable(runner, repo, points.map((p) => p.oid))
-  return points.map((p) => ({ ...p, only: only === null || only.has(p.oid) }))
+  const only = await unreachable(runner, repo, points.map((p) => p.commit), broken)
+  return points.map((p) => ({ ...p, only: only === null || only.has(p.commit) }))
 }
 const readStamp = (id: string): number => Date.parse(id.replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)(\d{3})Z.*$/, '$1-$2-$3T$4:$5:$6.$7Z')) || 0
 
 /** De estos commits, los que ninguna rama, tag ni copia remota contiene: sin el punto, Git acabaría borrándolos. null si no se sabe. */
-async function unreachable(runner: GitRunner, repo: Repo, oids: string[]): Promise<Set<string> | null> {
+export async function unreachable(runner: GitRunner, repo: Repo, oids: string[], broken: BrokenRef[] = []): Promise<Set<string> | null> {
   if (oids.length === 0) return new Set()
-  const r = await runner.run({ cwd: repo.root, quiet: true, args: ['rev-list', '--stdin'], stdin: `${oids.join('\n')}\n--not\n--branches\n--tags\n--remotes\n` })
+  const r = await runner.run({ cwd: repo.root, quiet: true, args: ['rev-list', '--stdin', '--not', ...tips(broken)], stdin: `${oids.join('\n')}\n` })
   return r.code === 0 ? new Set(r.stdout.toString('latin1').split('\n').filter(Boolean)) : null
 }
 

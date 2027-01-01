@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type {
-  AbortOutcome, AbortPlan, AmendContent, AmendOutcome, AmendPlan, CleanOutcome, CleanPlan, CommitDetails, CommitOutcome, CompareFiles, Comparison,
-  ConflictDoc, Context, DiffDoc, FetchOutcome, FileKey, FileOutcome, FileRow, HistoryPage, IgnoreOutcome, IgnorePlan, IgnoreRequest, IndexChange,
-  MergeForecast, MergeOutcome, MergePlan, PendingInfo, PreflightReport, PullOutcome, PushCheck, PushOutcome, PushPlan, RecoveryPoint, RepoSnapshot,
-  RevertOutcome, RevertPlan, StashPlan, UncommitKeep, UncommitOutcome, UncommitPlan
+  AbortOutcome, AbortPlan, AmendContent, AmendOutcome, AmendPlan, BisectPlan, BisectState, Blame, CleanOutcome, CleanPlan, CommitDetails, CommitOutcome, CompareFiles, Comparison, ConflictDoc, ConnectionCheck, Context, CopyOutcome,
+  CopyPlan, CopyTarget, DiffDoc, FetchOutcome, FileKey, FileLog, FileOutcome, FileRow, HealthReport, HistoryPage, IdentityChange, IdentityReport, IgnoreOutcome, IgnorePlan, IgnoreRequest, IndexChange, Integrity, LfsReport, LineLog, LinePick, LineRange, MergeForecast,
+  MergeOutcome, MergePlan, MovesPage, PatchPlan, PatchScope, PendingInfo, PreflightReport, PullOutcome, PushCheck, PushOutcome, PushPlan, RebaseOutcome, RebasePlan, RebaseStep, RecoveryPoint, RemoteAction, RemoteDetails, RemoteOutcome, RemotePlan, RemoteTag, RenameOutcome, RenamePlan,
+  AiLanguage, ChangeGroup, Digest, DigestQuery, OperationsPage, RepoSnapshot, RestorePlan, RevertOutcome, RevertPlan, SearchQuery, SequenceInfo, SequenceOutcome, SequencePlan, Series, SeriesDiff, SparsePlan, SparseState, StashPlan, StashScope, StashUse, StashView, SubmoduleInfo, TagAction, TagDetails, TagOutcome, TagPlan, TrackingOutcome,
+  TrackingPlan, UncommitKeep, UncommitOutcome, UncommitPlan, WorktreeInfo, WorktreeRemoval, WorktreeStart
 } from '../../shared/types'
 import { amendDiff, planAmend, runAmend, type AmendRecord } from './amend'
 import { AppError } from './app-error'
@@ -16,23 +17,51 @@ import { compareEnds, compareFiles, forecastMerge, resolveEnd } from './compare'
 import { readConflict, readPending, resolveConflict, saveConflict } from './conflicts'
 import { canSplit, diffCommitFile, diffRow } from './diff'
 import { discardChanges, trashFiles } from './discard'
+import { checkConnection } from './connection'
 import type { GitRunner } from './exec'
+import { checkIntegrity } from './fsck'
+import { lockPath, readHealth } from './health'
 import { HistoryReader } from './history'
+import { setProtect } from './guards'
+import { applyIdentity, readIdentity } from './identity'
+import { listRemotes, planRemote, runRemote, type RemoteRecord } from './remote-admin'
+import { createWorktree, listWorktrees, mainFolder, planRemoval, runRemoval, type WorktreeRecord } from './worktrees'
+import { planRebase, readSeries, rebaseDiff, runRebase, type RebaseRecord } from './rebase'
+import { endBisect, markBisect, planBisect, readBisect, startBisect, unmarkBisect, type BisectRecord } from './bisect'
+import { pullLfs, readLfs } from './lfs'
+import { planSparse, readSparse, runSparse, sparseFolders, type SparseRecord } from './sparse'
+import { listSubmodules, updateSubmodule } from './submodules'
+import { compareSeries } from './series'
+import { SEARCH_BUDGET, SEARCH_PAGE, searchArgs } from './search'
+import { blameFile, fileLog, findFunction, lineLog, trackedFiles } from './trace'
+import { planRestore, restoreDiff, runRestore, type RestoreRecord } from './restore-file'
+import { tips } from './refs'
 import { planIgnore, runIgnore, type IgnoreRecord } from './ignore'
 import { IndexDraft, IndexMoved, readBase, stagedDeletions, writeIndexEntries, type IndexEntry } from './index-file'
 import { applySelectedHunks, stage, touchedPaths, unstage } from './index-ops'
 import { planMerge, runMerge, type MergeRecord } from './merge'
 import { planAbort, runAbort, type AbortRecord } from './merge-abort'
+import { readMoves } from './moves'
 import type { KeyedMutex } from './mutex'
-import type { PatchFile } from './parse-patch'
+import { ParseError } from './nul-split'
+import { NeedsNewline, selectLines, type PatchFile } from './parse-patch'
+import { exportChanges, exportCommits, patchDiff, planPatch, runPatch, type PatchRecord } from './patches'
+import { copyDiff, planCopy, runCopy, type CopyRecord } from './picks'
 import type { StatusEntry } from './parse-status'
 import { preflight } from './preflight'
-import { MemoryJournal, forgetPoints, listPoints, type RecoveryJournal } from './recovery'
-import { checkPush, countUpdated, fetchRemote, planPush, pullFF, push, type PushPlanRecord, type PushTarget, type TransportOptions, type TransportPolicy } from './remotes'
+import { readDigest } from './digest'
+import { readGroups } from './groups'
+import { readOperations } from './operations'
+import { MemoryJournal, dropUnused, forgetPoints, listPoints, type RecoveryEntry, type RecoveryJournal } from './recovery'
+import { checkPush, countUpdated, fetchRemote, inspectRemote, planPush, pullFF, push, type PushPlanRecord, type PushTarget, transportRequest, type TransportOptions, type TransportPolicy } from './remotes'
 import { pathIdentity, type Repo } from './repo'
 import { planRevert, revertDiff, runRevert, type RevertRecord } from './revert'
+import { continueSequence, planSequence, readSequence, runSequence, type SequenceRecord } from './sequence'
 import { applyStash, planStash, saveStash } from './stash'
+import { applyStashFiles, branchStash, dropStash, restoreStash, saveDiscarded, saveStashFiles, saveStashHunks, viewStash, type StashRecord } from './stash-parts'
 import { blockedReason, entryKey, fingerprintAll, readState, toSnapshot, twinKey, type RepoState } from './state'
+import { createTag, planTag, readRemoteTags, readTag, restoreTag, runTag, type TagRecord } from './tags'
+import { planRename, planTracking, runRename, runTracking, type RenameRecord, type TrackingRecord } from './tracking'
 import { planUncommit, runUncommit, type UncommitRecord } from './uncommit'
 
 const POLL_MS = 5_000
@@ -93,8 +122,11 @@ export class RepoSession {
   #uncommit: UncommitRecord | null = null
   #revert: RevertRecord | null = null
   #clean: CleanRecord | null = null
+  /** Lo demás que se revisa antes de hacerlo, por lo que es. Cada revisión vale para una confirmación. */
+  readonly #reviews = new Map<string, { planId: string | null; createdAt: number; record: unknown }>()
   readonly #doubtful: Map<string, string>
   readonly #history: HistoryReader
+  readonly #search: HistoryReader
   #undo: UndoRecord | null = null
   #lastFetch: number | null = null
   #refreshing: Promise<RepoSnapshot> | null = null
@@ -108,6 +140,8 @@ export class RepoSession {
   #compareAbort: AbortController | null = null
   #preflightAbort: AbortController | null = null
   #planAbort: AbortController | null = null
+  #traceAbort: AbortController | null = null
+  #healthAbort: AbortController | null = null
 
   constructor(
     readonly runner: GitRunner,
@@ -118,6 +152,7 @@ export class RepoSession {
     private readonly journal: RecoveryJournal = new MemoryJournal()
   ) {
     this.#history = new HistoryReader(runner, repo)
+    this.#search = new HistoryReader(runner, repo)
     this.#doubtful = doubts.get(repo.commonDir) ?? new Map<string, string>()
     doubts.set(repo.commonDir, this.#doubtful)
   }
@@ -246,6 +281,7 @@ export class RepoSession {
     this.#compareAbort?.abort()
     this.#compareAbort = null
     this.#history.pauseAll()
+    this.#search.pauseAll()
     for (const generation of this.#generations.keys()) if (generation !== this.#generation) this.#generations.delete(generation)
   }
 
@@ -279,6 +315,10 @@ export class RepoSession {
     this.#preflightAbort?.abort()
     this.#compareAbort?.abort()
     this.#planAbort?.abort()
+    this.#healthAbort?.abort()
+    this.#reviews.clear()
+    this.#traceAbort?.abort()
+    this.#search.closeAll()
     this.#history.closeAll()
     this.#patches.clear()
     this.#plans.clear()
@@ -292,7 +332,7 @@ export class RepoSession {
     const state = this.#state!
     const hasHead = state.status.oid !== null
     const hasTips = hasHead || state.branches.length + state.remoteBranches.length + state.tags.length > 0
-    return this.#history.start({ hasTips, hasHead, refsKey: state.refsKey, shallow: state.shallow })
+    return this.#history.start({ hasTips, hasHead, refsKey: state.refsKey, shallow: state.shallow, broken: state.broken })
   }
   historyNext(cursor: string): Promise<HistoryPage> {
     this.#assertOpen()
@@ -316,6 +356,187 @@ export class RepoSession {
     if (missing.length > 0) throw new AppError('NOT_FOUND', 'El padre de este commit no está en este clon poco profundo.')
     if (parents.length > 0 && parentIndex >= parents.length) throw new AppError('BAD_REQUEST', 'El commit no tiene ese padre.')
     return diffCommitFile(this.runner, this.repo, oid, parents[parentIndex] ?? null, path, signal)
+  }
+
+  // ── De dónde viene cada cosa ─────────────────────────────────────────────
+
+  #nextTrace(ctx: Context): AbortSignal {
+    this.#seen(ctx)
+    this.#traceAbort?.abort()
+    this.#traceAbort = new AbortController()
+    return this.#traceAbort.signal
+  }
+  // ── Buscar dónde se rompió, y lo que hay dentro ──────────────────────────
+
+  bisect(ctx: Context): Promise<BisectState> {
+    this.#seen(ctx)
+    return readBisect(this.runner, this.repo)
+  }
+  planBisect(ctx: Context, good: string, bad: string): Promise<BisectPlan> {
+    return this.#review(ctx, 'bisect', (state, id) => planBisect(this.runner, this.repo, state, good, bad, id))
+  }
+  async startBisect(planId: string, home: string): Promise<BisectState> {
+    const record = this.#reviewed<BisectRecord>('bisect', planId)
+    return this.#exclusive(() => startBisect(this.runner, this.repo, record, home))
+  }
+  markBisect(ctx: Context, verdict: 'good' | 'bad' | 'skip', oid: string): Promise<BisectState> {
+    this.#seen(ctx)
+    return this.#exclusive(() => markBisect(this.runner, this.repo, verdict, oid))
+  }
+  unmarkBisect(ctx: Context): Promise<BisectState> {
+    this.#seen(ctx)
+    return this.#exclusive(() => unmarkBisect(this.runner, this.repo))
+  }
+  endBisect(ctx: Context, force: boolean): Promise<null> {
+    this.#seen(ctx)
+    return this.#exclusive(() => endBisect(this.runner, this.repo, force))
+  }
+  submodules(ctx: Context): Promise<SubmoduleInfo[]> {
+    this.#seen(ctx)
+    return listSubmodules(this.runner, this.repo)
+  }
+  updateSubmodule(ctx: Context, path: string, options: TransportOptions): Promise<SubmoduleInfo> {
+    return this.#mutate(ctx, { detached: true }, (state) => updateSubmodule(this.runner, this.repo, state, path, options))
+  }
+  lfs(ctx: Context): Promise<LfsReport> {
+    this.#seen(ctx)
+    return readLfs(this.runner, this.repo)
+  }
+  pullLfs(ctx: Context, paths: string[], options: TransportOptions): Promise<LfsReport> {
+    return this.#mutate(ctx, { detached: true }, () => pullLfs(this.runner, this.repo, paths, options))
+  }
+  sparse(ctx: Context): Promise<SparseState> {
+    this.#seen(ctx)
+    return readSparse(this.runner, this.repo)
+  }
+  sparseFolders(ctx: Context, under: string): Promise<string[]> {
+    this.#seen(ctx)
+    return sparseFolders(this.runner, this.repo, under)
+  }
+  planSparse(ctx: Context, dirs: string[] | null): Promise<SparsePlan> {
+    return this.#review(ctx, 'sparse', (state, id) => planSparse(this.runner, this.repo, state, dirs, id))
+  }
+  async confirmSparse(planId: string, lose = false): Promise<SparseState> {
+    const record = this.#reviewed<SparseRecord>('sparse', planId)
+    return this.#exclusive(() => runSparse(this.runner, this.repo, record, lose))
+  }
+
+  // ── Ordenar commits ──────────────────────────────────────────────────────
+
+  readSeries(ctx: Context, onto: string | null, from: string | null): Promise<Series> {
+    return readSeries(this.runner, this.repo, this.#seen(ctx), { onto, from })
+  }
+  planRebase(ctx: Context, onto: string | null, steps: RebaseStep[]): Promise<RebasePlan> {
+    return this.#review(ctx, 'rebase', (state, id) => planRebase(this.runner, this.repo, state, { onto, steps }, [...this.#doubtful.values()], id, this.#nextPlan()))
+  }
+  readRebaseDiff(ctx: Context, path: string): Promise<DiffDoc> {
+    this.#seen(ctx)
+    const review = this.#reviews.get('rebase')
+    if (!review) throw new AppError('STALE_STATE', 'La revisión ha caducado. Mírala otra vez.')
+    return rebaseDiff(this.runner, this.repo, review.record as RebaseRecord, path, this.#nextDiff())
+  }
+  async confirmRebase(planId: string): Promise<RebaseOutcome> {
+    const record = this.#reviewed<RebaseRecord>('rebase', planId)
+    const outcome = await this.#exclusive(() => runRebase(this.runner, this.repo, this.journal, record))
+    this.#undo = null
+    return outcome
+  }
+
+  // ── Espacio de trabajo ───────────────────────────────────────────────────
+
+  async setProtect(ctx: Context, pattern: string, on: boolean): Promise<null> {
+    await this.#mutate(ctx, { detached: true }, (state) => setProtect(this.runner, this.repo, state, pattern, on))
+    return null
+  }
+  identity(ctx: Context): Promise<IdentityReport> {
+    this.#seen(ctx)
+    return readIdentity(this.runner, this.repo)
+  }
+  async applyIdentity(ctx: Context, change: IdentityChange | null): Promise<IdentityReport> {
+    await this.#mutate(ctx, { detached: true }, () => applyIdentity(this.runner, this.repo, change))
+    return readIdentity(this.runner, this.repo)
+  }
+  remotes(ctx: Context): Promise<RemoteDetails[]> {
+    return listRemotes(this.runner, this.repo, this.policy, this.#seen(ctx))
+  }
+  planRemote(ctx: Context, action: RemoteAction, options?: TransportOptions): Promise<RemotePlan> {
+    return this.#review(ctx, 'remote', (state, id) => planRemote(this.runner, this.repo, this.policy, state, action, id, options))
+  }
+  async confirmRemote(planId: string): Promise<RemoteOutcome> {
+    const record = this.#reviewed<RemoteRecord>('remote', planId)
+    return this.#exclusive(() => runRemote(this.runner, this.repo, this.journal, record))
+  }
+  worktrees(ctx: Context): Promise<WorktreeInfo[]> {
+    this.#seen(ctx)
+    return listWorktrees(this.runner, this.repo)
+  }
+  mainFolder(ctx: Context): Promise<string> {
+    this.#seen(ctx)
+    return mainFolder(this.runner, this.repo)
+  }
+  /** Solo carpetas que Git reconoce como suyas: la interfaz no puede pedir otra cualquiera. */
+  async worktreeFolder(ctx: Context, path: string): Promise<string> {
+    const found = (await this.worktrees(ctx)).find((w) => w.path === path)
+    if (!found || found.missing) throw new AppError('NOT_FOUND', 'Esa carpeta ya no está, o ya no es de este repositorio.')
+    return found.path
+  }
+  async createWorktree(ctx: Context, parent: string, folder: string, start: WorktreeStart): Promise<string> {
+    return this.#mutate(ctx, { detached: true, reread: true }, (state) => createWorktree(this.runner, this.repo, state, parent, folder, start))
+  }
+  planWorktreeRemoval(ctx: Context, path: string, open: ReadonlySet<string>): Promise<WorktreeRemoval> {
+    return this.#review(ctx, 'worktree', (state, id) => planRemoval(this.runner, this.repo, state, path, open, id))
+  }
+  async confirmWorktreeRemoval(planId: string, open: ReadonlySet<string>): Promise<{ path: string; saved: string | null }> {
+    const record = this.#reviewed<WorktreeRecord>('worktree', planId)
+    return this.#exclusive(() => runRemoval(this.runner, this.repo, this.journal, record, open))
+  }
+
+  trackedFiles(ctx: Context): Promise<string[]> {
+    const state = this.#seen(ctx)
+    return state.status.oid === null ? Promise.resolve([]) : trackedFiles(this.runner, this.repo, state.status.oid)
+  }
+  fileLog(ctx: Context, rev: string, path: string, limit: number): Promise<FileLog> {
+    return fileLog(this.runner, this.repo, rev, path, limit, this.#nextTrace(ctx))
+  }
+  blame(ctx: Context, rev: string, path: string): Promise<Blame> {
+    this.#seen(ctx)
+    return blameFile(this.runner, this.repo, rev, path, this.#nextDiff())
+  }
+  async lineLog(ctx: Context, rev: string, path: string, what: LineRange | { name: string }): Promise<LineLog> {
+    const signal = this.#nextTrace(ctx)
+    const range = 'name' in what ? await findFunction(this.runner, this.repo, rev, path, what.name, signal) : what
+    return lineLog(this.runner, this.repo, rev, path, range, signal)
+  }
+  planRestore(ctx: Context, oid: string, from: string, to: string): Promise<RestorePlan> {
+    return this.#review(ctx, 'restore', (state, id) => planRestore(this.runner, this.repo, state, oid, from, to, id))
+  }
+  readRestoreDiff(ctx: Context): Promise<DiffDoc> {
+    this.#seen(ctx)
+    const review = this.#reviews.get('restore')
+    if (!review) throw new AppError('STALE_STATE', 'La revisión ha caducado. Mírala otra vez.')
+    return restoreDiff(this.runner, this.repo, review.record as RestoreRecord, this.#nextDiff())
+  }
+  async confirmRestore(planId: string): Promise<{ path: string; saved: { oid: string; title: string } | null }> {
+    const record = this.#reviewed<RestoreRecord>('restore', planId)
+    return this.#exclusive(() => runRestore(this.runner, this.repo, record))
+  }
+  async searchStart(ctx: Context, query: SearchQuery): Promise<HistoryPage> {
+    const state = this.#seen(ctx)
+    const hasHead = state.status.oid !== null
+    const from = query.from === null ? null : (await resolveEnd(this.runner, this.repo, state, query.from)).oid
+    const args = searchArgs(query, from ? [from] : [...tips(state.broken), ...(hasHead ? ['HEAD'] : [])])
+    return this.#search.start({ hasTips: hasHead || state.refs.length > 0, hasHead, refsKey: state.refsKey, shallow: state.shallow, search: { args, budgetMs: SEARCH_BUDGET, size: SEARCH_PAGE } })
+  }
+  searchNext(cursor: string): Promise<HistoryPage> {
+    this.#assertOpen()
+    return this.#search.next(cursor)
+  }
+  searchCancel(): void {
+    this.#search.closeAll()
+  }
+  compareSeries(ctx: Context, before: string, after: string): Promise<SeriesDiff> {
+    const state = this.#seen(ctx)
+    return compareSeries(this.runner, this.repo, state, before, after, this.#nextTrace(ctx))
   }
 
   #nextDiff(): AbortSignal {
@@ -513,19 +734,114 @@ export class RepoSession {
       (draft, state, entries) => unstage(this.runner, this.repo, state, draft, entries, confirmed))
   }
 
-  hunks(ctx: Context, patchId: string, selected: number[], side: 'index' | 'worktree'): Promise<IndexChange> {
+  /** `lines`: dentro de cada bloque, solo esas líneas. Sin él, los bloques enteros. */
+  hunks(ctx: Context, patchId: string, selected: number[], side: 'index' | 'worktree', lines?: LinePick[]): Promise<IndexChange> {
     const record = this.#patches.get(patchId)
     if (!record || record.side !== side) throw new AppError('STALE_STATE', 'Esa diferencia ya no está vigente. Revísala y repite.')
     const verb = side === 'worktree' ? 'preparado' : 'retirado del índice'
-    const label = selected.length === 1 ? `Bloque ${verb}` : `${selected.length} bloques ${verb.replace(/^(\w+)/, '$1s')}`
+    const count = lines?.reduce((n, l) => n + l.lines.length, 0) ?? 0
+    const plural = verb.replace(/^(\w+)/, '$1s')
+    const label = lines ? (count === 1 ? `Línea ${verb.replace(/^(\w+)o/, '$1a')}` : `${count} líneas ${plural.replace(/^(\w+)os/, '$1as')}`) : selected.length === 1 ? `Bloque ${verb}` : `${selected.length} bloques ${plural}`
+    const direction = side === 'worktree' ? 'forward' : 'reverse'
     return this.#indexChange(ctx, [record.entry], () => label, async (draft, state, entries) => {
       const id = this.#idFor(record.entry)
       const row = toSnapshot(this.repo, this.id, 0, state, (k) => this.#idFor(k), null).files.find((f) => f.id === id)
       const entry = entries[0]
       if (!row || !entry || (side === 'index' ? row.indexKey : row.worktreeKey) !== record.key)
         throw new AppError('STALE_STATE', 'El archivo ha cambiado desde que se calculó esa diferencia. Revísala y repite.')
-      await applySelectedHunks(this.runner, this.repo, draft, entry, record.file, [...new Set(selected)], side === 'worktree' ? 'forward' : 'reverse')
+      await applySelectedHunks(this.runner, this.repo, draft, entry, narrow(record.file, lines, direction), [...new Set(selected)], direction)
     })
+  }
+
+  // ── Stash por partes ─────────────────────────────────────────────────────
+
+  async saveStashFiles(ctx: Context, fileIds: string[], scope: StashScope, title: string): Promise<{ oid: string }> {
+    const keys = this.#keysOf(ctx, fileIds)
+    const oid = await this.#mutate(ctx, { index: true, keys, reread: true, detached: true }, (state) => saveStashFiles(this.runner, this.repo, state, this.#entries(state, keys), scope, title))
+    this.#undo = null
+    return { oid }
+  }
+  /** Bloques o líneas de la diferencia entre el índice y el disco que se está viendo. */
+  async saveStashHunks(ctx: Context, patchId: string, selected: number[], lines: LinePick[] | null, title: string): Promise<{ oid: string }> {
+    const record = this.#patches.get(patchId)
+    if (!record || record.side !== 'worktree') throw new AppError('STALE_STATE', 'Esa diferencia ya no está vigente. Revísala y repite.')
+    const oid = await this.#mutate(ctx, { index: true, keys: [record.entry], reread: true, detached: true }, (state) => {
+      const [entry] = this.#entries(state, [record.entry])
+      const file = record.file
+      return saveStashHunks(this.runner, this.repo, state, entry!, file, narrow(file, lines ?? undefined, 'forward'), [...new Set(selected)], narrow(file, lines ?? undefined, 'reverse'), title)
+    })
+    this.#undo = null
+    return { oid }
+  }
+  viewStash(ctx: Context, oid: string, use: StashUse | null): Promise<StashView> {
+    return this.#review(ctx, 'stash', (state, id) => viewStash(this.runner, this.repo, state, oid, use, id, this.#nextPlan()))
+  }
+  async applyStashFiles(planId: string, paths: string[]): Promise<{ count: number }> {
+    const record = this.#reviewed<StashRecord>('stash', planId)
+    return this.#exclusive(() => applyStashFiles(this.runner, this.repo, record, paths))
+  }
+  async branchStash(ctx: Context, oid: string, name: string): Promise<{ name: string }> {
+    await this.#mutate(ctx, { status: true, detached: true, reread: true }, (state) => branchStash(this.runner, this.repo, state, oid, name))
+    return { name }
+  }
+  dropStash(ctx: Context, oid: string): Promise<{ pointId: string }> {
+    return this.#mutate(ctx, { detached: true, reread: true }, (state) => dropStash(this.runner, this.repo, this.journal, state, oid))
+  }
+  async restoreStash(ctx: Context, oid: string, title: string): Promise<null> {
+    await this.#mutate(ctx, { detached: true }, (state) => restoreStash(this.runner, this.repo, state, oid, title))
+    return null
+  }
+  #nextPlan(): AbortSignal {
+    this.#planAbort?.abort()
+    this.#planAbort = new AbortController()
+    return this.#planAbort.signal
+  }
+
+  // ── Parches ──────────────────────────────────────────────────────────────
+
+  exportCommits(ctx: Context, oids: string[]): Promise<Buffer> {
+    this.#seen(ctx)
+    return exportCommits(this.runner, this.repo, oids)
+  }
+  exportChanges(ctx: Context, fileIds: string[], scope: PatchScope): Promise<Buffer> {
+    const keys = this.#keysOf(ctx, fileIds)
+    return exportChanges(this.runner, this.repo, this.#entries(this.#seen(ctx), keys), scope)
+  }
+  planPatch(ctx: Context, data: Buffer, file: string): Promise<PatchPlan> {
+    return this.#review(ctx, 'patch', (state, id) => planPatch(this.runner, this.repo, state, data, file, id, this.#nextPlan()))
+  }
+  readPatchDiff(ctx: Context, planId: string, path: string): Promise<DiffDoc> {
+    this.#seen(ctx)
+    const review = this.#reviews.get('patch')
+    if (review?.planId !== planId) throw new AppError('STALE_STATE', 'La revisión ha caducado. Abre el parche otra vez.')
+    return patchDiff(this.runner, this.repo, this.#state!, review.record as PatchRecord, path, this.#nextDiff())
+  }
+  async confirmPatch(planId: string): Promise<{ count: number }> {
+    const record = this.#reviewed<PatchRecord>('patch', planId)
+    return this.#exclusive(() => runPatch(this.runner, this.repo, record))
+  }
+
+  // ── Llevar commits ───────────────────────────────────────────────────────
+
+  planCopy(ctx: Context, oids: string[], target: CopyTarget, move: boolean): Promise<CopyPlan> {
+    return this.#review(ctx, 'copy', (state, id) => planCopy(this.runner, this.repo, state, oids, target, move, [...this.#doubtful.values()], id, this.#nextPlan()))
+  }
+  readCopyDiff(ctx: Context, path: string): Promise<DiffDoc> {
+    this.#seen(ctx)
+    const review = this.#reviews.get('copy')
+    if (!review) throw new AppError('STALE_STATE', 'La revisión ha caducado. Mírala otra vez.')
+    return copyDiff(this.runner, this.repo, review.record as CopyRecord, path, this.#nextDiff())
+  }
+  async confirmCopy(planId: string, note: boolean): Promise<CopyOutcome> {
+    const record = this.#reviewed<CopyRecord>('copy', planId)
+    try {
+      const outcome = await this.#exclusive(() => runCopy(this.runner, this.repo, this.journal, record, note))
+      this.#undo = null
+      return outcome
+    } catch (error) {
+      if (error instanceof AppError && (error.code === 'INVALID_REF_NAME' || error.code === 'REF_EXISTS')) this.#reviews.set('copy', { planId, createdAt: record.createdAt, record })
+      throw error
+    }
   }
 
   /** Devuelve al índice la versión anterior de las rutas tocadas. Nunca escribe en el disco de trabajo. */
@@ -607,9 +923,24 @@ export class RepoSession {
     return outcome
   }
 
+  /** Los hechos de un tramo de historia o de unos días, para contarlos. Solo lee. */
+  digest(ctx: Context, query: DigestQuery): Promise<Digest> {
+    this.#seen(ctx)
+    return readDigest(this.runner, this.repo, this.#state!, query)
+  }
+  /** Qué cambios parecen ir juntos. Solo lee. */
+  groups(ctx: Context, from: string, language: AiLanguage): Promise<ChangeGroup[]> {
+    this.#seen(ctx)
+    return readGroups(this.runner, this.repo, this.#state!, from, language)
+  }
+  /** Lo hecho en este clon y cómo volver atrás. Solo lee. */
+  operations(ctx: Context): Promise<OperationsPage> {
+    this.#seen(ctx)
+    return readOperations(this.runner, this.repo, this.#state!, this.journal)
+  }
   recoveryPoints(ctx: Context): Promise<RecoveryPoint[]> {
     this.#seen(ctx)
-    return listPoints(this.runner, this.repo, this.journal)
+    return listPoints(this.runner, this.repo, this.journal, this.#state!.broken)
   }
   /** Quita puntos que se han elegido y confirmado. Nunca se quita ninguno solo. */
   forgetRecovery(ctx: Context, points: { id: string; oid: string }[]): Promise<{ count: number }> {
@@ -660,9 +991,19 @@ export class RepoSession {
   // ── Archivos sueltos ─────────────────────────────────────────────────────
 
   /** `ctx` es la vista que se enseñó al pedir confirmación: si el archivo, su índice o su ruta son otros, no se toca. */
-  discard(ctx: Context, fileIds: string[]): Promise<FileOutcome> {
+  discard(ctx: Context, fileIds: string[], copy = true): Promise<FileOutcome> {
     const keys = this.#keysOf(ctx, fileIds)
-    return this.#mutate(ctx, { keys, reread: true }, (state) => discardChanges(this.runner, this.repo, state, this.#entries(state, keys)))
+    return this.#mutate(ctx, { keys, reread: true }, async (state) => {
+      let point: RecoveryEntry | null = null
+      try {
+        const out = await discardChanges(this.runner, this.repo, state, this.#entries(state, keys), copy ? async (ready) => { point = await saveDiscarded(this.runner, this.repo, this.journal, state, ready) } : undefined)
+        return { ...out, ...(point ? { pointId: (point as RecoveryEntry).id } : {}) }
+      } catch (error) {
+        // Un editor ha guardado justo ahora y no se ha tocado nada: la copia sobra. Con la duda, se queda.
+        if (point && error instanceof AppError && error.code === 'STALE_STATE') await dropUnused(this.runner, this.repo, this.journal, point).catch(() => undefined)
+        throw error
+      }
+    })
   }
   trash(ctx: Context, fileIds: string[], move: (path: string) => Promise<void>): Promise<FileOutcome> {
     const keys = this.#keysOf(ctx, fileIds)
@@ -743,6 +1084,123 @@ export class RepoSession {
     this.#abort = null
     if (record?.plan.planId !== planId || Date.now() - record.createdAt > PLAN_TTL) throw new AppError('STALE_STATE', 'La revisión ha caducado. Mírala otra vez antes de abortar.')
     return this.#exclusive(() => runAbort(this.runner, this.repo, record))
+  }
+
+  // ── Revisiones ───────────────────────────────────────────────────────────
+
+  /** Relee el repositorio, prepara la revisión con `make` y la guarda hasta que se confirme o se pida otra. */
+  async #review<R extends { plan: { planId: string | null }; createdAt: number }>(ctx: Context, what: string, make: (state: RepoState, planId: string) => R | Promise<R>): Promise<R['plan']> {
+    this.#seen(ctx)
+    const reading = await this.#take()
+    this.#publish(reading)
+    const record = await make(reading.state, randomUUID())
+    this.#reviews.set(what, { planId: record.plan.planId, createdAt: record.createdAt, record })
+    return record.plan
+  }
+  #reviewed<R>(what: string, planId: string): R {
+    const review = this.#reviews.get(what)
+    this.#reviews.delete(what)
+    if (!review || review.planId !== planId || Date.now() - review.createdAt > PLAN_TTL) throw new AppError('STALE_STATE', 'La revisión ha caducado. Mírala otra vez antes de seguir.')
+    return review.record as R
+  }
+  readonly #now = (): Promise<RepoState> => readState(this.runner, this.repo)
+
+  // ── Seguimiento y nombres ────────────────────────────────────────────────
+
+  planTracking(ctx: Context, ref: string, next: string | null): Promise<TrackingPlan> {
+    return this.#review(ctx, 'tracking', (state, id) => planTracking(this.runner, this.repo, state, ref, next, id))
+  }
+  async confirmTracking(planId: string): Promise<TrackingOutcome> {
+    const record = this.#reviewed<TrackingRecord>('tracking', planId)
+    return this.#exclusive(() => runTracking(this.runner, this.repo, record, this.#now))
+  }
+  planRename(ctx: Context, ref: string): Promise<RenamePlan> {
+    return this.#review(ctx, 'rename', (state, id) => planRename(state, ref, id))
+  }
+  /** Un nombre que no vale se corrige escribiendo: no gasta la revisión. */
+  async confirmRename(planId: string, name: string, detach: boolean): Promise<RenameOutcome> {
+    const record = this.#reviewed<RenameRecord>('rename', planId)
+    try {
+      return await this.#exclusive(() => runRename(this.runner, this.repo, record, name, detach, this.#now))
+    } catch (error) {
+      if (error instanceof AppError && (error.code === 'INVALID_REF_NAME' || error.code === 'REF_EXISTS')) this.#reviews.set('rename', { planId, createdAt: record.createdAt, record })
+      throw error
+    }
+  }
+
+  // ── Tags ─────────────────────────────────────────────────────────────────
+
+  createTag(ctx: Context, name: string, oid: string, message: string | null): Promise<TagOutcome> {
+    return this.#mutate(ctx, { detached: true, reread: true }, (state) => createTag(this.runner, this.repo, state, name, oid, message))
+  }
+  readTag(ctx: Context, name: string): Promise<TagDetails> {
+    this.#seen(ctx)
+    return readTag(this.runner, this.repo, name)
+  }
+  remoteTags(ctx: Context, remote: string, options: TransportOptions): Promise<RemoteTag[]> {
+    this.#seen(ctx)
+    return readRemoteTags(this.runner, this.repo, this.policy, remote, options)
+  }
+  planTag(ctx: Context, action: TagAction, name: string, remote: string | null, options: TransportOptions): Promise<TagPlan> {
+    return this.#review(ctx, 'tag', (_state, id) => planTag(this.runner, this.repo, this.policy, action, name, remote, id, options)) as Promise<TagPlan>
+  }
+  async confirmTag(planId: string, options: TransportOptions): Promise<TagOutcome> {
+    const record = this.#reviewed<TagRecord>('tag', planId)
+    return this.#exclusive(() => runTag(this.runner, this.repo, this.policy, this.journal, record, options))
+  }
+  restoreTag(ctx: Context, name: string, oid: string): Promise<TagOutcome> {
+    return this.#mutate(ctx, { detached: true }, (state) => restoreTag(this.runner, this.repo, state, name, oid))
+  }
+
+  // ── Series a medias ──────────────────────────────────────────────────────
+
+  sequenceInfo(ctx: Context): Promise<SequenceInfo> {
+    this.#seen(ctx)
+    return readSequence(this.runner, this.repo, this.#state!)
+  }
+  /** Lo que se confirma es lo preparado que se está viendo. */
+  async continueSequence(ctx: Context): Promise<SequenceOutcome> {
+    const outcome = await this.#mutate(ctx, { index: true, status: true, resolving: true, reread: true }, (state) => continueSequence(this.runner, this.repo, state))
+    this.#undo = null
+    return outcome
+  }
+  planSequence(ctx: Context, action: 'skip' | 'abort'): Promise<SequencePlan> {
+    return this.#review(ctx, 'sequence', (state, id) => planSequence(this.runner, this.repo, state, action, id))
+  }
+  async confirmSequence(planId: string): Promise<SequenceOutcome> {
+    const record = this.#reviewed<SequenceRecord>('sequence', planId)
+    const outcome = await this.#exclusive(() => runSequence(this.runner, this.repo, this.journal, record))
+    this.#undo = null
+    return outcome
+  }
+
+  // ── Diagnóstico ──────────────────────────────────────────────────────────
+
+  async health(ctx: Context): Promise<HealthReport> {
+    this.#seen(ctx)
+    const busy = this.mutex.busy(this.repo.commonDir)
+    return readHealth(this.runner, this.repo, await readState(this.runner, this.repo), busy)
+  }
+  lockPath(ctx: Context, path: string): Promise<string> {
+    this.#seen(ctx)
+    return lockPath(this.runner, this.repo, path)
+  }
+  async checkConnection(ctx: Context, remote: string, what: 'read' | 'write', options: TransportOptions): Promise<ConnectionCheck> {
+    this.#seen(ctx)
+    const state = this.#state!
+    const config = await inspectRemote(this.runner, this.repo, this.policy, remote)
+    return checkConnection(this.runner, this.repo, state, config, what, transportRequest({}), options)
+  }
+  checkIntegrity(ctx: Context, options: TransportOptions): Promise<Integrity> {
+    this.#seen(ctx)
+    this.#healthAbort?.abort()
+    this.#healthAbort = new AbortController()
+    const signal = options.signal ? AbortSignal.any([options.signal, this.#healthAbort.signal]) : this.#healthAbort.signal
+    return checkIntegrity(this.runner, this.repo, this.#state!, signal, options.onProgress ?? (() => undefined))
+  }
+  moves(ctx: Context, ref: string): Promise<MovesPage> {
+    this.#seen(ctx)
+    return readMoves(this.runner, this.repo, this.#state!, ref)
   }
 
   /** Para lo que se confirma con un plan propio, que ya sabe contra qué compararse. Relee siempre al acabar. */
@@ -866,6 +1324,17 @@ export class RepoSession {
     // Solo «no está allí» quita la duda. Si llegó, este clon no lo sabrá hasta el próximo fetch.
     if (check.published === false) this.#doubtful.delete(planId)
     return check
+  }
+}
+
+/** Deja en cada bloque solo las líneas elegidas. */
+function narrow(file: PatchFile, lines: LinePick[] | undefined, direction: 'forward' | 'reverse'): PatchFile {
+  if (!lines) return file
+  try {
+    return selectLines(file, new Map(lines.map((l) => [l.hunk, new Set(l.lines)])), direction)
+  } catch (error) {
+    if (error instanceof NeedsNewline) throw new AppError('PATCH_REJECTED', 'La última línea no termina en salto y lo elegido va detrás. Elige también el cambio de esa línea: si no, habría que tocarla sin que lo hayas pedido.')
+    throw error instanceof ParseError ? new AppError('BAD_REQUEST', 'Esas líneas no son cambios de ese bloque.', { cause: error }) : error
   }
 }
 

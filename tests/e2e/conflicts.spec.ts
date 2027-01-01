@@ -52,7 +52,7 @@ test('resolver una fusión de principio a fin sin que ningún paso arrastre al s
   expect(t.git(d, 'ls-files', '-u')).not.toBe('')
   await expect(step).toHaveText('Guardado · falta marcar como resuelto'); await expect(page.getByRole('button', { name: 'Falta marcar precio.ts como resuelto' })).toBeVisible()
   await page.getByRole('button', { name: 'Marcar como resuelto', exact: true }).click()
-  await expect(page.getByText('precio.ts marcado como resuelto. La fusión sigue sin terminar.')).toBeVisible()
+  await expect(page.getByText('precio.ts marcado como resuelto. Falta terminar la fusión.')).toBeVisible()
   expect(t.git(d, 'ls-files', '-u')).toBe(''); expect(existsSync(join(d, '.git/MERGE_HEAD'))).toBe(true)
   expect(t.git(d, 'log', '-1', '--format=%s').trim()).toBe('fix: redondea')
   await expect(page.getByText('Listo para terminar la fusión')).toBeVisible()

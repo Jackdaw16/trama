@@ -165,7 +165,7 @@ export function closeTab(tab: RepoTab): void {
   if (reasons.length === 0) { dropTab(tab); return }
   openShell({ kind: 'confirm', title: `¿Cerrar ${tab.state.snapshot.name}?`, body: reasons.join(' '), confirm: hasDrafts(tab) ? 'Cerrar y perderlo' : 'Cerrar igualmente', danger: true, run: () => dropTab(tab) })
 }
-function dropTab(tab: RepoTab): void {
+export function dropTab(tab: RepoTab): void {
   const { tabs, active } = shell()
   if (!tabs.includes(tab)) return
   if (tab.state.transport) void call('cancelOperation', tab.state.transport.id).catch(() => undefined)
@@ -283,7 +283,7 @@ export async function refresh(tab: RepoTab): Promise<unknown> {
   return act(tab, 'Actualizando', async () => { receiveSnapshot(tab, await call('refresh', tab.id)) })
 }
 
-function afterIndex(tab: RepoTab, change: IndexChange): void {
+export function afterIndex(tab: RepoTab, change: IndexChange): void {
   tab.set({ undo: change.undo })
   if (change.review.length > 0) {
     notify(tab, { tone: 'warn', sticky: true, title: 'Otro programa ha cambiado el índice a la vez. Su versión se ha respetado; revisa esto antes de confirmar.', detail: change.review.slice(0, 20).map((p) => (change.gone?.includes(p) ? `${p}  (eliminación preparada)` : p)).join('\n') })
@@ -372,9 +372,9 @@ export async function runTransport<T>(tab: RepoTab | null, kind: TransportKind, 
 }
 export const cancelTransport = (transport: Transport | null): void => { if (transport) void call('cancelOperation', transport.id).catch(() => undefined) }
 
-export async function fetchNow(tab: RepoTab): Promise<void> {
+export async function fetchNow(tab: RepoTab, name?: string): Promise<void> {
   const { snapshot } = tab.state
-  const remote = snapshot.upstream?.remote && snapshot.upstream.remote !== '.' ? snapshot.upstream.remote : (snapshot.remotes.find((r) => r.name === 'origin') ?? snapshot.remotes[0])?.name
+  const remote = name ?? (snapshot.upstream?.remote && snapshot.upstream.remote !== '.' ? snapshot.upstream.remote : (snapshot.remotes.find((r) => r.name === 'origin') ?? snapshot.remotes[0])?.name)
   if (!remote) return
   try {
     const result = await runTransport(tab, 'fetch', `Consultando ${remote}`, (id) => call('fetchRemote', tab.context, remote, id))
@@ -390,6 +390,8 @@ export async function pullNow(tab: RepoTab): Promise<void> {
   } catch (error) {
     const info = toInfo(error)
     if (info.code === 'UP_TO_DATE') notify(tab, { tone: 'ok', title: info.message })
+    // No hay nada roto: hay que elegir cómo se juntan, y para eso se enseñan los dos lados.
+    else if (info.code === 'DIVERGED') openDialog(tab, { kind: 'sync' })
     else explain(tab, error)
   }
 }

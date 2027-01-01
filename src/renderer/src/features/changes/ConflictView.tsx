@@ -1,13 +1,17 @@
 import { Check, CircleAlert, GitMerge, UnfoldVertical } from 'lucide-react'
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { FileIcon } from '@/components/FileIcon'
 import { useKeptScroll } from '@/lib/hooks'
 import { call, toInfo } from '@/lib/api'
 import { carry, decidedIn, identity, stepOf, type Clash } from '@/lib/resolution'
+import { suggest } from '@/lib/suggest'
+import { ToldBox } from '@/features/digest/ToldBox'
+import { useLocalAi, useTold } from '@/state/told'
+import { ongoing } from '@/lib/pending'
 import { cn, formatNumber, plural, splitPath, visibleName } from '@/lib/utils'
 import { act } from '@/state/app'
-import { notify, useRepoTab, useTab, type Pick, type PickSource, type RepoTab } from '@/state/store'
+import { notify, useRepoTab, useSnapshot, useTab, type Pick, type PickSource, type RepoTab } from '@/state/store'
 import type { ErrorInfo } from '../../../../shared/errors'
 import type { ConflictDoc, ConflictSegment, FileRow } from '../../../../shared/types'
 import { Empty } from '../history/HistoryView'
@@ -31,13 +35,15 @@ function place(segments: ConflictSegment[]): { segment: ConflictSegment; line: n
 }
 
 /**
- * Resolver una fusión o una reversión tramo a tramo. Decidir aquí no toca nada; guardar escribe el archivo; marcar lo lleva al
+ * Resolver tramo a tramo, venga el conflicto de una fusión, una reversión o una serie de commits. Decidir aquí no toca nada; guardar escribe el archivo; marcar lo lleva al
  * índice. El commit se crea aparte, con su propio botón.
  */
 export function ConflictView({ row, fallback }: { row: FileRow; fallback: ReactNode }) {
   const tab = useRepoTab()
   const [doc, setDoc] = useState<ConflictDoc | null>(null)
   const [error, setError] = useState<ErrorInfo | null>(null)
+  const { operation } = useSnapshot()
+  const now = ongoing(operation)
   const busy = useTab((s) => s.busy !== null)
   const resolution = useTab((s) => s.resolutions[row.path])
   const scroller = useRef<HTMLDivElement>(null)
@@ -78,7 +84,7 @@ export function ConflictView({ row, fallback }: { row: FileRow; fallback: ReactN
   })
   const resolve = (): Promise<unknown> => act(tab, 'Marcando', async () => {
     const { review } = await call('resolveConflict', tab.context, row.id, doc.key)
-    notify(tab, review.length > 0 ? { tone: 'warn', title: 'Marcado, pero otro programa ha cambiado el índice a la vez. Revísalo.', detail: review.join('\n') } : { tone: 'ok', title: `${name} marcado como resuelto. ${doc.reverting ? 'La reversión' : 'La fusión'} sigue sin terminar.` })
+    notify(tab, review.length > 0 ? { tone: 'warn', title: 'Marcado, pero otro programa ha cambiado el índice a la vez. Revísalo.', detail: review.join('\n') } : { tone: 'ok', title: `${name} marcado como resuelto.${now ? ` Falta terminar ${now.the}.` : ''}` })
   })
   const next = (): void => {
     const waiting = [...(scroller.current?.querySelectorAll<HTMLElement>('article[data-pending]') ?? [])]
@@ -97,7 +103,7 @@ export function ConflictView({ row, fallback }: { row: FileRow; fallback: ReactN
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto py-2">
         {place(doc.segments).map(({ segment: s, line, index }, i) => {
           if (s.kind === 'same') return <Same key={i} lines={s.lines} from={line} first={i === 0} last={i === doc.segments.length - 1} whole={all.length === 0} />
-          return <Block key={i} clash={s} index={index} total={all.length} line={line} labels={doc.labels} ancestor={doc.ancestor} words={doc.reverting ? SIDES.revert : SIDES.merge} pick={picks[index] ?? null} onPick={(p) => pick(index, p)} disabled={busy} />
+          return <Block key={i} clash={s} index={index} total={all.length} line={line} labels={doc.labels} ancestor={doc.ancestor} fileId={row.id} docKey={doc.key} words={doc.reverting ? SIDES.revert : operation === 'rebase' || operation === 'cherry-pick' ? SIDES.pick : SIDES.merge} pick={picks[index] ?? null} onPick={(p) => pick(index, p)} disabled={busy} />
         })}
       </div>
       <footer className="flex min-h-12 shrink-0 items-center gap-3 border-t bg-base px-3 py-2">
@@ -127,6 +133,29 @@ function carryOver(tab: RepoTab, doc: TextDoc): void {
     tone: 'warn', title: 'Otro programa ha cambiado este archivo. Se conservan tus decisiones en los tramos que siguen igual.',
     ...(lost > 0 ? { text: `${lost === 1 ? 'Hay una decisión que tienes' : `Hay ${lost} decisiones que tienes`} que repetir: varios tramos son iguales y ya no se sabe a cuál correspondía.` } : {})
   })
+}
+
+/** De dónde sale cada línea de una propuesta. Las que no están tal cual en ningún lado son mezcla de los dos, y se marcan. */
+function Origin({ lines, clash, theirs }: { lines: string[]; clash: Clash; theirs: string }) {
+  const of = (l: string): [string, string] => { const [a, b] = [clash.ours.includes(l), clash.theirs.includes(l)]; return a && b ? ['border-transparent', 'De los dos'] : a ? ['border-accent bg-accent/8', 'Actual'] : b ? ['border-compare bg-compare/10', theirs] : ['border-add bg-add/10', 'Mezcla'] }
+  return <div role="group" tabIndex={0} aria-label="Cómo quedaría" className="code selectable mt-1.5 max-h-60 overflow-auto rounded-sm border bg-panel py-1 leading-[20px]">{lines.length === 0 ? <p className="px-2.5 font-sans text-[12px] text-fg-3 italic">sin estas líneas</p> : lines.map((l, i) => { const [tone, name] = of(l); return <div key={i} className={cn('flex w-max min-w-full border-l-2 pr-2.5', tone)}><pre className="flex-1 px-2.5">{l || ' '}</pre><span className="sticky right-0 pl-3 font-sans text-[11px] text-fg-3">{name}</span></div> })}</div>
+}
+/** Una propuesta por reglas, si alguna se sostiene, y otra del modelo local, si se pide. Usarla solo la pone en el cuadro: se guarda aparte. */
+function Ideas({ clash, theirs, fileId, docKey, index, disabled, onUse }: { clash: Clash; theirs: string; fileId: string; docKey: string; index: number; disabled: boolean; onUse: (text: string) => void }) {
+  const rule = useMemo(() => suggest(clash), [clash])
+  const [open, setOpen] = useState(false)
+  const { ai, language } = useLocalAi()
+  const told = useTold(`${docKey}:${index}`)
+  const model = told.told?.text ?? null
+  if (!rule && !ai?.local) return null
+  return (
+    <details className="mt-2" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}><summary className="cursor-pointer text-[12px] text-fg-2 hover:text-fg">{rule ? <>Propuesta: {rule.why}</> : 'Pedir una propuesta a la IA local'}</summary>
+      {rule && <><Origin lines={rule.lines} clash={clash} theirs={theirs} /><Button size="sm" className="mt-1.5" disabled={disabled} onClick={() => onUse(toText(rule.lines))}>Usar esta propuesta</Button></>}
+      <ToldBox model={ai?.local ?? null} label={rule ? 'Pedir otra a la IA local' : 'Pedirla'} told={told.told && { ...told.told, text: model === null ? null : 'Junta los dos lados con palabras que ya estaban en ellos. Que compile o sea lo que quieres, lo decides tú.' }} error={told.error} asking={told.asking} onCancel={told.cancel} onAsk={() => told.ask({ kind: 'conflict', fileId, key: docKey, index }, language)}>
+        {model !== null && <><Origin lines={model.split('\n')} clash={clash} theirs={theirs} /><Button size="sm" className="mt-1.5" disabled={disabled} onClick={() => onUse(model)}>Usar la de la IA</Button></>}
+      </ToldBox>
+    </details>
+  )
 }
 
 const AROUND = 3
@@ -159,12 +188,13 @@ function Same({ lines, from, first, last, whole }: { lines: string[]; from: numb
   )
 }
 
-/** Al revertir, el otro lado no llega de una rama: es el archivo como estaba antes del commit. */
+/** Al recolocar o copiar un commit, el otro lado es lo que ese commit hacía. Al revertir, no llega de una rama: es el archivo como estaba antes del commit. */
 const SIDES = {
   merge: { theirs: 'Entrante', reversed: 'Los dos, entrante primero', base: 'antes de separarse', none: 'cada rama añadió este archivo por su cuenta' },
+  pick: { theirs: 'Del commit', reversed: 'Los dos, el del commit primero', base: 'antes del commit', none: 'el archivo no existía antes del commit' },
   revert: { theirs: 'Revertido', reversed: 'Los dos, revertido primero', base: 'como lo dejó el commit que se revierte', none: 'el commit no tenía este archivo' }
 }
-function Block({ clash, index, total, line, labels, ancestor, words, pick, onPick, disabled }: { clash: Clash; index: number; total: number; line: number; labels: TextDoc['labels']; ancestor: boolean; words: (typeof SIDES)['merge']; pick: Pick | null; onPick: (p: Pick | null) => void; disabled: boolean }) {
+function Block({ clash, index, total, line, labels, ancestor, fileId, docKey, words, pick, onPick, disabled }: { clash: Clash; fileId: string; docKey: string; index: number; total: number; line: number; labels: TextDoc['labels']; ancestor: boolean; words: (typeof SIDES)['merge']; pick: Pick | null; onPick: (p: Pick | null) => void; disabled: boolean }) {
   const written = pick?.written ?? null
   const options: { from: PickSource; label: string; text: string }[] = [
     { from: 'ours', label: 'Actual', text: toText(clash.ours) }, { from: 'theirs', label: words.theirs, text: toText(clash.theirs) },
@@ -214,6 +244,7 @@ function Block({ clash, index, total, line, labels, ancestor, words, pick, onPic
             <textarea value={pick.text} disabled={disabled} onChange={(e) => onPick({ from: 'edit', text: e.target.value, written: e.target.value })} spellCheck={false} wrap="off" rows={Math.min(12, Math.max(1, toLines(pick.text).length))}
               className="code block w-full resize-y rounded-sm border border-line-strong bg-panel px-2.5 py-1.5 leading-[20px] outline-none focus-visible:border-accent" /></label>
         )}
+        {!done && <Ideas clash={clash} theirs={words.theirs} fileId={fileId} docKey={docKey} index={index} disabled={disabled} onUse={(text) => onPick({ from: 'edit', text, written: text })} />}
       </div>
     </article>
   )

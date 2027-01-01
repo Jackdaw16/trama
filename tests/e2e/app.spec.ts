@@ -141,7 +141,7 @@ test('ramas y stash desde la interfaz', async () => {
   const dir = t.demo()
   await t.open(dir)
   await page.keyboard.press('Control+k'); await page.keyboard.type('stash'); await page.keyboard.press('Enter')
-  await expect(page.getByText(/2 archivos nuevos quedan fuera/)).toBeVisible()
+  await expect(page.getByText('Los archivos nuevos se quedan en la carpeta, salvo que los marques.')).toBeVisible()
   await page.getByLabel('Título').fill('precio a medias')
   await page.getByRole('button', { name: 'Guardar stash' }).click()
   await expect(page.getByText(/Stash guardado/)).toBeVisible()

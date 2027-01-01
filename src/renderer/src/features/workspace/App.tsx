@@ -11,7 +11,7 @@ import { HistoryView } from '@/features/history/HistoryView'
 import { DEFAULT_LAYOUT } from '@/features/settings/SettingsDialog'
 import { call } from '@/lib/api'
 import { useKept, useMediaQuery } from '@/lib/hooks'
-import { PENDING, pendingOf } from '@/lib/pending'
+import { ongoing } from '@/lib/pending'
 import { openFocusedMenu, plural, shortOid } from '@/lib/utils'
 import { closeTab, cycleTab, handleEvent, openRepository, refresh, reopen, setPreferences, show, undoIndex, verifyPush } from '@/state/app'
 import { openCompareFile } from '@/state/compare'
@@ -92,8 +92,10 @@ export function App() {
 
 function Workspace({ narrow }: { narrow: boolean }) {
   const tab = useRepoTab()
-  const { name, blocked, head, operation, counts } = useSnapshot()
-  const pending = pendingOf(operation)
+  const { name, blocked, head, operation, counts, broken: refs } = useSnapshot()
+  const pending = ongoing(operation)
+  const [known, setKnown] = useKept('broken', '')
+  const broken = refs.map((b) => b.ref).join()
   const view = useTab((s) => s.view)
   const lost = useTab((s) => s.lost)
   const uncertain = useTab((s) => s.uncertain)
@@ -124,13 +126,14 @@ function Workspace({ narrow }: { narrow: boolean }) {
       <TopBar narrow={narrow} sidebarOpen={open} onToggleSidebar={() => setDrawer(open ? null : view)} />
       {lost ? <Banner text={lost.message} action={replaced ? { label: 'Cerrar y volver a abrir', run: () => void reopen(tab) } : { label: 'Reintentar', run: () => void refresh(tab) }} />
         // En Cambios la operación ya se cuenta junto al botón de terminarla: repetirlo arriba no añade nada.
-        : blocked && pending ? view !== 'changes' && <Banner text={`${PENDING[pending].name} en curso · ${counts.conflicts > 0 ? plural(counts.conflicts, 'conflicto', 'conflictos') : 'Sin conflictos'}. Termínala o abórtala en Cambios.`} action={{ label: 'Ir a Cambios', run: () => show(tab, 'changes') }} />
+        : blocked && pending ? view !== 'changes' && <Banner text={`${pending.name} en curso · ${counts.conflicts > 0 ? plural(counts.conflicts, 'conflicto', 'conflictos') : 'Sin conflictos'}. Sigue en Cambios: ahí se termina o se aborta.`} action={{ label: 'Ir a Cambios', run: () => show(tab, 'changes') }} />
           : blocked ? <Banner text={blocked} />
           : head.kind === 'detached' && <Banner text="HEAD está separado de cualquier rama. Puedes mirar; para escribir, crea una rama aquí." action={{ label: 'Crear rama…', run: () => openDialog(tab, { kind: 'branch', start: null, label: null }) }} />}
       {uncertain && (
         <Banner text={`No se sabe si el envío de ${uncertain.branch} (${shortOid(uncertain.oid)}) llegó a ${uncertain.remote}. Trama no lo ha repetido.`} busy={asking}
           action={{ label: asking ? 'Comprobando…' : 'Comprobar en el destino', run: () => void verifyPush(tab) }} dismiss={() => tab.set({ uncertain: null })} />
       )}
+      {broken !== '' && broken !== known && <Banner text={refs.length === 1 ? `La referencia ${refs[0]!.ref} está rota. El historial se enseña sin ella.` : `Hay ${refs.length} referencias rotas. El historial se enseña sin ellas.`} action={{ label: 'Ver diagnóstico', run: () => openDialog(tab, { kind: 'health' }) }} dismiss={() => setKnown(broken)} />}
       <div className="relative min-h-0 flex-1">
         {open && (
           <div className="fade absolute inset-0 z-20 bg-[#05070a66]" onMouseDown={(e) => { if (e.target === e.currentTarget) setDrawer(null) }} onKeyDown={(e) => { if (e.key === 'Escape') setDrawer(null) }}>

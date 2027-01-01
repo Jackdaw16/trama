@@ -42,6 +42,26 @@ const taskSource = z.discriminatedUnion('provider', [
   })
 ])
 
+const linePicks = z.array(z.strictObject({ hunk: z.number().int().nonnegative(), lines: z.array(z.number().int().nonnegative()).min(1).max(20_000) })).min(1).max(5000)
+const copyTarget = z.discriminatedUnion('kind', [z.strictObject({ kind: z.literal('branch'), ref }), z.strictObject({ kind: z.literal('new'), name: text(250), start: end })])
+/** Commits en el orden en que se usan. */
+const oids = z.array(oid).min(1).max(500)
+const path = z.string().min(1).max(32_768)
+const day = z.string().regex(/^(?:\d{4}-\d{2}-\d{2})?$/)
+const query = z.strictObject({ message: text(500), author: text(200), since: day, until: day, path: text(4096), content: text(1000), by: z.enum(['text', 'pattern']), exact: z.boolean(), from: end.nullable() })
+const remoteName = text(200)
+const url = text(4096)
+const remoteAction = z.discriminatedUnion('do', [
+  z.strictObject({ do: z.literal('add'), name: remoteName, url }), z.strictObject({ do: z.literal('edit'), name: remoteName, url, pushUrl: url.nullable() }),
+  z.strictObject({ do: z.literal('rename'), name: remoteName, to: remoteName }), z.strictObject({ do: z.literal('remove'), name: remoteName }), z.strictObject({ do: z.literal('prune'), name: remoteName })
+])
+const identityFields = { name: text(200), email: text(320), sign: z.boolean().nullable(), format: z.enum(['openpgp', 'ssh', 'x509']), key: text(1000).nullable() }
+const worktreeStart = z.discriminatedUnion('kind', [z.strictObject({ kind: z.literal('branch'), ref }), z.strictObject({ kind: z.literal('new'), name: text(250), start: end }), z.strictObject({ kind: z.literal('detached'), start: end })])
+const hunkList = z.array(z.number().int().nonnegative()).max(100_000)
+const rebaseSteps = z.array(z.strictObject({ oid, message: text(50_000).nullable(), absorb: z.array(oid).max(200), parts: z.array(z.strictObject({ message: text(50_000), files: z.array(z.strictObject({ path: z.string().min(1).max(32_768), hunks: hunkList.nullable() })).max(20_000) })).max(20) })).max(200)
+const bisectTest = z.strictObject({ tool: z.enum(['maven', 'dotnet']), filter: text(500), folder: text(4096) })
+const line = z.number().int().min(1).max(10_000_000)
+
 export const requestSchemas = {
   bootstrap: z.tuple([]),
   setPreferences: z.tuple([preferencesPatch]),
@@ -77,11 +97,13 @@ export const requestSchemas = {
   unstage: z.tuple([context, fileIds, z.boolean()]),
   stageHunks: z.tuple([context, id, z.array(z.number().int().nonnegative()).min(1).max(5000)]),
   unstageHunks: z.tuple([context, id, z.array(z.number().int().nonnegative()).min(1).max(5000)]),
+  stageLines: z.tuple([context, id, linePicks]),
+  unstageLines: z.tuple([context, id, linePicks]),
   undoIndex: z.tuple([context, id]),
   preflight: z.tuple([context]),
   commit: z.tuple([context, text(100_000)]),
 
-  discardFiles: z.tuple([context, fileIds]),
+  discardFiles: z.tuple([context, fileIds, z.boolean()]),
   trashFiles: z.tuple([context, fileIds]),
   planIgnore: z.tuple([context, fileIds, z.union([z.strictObject({ scope: z.enum(['file', 'folder', 'extension']) }), z.strictObject({ rules: text(20_000) })])]),
   confirmIgnore: z.tuple([id, id]),
@@ -107,15 +129,98 @@ export const requestSchemas = {
   planUncommit: z.tuple([context]),
   confirmUncommit: z.tuple([id, id, z.enum(['index', 'disk'])]),
   recoveryPoints: z.tuple([context]),
+  operations: z.tuple([context]),
   forgetRecovery: z.tuple([context, z.array(z.strictObject({ id: text(80), oid })).min(1).max(500)]),
 
   createBranch: z.tuple([context, text(250), oid.nullable(), z.boolean()]),
   switchBranch: z.tuple([context, ref]),
   planClean: z.tuple([context, ref.nullable()]),
   confirmClean: z.tuple([id, id, z.array(ref).min(1).max(5000)]),
-  planStash: z.tuple([context]),
+  planTracking: z.tuple([context, ref, ref.nullable()]),
+  confirmTracking: z.tuple([id, id]),
+  planRename: z.tuple([context, ref]),
+  confirmRename: z.tuple([id, id, text(250), z.boolean()]),
+  createTag: z.tuple([context, text(250), oid, text(100_000).nullable()]),
+  readTag: z.tuple([context, text(1024)]),
+  remoteTags: z.tuple([context, id, id]),
+  planTag: z.tuple([context, z.enum(['publish', 'fetch', 'delete-local', 'delete-remote']), text(1024), id.nullable(), id]),
+  confirmTag: z.tuple([id, id, id]),
+  restoreTag: z.tuple([context, text(250), oid]),
+  sequenceInfo: z.tuple([context]),
+  continueSequence: z.tuple([context]),
+  planSequence: z.tuple([context, z.enum(['skip', 'abort'])]),
+  confirmSequence: z.tuple([id, id]),
+  health: z.tuple([context]),
+  revealLock: z.tuple([context, text(32_768)]),
+  checkConnection: z.tuple([context, id, z.enum(['read', 'write']), id]),
+  checkIntegrity: z.tuple([context, id]),
+  moves: z.tuple([context, z.union([z.literal('HEAD'), ref])]),
   saveStash: z.tuple([context, text(200)]),
   applyStash: z.tuple([context, oid]),
+  saveStashFiles: z.tuple([context, fileIds, z.enum(['all', 'disk']), text(200)]),
+  saveStashHunks: z.tuple([context, id, z.array(z.number().int().nonnegative()).min(1).max(5000), linePicks.nullable(), text(200)]),
+  viewStash: z.tuple([context, oid, z.enum(['all', 'disk']).nullable()]),
+  applyStashFiles: z.tuple([id, id, z.array(text(32_768)).min(1).max(20_000)]),
+  branchStash: z.tuple([context, oid, text(250)]),
+  dropStash: z.tuple([context, oid]),
+  restoreStash: z.tuple([context, oid, text(1000)]),
+  exportCommits: z.tuple([context, oids]),
+  exportChanges: z.tuple([context, fileIds, z.enum(['index', 'worktree'])]),
+  openPatch: z.tuple([context]),
+  readPatchDiff: z.tuple([context, id, text(32_768)]),
+  confirmPatch: z.tuple([id, id]),
+  planCopy: z.tuple([context, oids, copyTarget, z.boolean()]),
+  readCopyDiff: z.tuple([context, text(32_768)]),
+  setProtect: z.tuple([context, text(250), z.boolean()]),
+  identity: z.tuple([context]),
+  applyIdentity: z.tuple([context, z.strictObject(identityFields).nullable()]),
+  identityProfiles: z.tuple([]),
+  saveIdentityProfile: z.tuple([z.strictObject({ id: text(200), label: z.string().trim().min(1).max(80), ...identityFields })]),
+  removeIdentityProfile: z.tuple([id]),
+  remotes: z.tuple([context]),
+  planRemote: z.tuple([context, remoteAction, id]),
+  confirmRemote: z.tuple([id, id]),
+  worktrees: z.tuple([context]),
+  worktreeHome: z.tuple([context]),
+  chooseWorktreeParent: z.tuple([]),
+  createWorktree: z.tuple([context, id, text(200), worktreeStart]),
+  openWorktree: z.tuple([context, path]),
+  revealWorktree: z.tuple([context, path]),
+  planWorktreeRemoval: z.tuple([context, path]),
+  confirmWorktreeRemoval: z.tuple([id, id]),
+  readSeries: z.tuple([context, end.nullable(), oid.nullable()]),
+  planRebase: z.tuple([context, end.nullable(), rebaseSteps]),
+  readRebaseDiff: z.tuple([context, path]),
+  confirmRebase: z.tuple([id, id]),
+  bisect: z.tuple([context]),
+  planBisect: z.tuple([context, end, end]),
+  startBisect: z.tuple([id, id]),
+  markBisect: z.tuple([context, z.enum(['good', 'bad', 'skip']), oid]),
+  unmarkBisect: z.tuple([context]),
+  endBisect: z.tuple([context, z.boolean()]),
+  revealBisect: z.tuple([context]),
+  bisectCommand: z.tuple([context, bisectTest]),
+  testBisect: z.tuple([context, id, id]),
+  submodules: z.tuple([context]),
+  updateSubmodule: z.tuple([context, path, id]),
+  lfs: z.tuple([context]),
+  pullLfs: z.tuple([context, z.array(path).max(2000), id]),
+  sparse: z.tuple([context]),
+  sparseFolders: z.tuple([context, text(4096)]),
+  planSparse: z.tuple([context, z.array(text(4096)).max(2000).nullable()]),
+  confirmSparse: z.tuple([id, id, z.boolean()]),
+  trackedFiles: z.tuple([context]),
+  fileLog: z.tuple([context, oid, path, z.number().int().min(1).max(5000)]),
+  blame: z.tuple([context, oid, path]),
+  lineLog: z.tuple([context, oid, path, z.union([z.strictObject({ start: line, end: line }), z.strictObject({ name: z.string().min(1).max(200) })])]),
+  planRestore: z.tuple([context, oid, path, path]),
+  readRestoreDiff: z.tuple([context]),
+  confirmRestore: z.tuple([id, id]),
+  searchStart: z.tuple([context, query]),
+  searchNext: z.tuple([id, id]),
+  searchCancel: z.tuple([id]),
+  compareSeries: z.tuple([context, end, end]),
+  confirmCopy: z.tuple([id, id, z.boolean()]),
 
   fetchRemote: z.tuple([context, id, id]),
   pullFF: z.tuple([context, id]),
@@ -159,6 +264,13 @@ export const requestSchemas = {
   aiClearKey: z.tuple([id.nullable()]),
   draftCommit: z.tuple([context, language, id]),
   draftPr: z.tuple([context, end, end, language, id]),
+  digest: z.tuple([context, z.discriminatedUnion('kind', [z.strictObject({ kind: z.literal('range'), from: end.nullable(), to: end }), z.strictObject({ kind: z.literal('activity'), days: z.number().int().min(1).max(366), mine: z.boolean() })])]),
+  groups: z.tuple([context, z.union([z.enum(['index', 'all']), oid]), language]),
+  tell: z.tuple([context, z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('error'), code: text(60), message: text(2000), detail: text(20_000).nullable() }),
+    z.strictObject({ kind: z.literal('activity'), days: z.number().int().min(1).max(366), mine: z.boolean() }),
+    z.strictObject({ kind: z.literal('conflict'), fileId: id, key: text(200), index: z.number().int().min(0).max(10_000) })
+  ]), language, id]),
   confirmDraft: z.tuple([id, id]),
   previewMessage: z.tuple([context, language]),
   generateMessage: z.tuple([id]),
@@ -200,6 +312,8 @@ export interface MethodResults {
   unstage: T.IndexChange
   stageHunks: T.IndexChange
   unstageHunks: T.IndexChange
+  stageLines: T.IndexChange
+  unstageLines: T.IndexChange
   undoIndex: { review: string[] }
   preflight: T.PreflightReport
   commit: T.CommitOutcome
@@ -227,14 +341,98 @@ export interface MethodResults {
   planUncommit: T.UncommitPlan
   confirmUncommit: T.UncommitOutcome
   recoveryPoints: T.RecoveryPoint[]
+  operations: T.OperationsPage
   forgetRecovery: { count: number }
   createBranch: { name: string }
   switchBranch: { name: string }
   planClean: T.CleanPlan
   confirmClean: T.CleanOutcome
-  planStash: T.StashPlan
+  planTracking: T.TrackingPlan
+  confirmTracking: T.TrackingOutcome
+  planRename: T.RenamePlan
+  confirmRename: T.RenameOutcome
+  createTag: T.TagOutcome
+  readTag: T.TagDetails
+  remoteTags: T.RemoteTag[]
+  planTag: T.TagPlan
+  confirmTag: T.TagOutcome
+  restoreTag: T.TagOutcome
+  sequenceInfo: T.SequenceInfo
+  continueSequence: T.SequenceOutcome
+  planSequence: T.SequencePlan
+  confirmSequence: T.SequenceOutcome
+  health: T.HealthReport
+  revealLock: null
+  checkConnection: T.ConnectionCheck
+  checkIntegrity: T.Integrity
+  moves: T.MovesPage
   saveStash: { oid: string }
   applyStash: null
+  saveStashFiles: { oid: string }
+  saveStashHunks: { oid: string }
+  viewStash: T.StashView
+  applyStashFiles: { count: number }
+  branchStash: { name: string }
+  dropStash: { pointId: string }
+  restoreStash: null
+  /** Nombre del archivo escrito, o null si se ha cancelado. */
+  exportCommits: string | null
+  exportChanges: string | null
+  openPatch: T.PatchPlan | null
+  readPatchDiff: T.DiffDoc
+  confirmPatch: { count: number }
+  planCopy: T.CopyPlan
+  readCopyDiff: T.DiffDoc
+  setProtect: null
+  identity: T.IdentityReport
+  applyIdentity: T.IdentityReport
+  identityProfiles: T.IdentityProfile[]
+  saveIdentityProfile: T.IdentityProfile[]
+  removeIdentityProfile: T.IdentityProfile[]
+  remotes: T.RemoteDetails[]
+  planRemote: T.RemotePlan
+  confirmRemote: T.RemoteOutcome
+  worktrees: T.WorktreeInfo[]
+  worktreeHome: { token: string; path: string }
+  chooseWorktreeParent: { token: string; path: string } | null
+  createWorktree: { path: string }
+  openWorktree: T.OpenOutcome
+  revealWorktree: null
+  planWorktreeRemoval: T.WorktreeRemoval
+  confirmWorktreeRemoval: { path: string; saved: string | null }
+  readSeries: T.Series
+  planRebase: T.RebasePlan
+  readRebaseDiff: T.DiffDoc
+  confirmRebase: T.RebaseOutcome
+  bisect: T.BisectState
+  planBisect: T.BisectPlan
+  startBisect: T.BisectState
+  markBisect: T.BisectState
+  unmarkBisect: T.BisectState
+  endBisect: null
+  revealBisect: null
+  bisectCommand: T.BisectCommand
+  testBisect: { state: T.BisectState; run: T.BisectRun }
+  submodules: T.SubmoduleInfo[]
+  updateSubmodule: T.SubmoduleInfo
+  lfs: T.LfsReport
+  pullLfs: T.LfsReport
+  sparse: T.SparseState
+  sparseFolders: string[]
+  planSparse: T.SparsePlan
+  confirmSparse: T.SparseState
+  trackedFiles: string[]
+  fileLog: T.FileLog
+  blame: T.Blame
+  lineLog: T.LineLog
+  planRestore: T.RestorePlan
+  readRestoreDiff: T.DiffDoc
+  confirmRestore: { path: string; saved: { oid: string; title: string } | null }
+  searchStart: T.HistoryPage
+  searchNext: T.HistoryPage
+  searchCancel: null
+  compareSeries: T.SeriesDiff
+  confirmCopy: T.CopyOutcome
   fetchRemote: T.FetchOutcome
   pullFF: T.PullOutcome
   planPush: T.PushPlan
@@ -272,6 +470,9 @@ export interface MethodResults {
   aiClearKey: T.AiState
   draftCommit: T.AiDraft
   draftPr: T.AiDraft
+  digest: T.Digest
+  groups: T.ChangeGroup[]
+  tell: T.Told
   confirmDraft: null
   previewMessage: T.AiPreview
   generateMessage: T.AiSuggestion

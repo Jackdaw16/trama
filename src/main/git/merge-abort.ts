@@ -42,7 +42,7 @@ export async function planAbort(runner: GitRunner, repo: Repo, state: RepoState,
  * Rutas que ya no están como las dejó Git al empezar. Lo sabe por AUTO_MERGE, que guarda justo ese resultado. Si no
  * lo hay, por ejemplo porque la fusión se empezó con otra herramienta, null: se trata todo como editado.
  */
-async function editedSince(runner: GitRunner, repo: Repo): Promise<Set<string> | null> {
+export async function editedSince(runner: GitRunner, repo: Repo): Promise<Set<string> | null> {
   const auto = await runner.run({ cwd: repo.root, quiet: true, args: ['rev-parse', '--quiet', '--verify', 'AUTO_MERGE^{tree}'] })
   if (auto.code !== 0) return null
   const tree = line(auto.stdout)
@@ -68,11 +68,7 @@ export async function runAbort(runner: GitRunner, repo: Repo, record: AbortRecor
   const stay = saved ? ` Lo que habías decidido está guardado en el stash «${saved.title}».` : ''
 
   // Git se niega si un archivo de los que tocó tiene ediciones sin preparar. Ya están a salvo: se preparan y deja de hacerlo.
-  const loose = saved ? touched.filter((e) => e.type !== 'unmerged' && e.y !== '.' && lockReason(e) === undefined) : []
-  if (loose.length > 0) {
-    const add = await runner.run({ cwd: repo.root, kind: 'write', args: ['update-index', '-z', '--add', '--remove', '--stdin'], stdin: Buffer.concat(loose.flatMap((e) => [e.pathBytes, NUL])) })
-    if (add.code !== 0) throw withStash(classifyFailure(add, 'Git no ha podido apartar tus ediciones para abortar.'), stay)
-  }
+  if (saved) await tuck(runner, repo, touched).catch((error: unknown) => { throw error instanceof AppError ? withStash(error, stay) : error })
   const r = await runner.run({ cwd: repo.root, kind: 'write', args: [plan.kind, '--abort'] })
   if (r.code !== 0) throw withStash(classifyFailure(r, `Git no ha podido abortar ${name} y sigue en curso. Trama no lo fuerza.`), stay)
 
@@ -82,17 +78,24 @@ export async function runAbort(runner: GitRunner, repo: Repo, record: AbortRecor
     throw new AppError('RESULT_UNKNOWN', `Git dice que ha abortado ${name}, pero ${plan.branch} no ha quedado como antes de empezarla. Revisa el estado.${stay}`, { ...(left.length > 0 ? { detail: left.map((e) => e.path).join('\n') } : {}) })
   return { branch: plan.branch, saved }
 }
-const withStash = (error: AppError, stay: string): AppError => (stay === '' ? error : new AppError(error.code, error.message + stay, { cause: error, ...(error.detail ? { detail: error.detail } : {}) }))
+/** Prepara lo editado que ya está a salvo en un stash: Git solo devuelve a HEAD archivos sin ediciones sueltas. */
+export async function tuck(runner: GitRunner, repo: Repo, touched: StatusEntry[]): Promise<void> {
+  const loose = touched.filter((e) => e.type !== 'unmerged' && e.y !== '.' && lockReason(e) === undefined)
+  if (loose.length === 0) return
+  const add = await runner.run({ cwd: repo.root, kind: 'write', args: ['update-index', '-z', '--add', '--remove', '--stdin'], stdin: Buffer.concat(loose.flatMap((e) => [e.pathBytes, NUL])) })
+  if (add.code !== 0) throw classifyFailure(add, 'Git no ha podido apartar tus ediciones.')
+}
+export const withStash = (error: AppError, stay: string): AppError => (stay === '' ? error : new AppError(error.code, error.message + stay, { cause: error, ...(error.detail ? { detail: error.detail } : {}) }))
 
 /**
  * Guarda el disco tal como está en una entrada de stash normal. `git stash push` no funciona con conflictos, así que
  * se construye igual que él, sobre un índice privado: ni el índice real ni el disco cambian.
  */
-async function preserve(runner: GitRunner, repo: Repo, state: RepoState, base: Awaited<ReturnType<typeof readBase>>, touched: StatusEntry[], title: string): Promise<{ oid: string; title: string }> {
+export async function preserve(runner: GitRunner, repo: Repo, state: RepoState, base: Awaited<ReturnType<typeof readBase>>, touched: StatusEntry[], title: string, where = state.status.branch): Promise<{ oid: string; title: string }> {
   const draft = await IndexDraft.open(runner, repo, base)
   const run = async (args: string[], stdin?: Buffer, extra: Record<string, string> = {}): Promise<string> => {
     const r = await runner.run({ cwd: repo.root, kind: 'write', args, env: { ...draft.env, ...extra }, ...(stdin ? { stdin } : {}) })
-    if (r.code !== 0) throw classifyFailure(r, 'No se han podido guardar tus ediciones, así que no se ha abortado nada.')
+    if (r.code !== 0) throw classifyFailure(r, 'No se han podido guardar tus ediciones, así que no se ha hecho nada.')
     return line(r.stdout)
   }
   const head = state.status.oid!
@@ -102,12 +105,12 @@ async function preserve(runner: GitRunner, repo: Repo, state: RepoState, base: A
   try {
     const conflicts = touched.filter((e) => e.type === 'unmerged')
     if (conflicts.length > 0) await writeIndexEntries(runner, repo, draft, await atHead(runner, repo, head, conflicts))
-    const index = await run(['commit-tree', '-p', head, '-m', `index on ${state.status.branch}: ${title}`, await run(['write-tree'])], undefined, who)
+    const index = await run(['commit-tree', '-p', head, '-m', `index on ${where}: ${title}`, await run(['write-tree'])], undefined, who)
     await run(['update-index', '-z', '--add', '--remove', '--stdin'], Buffer.concat(touched.filter((e) => e.exact && !e.sub.startsWith('S')).flatMap((e) => [e.pathBytes, NUL])))
-    const oid = await run(['commit-tree', '-p', head, '-p', index, '-m', `On ${state.status.branch}: ${title}`, await run(['write-tree'])], undefined, who)
-    await run(['stash', 'store', '--quiet', '-m', `On ${state.status.branch}: ${title}`, oid])
+    const oid = await run(['commit-tree', '-p', head, '-p', index, '-m', `On ${where}: ${title}`, await run(['write-tree'])], undefined, who)
+    await run(['stash', 'store', '--quiet', '-m', `On ${where}: ${title}`, oid])
     const now = (await readState(runner, repo)).stashes.find((s) => s.oid === oid)
-    if (!now) throw new AppError('RESULT_UNKNOWN', 'Git no ha guardado tus ediciones en el stash. No se ha abortado nada.')
+    if (!now) throw new AppError('RESULT_UNKNOWN', 'Git no ha guardado tus ediciones en el stash. No se ha hecho nada.')
     return { oid, title }
   } finally {
     await draft.dispose()

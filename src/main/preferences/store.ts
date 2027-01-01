@@ -43,6 +43,8 @@ const schema = z.object({
   gitPath: z.string().nullable().catch(null),
   recents: z.array(recent).catch([]),
   window: z.object({ width: z.number(), height: z.number(), maximized: z.boolean() }).nullable().catch(null),
+  // Cómo te llamas en cada sitio. De la clave de firma solo se guarda cuál es, nunca su contenido.
+  identities: z.array(z.object({ id: z.string(), label: z.string(), name: z.string(), email: z.string(), sign: z.boolean().nullable(), format: z.enum(['openpgp', 'ssh', 'x509']), key: z.string().nullable() })).catch(() => []),
   // Desde 1.2. Una versión anterior no las conoce y las quita al guardar.
   tasks: tasks.catch(() => ({ spaces: [], links: [] })),
   // El permiso va ligado a la identidad física. RC1 guardaba solo la ruta: esas entradas se resuelven al cargar.
@@ -68,7 +70,7 @@ export const MAX_RECENTS = 8
 
 const defaults = (): StoredPreferences => ({
   version: 1, theme: 'dark', diffStyle: 'unified', wrapLines: false, layout: { sidebar: 220, details: 340 }, columns: defaultColumns(), changes: defaultChanges(), refsView: 'tree', folds: {}, gitPath: null, recents: [],
-  window: null, tasks: { spaces: [], links: [] }, ai: { repositories: [], model: DEFAULT_MODEL, language: 'es' }
+  window: null, identities: [], tasks: { spaces: [], links: [] }, ai: { repositories: [], model: DEFAULT_MODEL, language: 'es' }
 })
 
 /** JSON pequeño en userData. Se escribe en un temporal y se renombra; nunca guarda claves ni solicitudes. */

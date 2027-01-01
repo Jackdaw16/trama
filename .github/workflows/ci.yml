@@ -3,7 +3,7 @@
 #   - Abrir una PR o subirle commits no lanza nada. Se lanza una vez, al marcarla como lista para revisar («Ready for review»).
 #   - Si después se le suben commits, GitHub no deja fusionar hasta lanzarla otra vez: pasarla a borrador y de nuevo a lista,
 #     o cerrarla y reabrirla.
-#   - En `main`, solo si la fusión da algo distinto de lo que ya pasó en la PR.
+#   - En `main`, solo si la fusión, sin contar la documentación, da algo distinto de lo que ya pasó en la PR.
 #   - A mano, lo que se elija.
 # Qué se lanza lo decide «Qué toca», según los archivos que cambian. Lo que no conoce lo prueba entero.
 # «Lista para fusionar» resume todo lo demás. Es la única comprobación que tiene que exigir la protección de `main`. Un trabajo
@@ -70,9 +70,17 @@ jobs:
             push)
               paquetes=false
               sistemas="[$linux]"
-              # Si la rama estaba al día, la fusión es exactamente lo que ya se probó en la PR.
-              probado=$(git rev-parse --quiet --verify 'HEAD^2^{tree}' || true)
-              if [ "$probado" = "$(git rev-parse 'HEAD^{tree}')" ]; then sistemas='[]'; fi
+              # Lo probado es la punta de la PR: el segundo padre de la fusión o, si se aplastó en un solo commit, la que nombra
+              # su asunto. Si desde entonces solo ha entrado documentación, no hay nada nuevo que probar. Ante la duda, se prueba.
+              probado=$(git rev-parse --quiet --verify 'HEAD^2' || true)
+              numero=$(git log -1 --format=%s | sed -nE 's/^.*\(#([0-9]{1,9})\)$/\1/p')
+              if [ -z "$probado" ] && [ -n "$numero" ] && git fetch --quiet --depth=1 origin "refs/pull/$numero/head"; then probado=$(git rev-parse FETCH_HEAD); fi
+              if [ -n "$probado" ]; then
+                git diff --no-renames --name-only -z "$probado" HEAD > "$RUNNER_TEMP/rutas"
+                nuevo=false
+                while IFS= read -r -d '' ruta; do case "$ruta" in *.md|docs/*|.github/ISSUE_TEMPLATE/*) ;; *) nuevo=true ;; esac; done < "$RUNNER_TEMP/rutas"
+                if [ "$nuevo" = false ]; then sistemas='[]'; fi
+              fi
               ;;
             pull_request)
               algo=false; motor=false; paquetes=false

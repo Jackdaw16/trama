@@ -3,6 +3,7 @@
 Para que unas pocas personas prueben Trama en su equipo, con su forma normal de trabajar y sin arriesgar nada suyo. Es una candidata, no una versión estable. Lo que ya está comprobado y lo que falta, en [VALIDATION.md](../VALIDATION.md).
 
 - [Guía para quien prueba](#guía-para-quien-prueba): recorrido común y lo propio de Windows, Mac y Fedora.
+- [Batería de pruebas manuales](PRUEBAS-MANUALES.md): todo lo de 2.0, función a función, antes de firmarla.
 - [Compilar y firmar](#compilar-y-firmar): para quien prepara los paquetes.
 
 ## Guía para quien prueba
@@ -26,7 +27,7 @@ No crees una pull request ni publiques nada: esa parte se prueba aparte, con un 
 | | Haz esto | Tiene que pasar |
 | --- | --- | --- |
 | 1 | Cambia dos sitios alejados de un mismo archivo. En Cambios, prepara solo uno de los bloques y confirma | El commit lleva ese bloque. El otro sigue en «Sin preparar» |
-| 2 | Vuelve a cambiar el archivo y, con el clic derecho, «Descartar cambios sin preparar…» | Trama avisa de que no se puede deshacer. Lo preparado no se toca |
+| 2 | Vuelve a cambiar el archivo y, con el clic derecho, «Descartar cambios sin preparar…». Recupéralos desde el aviso | Trama guarda antes una copia, y vuelve tal cual. Lo preparado no se toca |
 | 3 | Crea un archivo nuevo y muévelo a la papelera desde Trama | Está en la papelera del sistema |
 | 4 | Crea `prueba-a` desde la rama principal, cambia una línea y confirma. Vuelve a la principal, crea `prueba-b`, cambia **la misma línea** de otra forma y confirma | El grafo enseña las dos ramas |
 | 5 | Arrastra `prueba-a` sobre `prueba-b` y pulsa Esc | No ha cambiado nada |

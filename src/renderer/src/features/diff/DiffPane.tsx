@@ -1,4 +1,4 @@
-import { ArrowLeft, Copy, Ellipsis } from 'lucide-react'
+import { ArrowLeft, Copy, Ellipsis, FileClock } from 'lucide-react'
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { FileIcon } from '@/components/FileIcon'
@@ -8,11 +8,13 @@ import { StateRail } from '@/features/changes/StateRail'
 import { Empty } from '@/features/history/HistoryView'
 import { call, toInfo } from '@/lib/api'
 import { useDelayed } from '@/lib/hooks'
+import { hunkRows } from '@/lib/patch'
 import { cn, formatNumber, plural, splitPath, visibleName } from '@/lib/utils'
 import { copyText, moveHunks, setPreferences, show, writeBlock } from '@/state/app'
 import { openCompareFile, readCompareDiff } from '@/state/compare'
 import { openCommitFile, readCommitDiff } from '@/state/history'
 import { openDialog, useHistory, useRepoTab, useShell, useSnapshot, useTab } from '@/state/store'
+import { traceFile } from '@/state/trace'
 import type { DiffDoc, FileRow, ImageVersion } from '../../../../shared/types'
 import type { ErrorInfo } from '../../../../shared/errors'
 import { PatchBoundary } from './PatchBoundary'
@@ -73,14 +75,16 @@ export function WorktreeDiff() {
   // Con otra operación en curso nada de esto se puede hacer, y el aviso de arriba ya lo explica: no se ofrece.
   const action: HunkAction | null = patchId && !snapshot.blocked ? {
     label: `${verb} bloque`, disabled, picked, run: (hunks) => void moveHunks(tab, direction, patchId, hunks),
+    lines: (hunk) => { if (visible?.kind === 'patch') openDialog(tab, { kind: 'lines', path: row.path, side, patchId, hunk, rows: hunkRows(visible.patch, visible.hunks[hunk]!) }) },
     toggle: (hunk) => tab.set({ picked: { key: visible!.key, hunks: picked.includes(hunk) ? picked.filter((h) => h !== hunk) : [...picked, hunk].sort((a, b) => a - b) } })
   } : null
   const pane = (
-    <Pane path={row.path} origPath={side === 'index' ? row.origPath : undefined} doc={visible} rail={<StateRail row={row} side={side} />} note={outdated ? 'El archivo ha cambiado. Actualizando la comparación…' : null}
+    <Pane path={row.path} origPath={side === 'index' ? row.origPath : undefined} trace={row.kind === 'untracked' || row.index === 'A' ? null : { path: row.origPath ?? row.path, now: row.path }} doc={visible} rail={<StateRail row={row} side={side} />} note={outdated ? 'El archivo ha cambiado. Actualizando la comparación…' : null}
       bar={picked.length > 0 && action && (
         <div className="fade flex h-9 shrink-0 items-center gap-2 border-b bg-accent/8 px-3">
           <span role="status">{plural(picked.length, 'bloque elegido', 'bloques elegidos')}</span>
           <Button size="sm" variant="ghost" className="ml-auto" onClick={() => tab.set({ picked: null })}>Quitar selección</Button>
+          {side === 'worktree' && <Button size="sm" variant="ghost" aria-disabled={disabled !== null} onClick={() => { if (!disabled) openDialog(tab, { kind: 'stash-part', path: row.path, patchId: patchId!, hunks: picked, lines: null }) }}>Guardar en un stash…</Button>}
           <Button size="sm" variant="primary" aria-disabled={disabled !== null} title={disabled ?? undefined} onClick={() => { if (!disabled) action.run(picked) }}>{verb} {plural(picked.length, 'bloque', 'bloques')}</Button>
         </div>
       )}>
@@ -110,26 +114,26 @@ export function CommitDiff({ path }: { path: string }) {
   const selected = useHistory((s) => s.selected)
   const parentIndex = useHistory((s) => s.parentIndex)
   const { doc, error, loading } = useDiff(`c:${selected}:${parentIndex}:${path}`, () => readCommitDiff(tab, path))
-  return <ReadOnlyDiff path={path} doc={doc?.path === path && !loading ? doc : null} error={error} loading={loading} scroll={`c:${selected}:${path}`} back="Volver al historial" onBack={() => openCommitFile(tab, null)} />
+  return <ReadOnlyDiff path={path} doc={doc?.path === path && !loading ? doc : null} error={error} loading={loading} scroll={`c:${selected}:${path}`} rev={selected!} back="Volver al historial" onBack={() => openCommitFile(tab, null)} />
 }
 
 export function CompareDiff({ path }: { path: string }) {
   const tab = useRepoTab()
   const list = useTab((s) => s.compare?.files[s.compare.mode])
   const { doc, error, loading } = useDiff(list ? `x:${list.from}:${list.to}:${path}` : null, () => readCompareDiff(tab, path))
-  return <ReadOnlyDiff path={path} doc={doc?.path === path && !loading ? doc : null} error={error} loading={loading} scroll={`x:${path}`} back="Volver al resumen" onBack={() => openCompareFile(tab, null)} />
+  return <ReadOnlyDiff path={path} doc={doc?.path === path && !loading ? doc : null} error={error} loading={loading} scroll={`x:${path}`} rev={list?.to} back="Volver al resumen" onBack={() => openCompareFile(tab, null)} />
 }
 
-function ReadOnlyDiff({ path, doc, error, loading, scroll, back, onBack }: { path: string; doc: DiffDoc | null; error: ErrorInfo | null; loading: boolean; scroll: string; back: string; onBack: () => void }) {
+function ReadOnlyDiff({ path, doc, error, loading, scroll, back, rev, onBack }: { path: string; doc: DiffDoc | null; error: ErrorInfo | null; loading: boolean; scroll: string; back: string; rev: string | undefined; onBack: () => void }) {
   return (
-    <Pane path={path} origPath={doc?.origPath} doc={doc} lead={<Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft size={14} /> {back}</Button>}
+    <Pane path={path} origPath={doc?.origPath} trace={rev ? { path, rev } : null} doc={doc} lead={<Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft size={14} /> {back}</Button>}
       rail={doc && <span className="text-[12px] text-fg-3">De <span className="code text-fg-2">{doc.from}</span> a <span className="code text-fg-2">{doc.to}</span></span>}>
       <DiffBody doc={doc} error={error} loading={loading} action={null} scroll={scroll} />
     </Pane>
   )
 }
 
-function Pane({ path, origPath, doc, rail, lead, bar, note = null, children }: { path: string; origPath?: string | undefined; doc: DiffDoc | null; rail: ReactNode; lead?: ReactNode; bar?: ReactNode; note?: string | null; children: ReactNode }) {
+function Pane({ path, origPath, doc, rail, lead, bar, note = null, trace = null, children }: { path: string; origPath?: string | undefined; doc: DiffDoc | null; rail: ReactNode; lead?: ReactNode; bar?: ReactNode; note?: string | null; /** El archivo y la versión desde los que se ofrece su historial. */ trace?: { path: string; rev?: string; now?: string } | null; children: ReactNode }) {
   const tab = useRepoTab()
   const { diffStyle, wrapLines } = useShell((s) => s.boot!.preferences)
   const { dir, name } = splitPath(path)
@@ -155,6 +159,7 @@ function Pane({ path, origPath, doc, rail, lead, bar, note = null, children }: {
               <MenuCheckbox checked={wrapLines} onCheckedChange={(on) => setPreferences({ wrapLines: on === true })}>Ajustar líneas largas</MenuCheckbox>
               <MenuSeparator />
               <MenuItem className="pl-7" onSelect={() => void copyText(tab, path, 'Ruta')}><Copy size={14} className="-ml-5" />Copiar ruta relativa</MenuItem>
+              {trace && <MenuItem className="pl-7" onSelect={() => traceFile(tab, trace.path, trace.rev, trace.now)}><FileClock size={14} className="-ml-5" />Historial de este archivo…</MenuItem>}
             </MenuContent>
           </Menu>
         </div>

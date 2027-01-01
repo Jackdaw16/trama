@@ -8,6 +8,12 @@ Trama propone el mensaje de un commit y el texto de una PR con un modelo que va 
 
 Los pesos son de Qwen (Alibaba Cloud). **El archivo cuantizado lo publica Unsloth, no Qwen**, que solo da los pesos en otro formato. Se usa sin modificar y con la revisión fijada. Los otros dos candidatos sí los cuantiza su autor.
 
+## Qué más se le pide desde 2.0
+
+Explicar con otras palabras un fallo, resumir la actividad de unos días y proponer cómo queda un tramo en conflicto. Las tres funcionan sin él: lo que escribe va aparte, marcado como suyo y con lo que ha leído al lado. De un fallo se quita cada frase que nombre algo que no ha leído y cualquier consejo. La propuesta de un conflicto solo puede llevar palabras que ya estén en los dos lados.
+
+**No se ha evaluado con el modelo de verdad.** Este equipo no puede descargarlo. Los casos ya están en `npm run ia:evaluar`, al final; mientras no haya resultados, no se sabe cuántas veces dice algo útil.
+
 ## Cómo se eligió
 
 Los tres con las mismas instrucciones, los mismos 32 cambios (la mitad en cada idioma) y la misma máquina, en [esta ejecución](https://github.com/Jackdaw16/trama/actions/runs/51825652301). La temperatura es cero: la misma entrada da siempre la misma salida. Lo que leyó y lo que contestó cada uno está en [`evidencia/ia-local-comparacion.json`](evidencia/ia-local-comparacion.json).

@@ -52,7 +52,7 @@ test('arrastrar la rama activa a main: revisar, cambiar y fusionar; soltar, inve
 
   await branch('feature/busqueda').dragTo(branch('main')); await page.getByRole('menuitem', { name: 'Fusionar en main…' }).click()
   const dialog = page.getByRole('dialog', { name: 'Fusionar en main' })
-  await expect(dialog.getByText('Sin conflictos')).toBeVisible(); await expect(dialog.getByRole('heading', { name: '2 commits' })).toBeVisible(); await expect(dialog.getByRole('heading', { name: '2 archivos' })).toBeVisible()
+  await expect(dialog.getByText('Sin conflictos', { exact: true })).toBeVisible(); await expect(dialog.getByRole('heading', { name: '2 commits' })).toBeVisible(); await expect(dialog.getByRole('heading', { name: '2 archivos' })).toBeVisible()
   await expect(dialog.getByText('Pasarás de feature/busqueda a main y te quedarás ahí. No se publica nada.')).toBeVisible()
   await expect(dialog.getByLabel('Mensaje de la fusión')).toHaveValue("Merge branch 'feature/busqueda'")
   await t.axe('fusión'); await page.waitForTimeout(200); await page.screenshot({ path: join(shots, '30-fusion.png') })

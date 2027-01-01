@@ -1,21 +1,38 @@
 import { CircleCheck, CircleHelp, FolderOpen, ShieldAlert, TriangleAlert } from 'lucide-react'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox, Field, Input } from '@/components/ui/form'
 import { Dialog, DialogScope } from '@/components/ui/overlays'
 import { AmendDialog } from '@/features/commit/AmendDialog'
 import { AssistantDialog } from '@/features/commit/AssistantDialog'
+import { CopyDialog } from '@/features/commit/CopyDialog'
+import { PatchDialog } from '@/features/commit/PatchDialog'
 import { RecoveryDialog } from '@/features/commit/RecoveryDialog'
 import { RevertDialog } from '@/features/commit/RevertDialog'
+import { SequenceDialog } from '@/features/commit/SequenceComposer'
 import { UncommitDialog } from '@/features/commit/UncommitDialog'
+import { LinesDialog } from '@/features/diff/LinesDialog'
+import { FixupDialog } from '@/features/series/FixupDialog'
+import { RebaseDialog } from '@/features/series/RebaseDialog'
 import { SettingsDialog } from '@/features/settings/SettingsDialog'
+import { SaveStashDialog, StashBranchDialog, StashPartDialog, StashViewDialog } from '@/features/stash/StashDialogs'
+import { Failure } from '@/features/commit/parts'
+import { GroupsDialog } from '@/features/commit/GroupsDialog'
+import { DigestDialog } from '@/features/digest/DigestDialog'
+import { ExplainDialog } from './ExplainDialog'
+import { OperationsDialog } from '@/features/history/OperationsDialog'
+import { InsideDialog } from '@/features/inside/InsideDialog'
+import { BisectDialog } from '@/features/trace/BisectDialog'
+import { FileDialog, PickFileDialog } from '@/features/trace/FileDialog'
+import { SearchDialog } from '@/features/trace/SearchDialog'
+import { SeriesDialog } from '@/features/trace/SeriesDialog'
 import { call, toInfo } from '@/lib/api'
-import { cn, formatClock, formatNumber, plural, shortOid, shortcut, stashTitle, visibleName } from '@/lib/utils'
+import { cn, formatClock, formatNumber, plural, shortOid, shortcut, visibleName } from '@/lib/utils'
 import { useKept } from '@/lib/hooks'
-import { act, applyOutcome, cancelTransport, planPush, runTransport, sendPush, verifyPush } from '@/state/app'
+import { applyOutcome, cancelTransport, planPush, runTransport, sendPush, verifyPush } from '@/state/app'
 import { TabContext, activeTab, closeDialog, closeShell, notify, openDialog, report, useRepoTab, useShell, useSnapshot, useTab, type ShellDialog, type TabDialog } from '@/state/store'
 import type { ErrorInfo } from '../../../../shared/errors'
-import type { OperationRecord, PushCheck, StashPlan } from '../../../../shared/types'
+import type { OperationRecord, PushCheck } from '../../../../shared/types'
 import { IgnoreDialog } from '../changes/IgnoreDialog'
 import { AbortDialog, MergeDialog } from '../compare/MergeDialog'
 import { PickDialog } from '../compare/PickDialog'
@@ -24,9 +41,18 @@ import { DragHint, RouteMenu } from '../compare/RouteMenu'
 import { SpaceDialog } from '../tasks/SpaceDialog'
 import { StartDialog } from '../tasks/StartDialog'
 import { TaskDialog } from '../tasks/TaskDialog'
+import { RenameDialog, TrackingDialog } from './BranchDialogs'
 import { CleanDialog } from './CleanDialog'
+import { GuardsDialog } from './GuardsDialog'
+import { HealthDialog } from './HealthDialog'
+import { IdentityDialog } from './IdentityDialog'
+import { MovesDialog } from './MovesDialog'
 import { Palette } from './Palette'
+import { RemotesDialog } from './RemotesDialog'
+import { SyncDialog } from './SyncDialog'
+import { NewTagDialog, TagsDialog } from './TagsDialog'
 import { ThreadProgress } from './ThreadProgress'
+import { NewWorktreeDialog, RemoveWorktreeDialog, WorktreesDialog } from './WorktreesDialog'
 
 type Of<K extends string> = Extract<ShellDialog | TabDialog, { kind: K }>
 /** Los de la ventana y los de un proyecto comparten aspecto, pero no dueño: cada uno sabe cerrarse. */
@@ -58,8 +84,32 @@ function TabDialogs() {
   switch (dialog?.kind) {
     case 'confirm': return <ConfirmDialog dialog={dialog} onClose={() => { closeDialog(tab); if (dialog.back) openDialog(tab, dialog.back) }} />
     case 'branch': return <BranchDialog dialog={dialog} />
-    case 'stash': return <StashDialog back={dialog.back} />
-    case 'apply-stash': return <ApplyStashDialog dialog={dialog} />
+    case 'stash': return <SaveStashDialog back={dialog.back} pick={dialog.pick} />
+    case 'apply-stash': return <StashViewDialog key={dialog.oid} oid={dialog.oid} />
+    case 'stash-part': return <StashPartDialog path={dialog.path} patchId={dialog.patchId} hunks={dialog.hunks} lines={dialog.lines} />
+    case 'stash-branch': return <StashBranchDialog oid={dialog.oid} title={dialog.title} />
+    case 'lines': return <LinesDialog key={`${dialog.patchId}:${dialog.hunk}`} path={dialog.path} side={dialog.side} patchId={dialog.patchId} hunk={dialog.hunk} rows={dialog.rows} />
+    case 'patch': return <PatchDialog key={dialog.plan.planId} plan={dialog.plan} />
+    case 'file': return <FileDialog key={`${dialog.rev}:${dialog.path}`} path={dialog.path} rev={dialog.rev} now={dialog.now} />
+    case 'pick-file': return <PickFileDialog />
+    case 'worktrees': return <WorktreesDialog />
+    case 'worktree-new': return <NewWorktreeDialog start={dialog.start} label={dialog.label} />
+    case 'worktree-remove': return <RemoveWorktreeDialog key={dialog.path} path={dialog.path} />
+    case 'remotes': return <RemotesDialog pick={dialog.pick} />
+    case 'guards': return <GuardsDialog name={dialog.name} />
+    case 'identity': return <IdentityDialog />
+    case 'sync': return <SyncDialog />
+    case 'rebase': return <RebaseDialog dialog={dialog} />
+    case 'fixup': return <FixupDialog />
+    case 'explain': return <ExplainDialog error={dialog.error} back={dialog.back} />
+    case 'digest': return <DigestDialog mode={dialog.mode} from={dialog.from} to={dialog.to} />
+    case 'groups': return <GroupsDialog />
+    case 'operations': return <OperationsDialog />
+    case 'bisect': return <BisectDialog good={dialog.good} />
+    case 'inside': return <InsideDialog view={dialog.view} />
+    case 'search': return <SearchDialog />
+    case 'series': return <SeriesDialog before={dialog.before} after={dialog.after} />
+    case 'copy': return <CopyDialog key={dialog.oids.join()} oids={dialog.oids} />
     case 'push': return <PushDialog dialog={dialog} />
     case 'pick': return <PickDialog key={dialog.other?.end} other={dialog.other} goal={dialog.goal} />
     case 'draft': return <DraftDialog />
@@ -72,6 +122,13 @@ function TabDialogs() {
     case 'revert': return <RevertDialog key={dialog.oid} oid={dialog.oid} />
     case 'clean': return <CleanDialog pick={dialog.pick} />
     case 'recovery': return <RecoveryDialog />
+    case 'tracking': return <TrackingDialog key={dialog.branch} branch={dialog.branch} />
+    case 'rename': return <RenameDialog key={dialog.branch} branch={dialog.branch} />
+    case 'new-tag': return <NewTagDialog key={dialog.oid} oid={dialog.oid} label={dialog.label} />
+    case 'tags': return <TagsDialog pick={dialog.pick} />
+    case 'sequence': return <SequenceDialog key={dialog.action} action={dialog.action} />
+    case 'health': return <HealthDialog />
+    case 'moves': return <MovesDialog />
     case 'ignore': return <IgnoreDialog files={dialog.files} context={dialog.context} />
     case 'assistant': return <AssistantDialog />
     case 'task-space': return <SpaceDialog />
@@ -82,9 +139,7 @@ function TabDialogs() {
 }
 
 const Cancel = ({ onClose, children = 'Cancelar' }: { onClose: (open: boolean) => void; children?: ReactNode }) => <Button onClick={() => onClose(false)}>{children}</Button>
-const Problem = ({ error }: { error: ErrorInfo | null }) => error && (
-  <div role="alert" className="mt-3 rounded-md border border-danger/40 bg-del-bg px-3 py-2"><p className="text-pretty">{error.message}</p>{error.detail && <pre className="code selectable mt-1.5 max-h-32 overflow-auto whitespace-pre-wrap text-fg-2">{error.detail}</pre>}</div>
-)
+const Problem = ({ error }: { error: ErrorInfo | null }) => error && <Failure error={error} />
 function PathList({ paths, label }: { paths: string[]; label?: string }) {
   if (paths.length === 0) return null
   return (
@@ -182,51 +237,6 @@ function BranchDialog({ dialog }: { dialog: Of<'branch'> }) {
       footer={<><Cancel onClose={close} /><Button variant="primary" loading={busy} disabled={name.trim() === '' || busy} onClick={() => void submit()}>Crear rama</Button></>}>
       <Field label="Nombre" error={error?.message}>{(p) => <Input {...p} autoFocus value={name} onChange={(e) => { setName(e.target.value.replace(/ /g, '-')); setError(null) }} onKeyDown={(e) => { if (e.key === 'Enter') void submit() }} placeholder="feat/nombre-corto" />}</Field>
       <label className="flex items-start gap-2.5"><Checkbox label="Cambiar a ella" className="mt-0.5" checked={switchTo && canSwitch} disabled={!canSwitch} onChange={setSwitchTo} /><span>Cambiar a ella<span className="block text-[12px] text-fg-3">{canSwitch ? 'Si la desmarcas, sigues en la rama actual.' : 'El árbol tiene cambios. Se creará sin moverte de rama.'}</span></span></label>
-    </Dialog>
-  )
-}
-
-function StashDialog({ back }: { back: TabDialog | undefined }) {
-  const tab = useRepoTab()
-  const leave = (): void => { closeDialog(tab); if (back) openDialog(tab, back) }
-  const close = (open: boolean): void => { if (!open) leave() }
-  const [plan, setPlan] = useState<StashPlan | null>(null)
-  const [title, setTitle] = useKept('dialog:stash:title', '')
-  const [error, setError] = useState<ErrorInfo | null>(null)
-  const busy = useTab((s) => s.busy !== null)
-  useEffect(() => { call('planStash', tab.context).then(setPlan, (e: unknown) => setError(toInfo(e))) }, [tab])
-  const paths = useMemo(() => (plan ? [...new Set([...plan.staged, ...plan.unstaged])].sort() : []), [plan])
-  const save = (): Promise<unknown> => act(tab, 'Guardando', async () => {
-    try { await call('saveStash', tab.context, title); leave(); notify(tab, { tone: 'ok', title: 'Stash guardado. El árbol vuelve al último commit.' }) } catch (e) { setError(toInfo(e)) }
-  })
-  return (
-    <Dialog open onOpenChange={close} title="Guardar en un stash" description="Aparta los cambios de los archivos con seguimiento y deja el árbol como el último commit. Índice y disco se guardan por separado."
-      footer={<><Cancel onClose={close} /><Button variant="primary" loading={busy} disabled={!plan || busy} onClick={() => void save()}>Guardar stash</Button></>}>
-      {plan && (
-        <>
-          <Field label="Título">{(p) => <Input {...p} autoFocus value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void save() }} maxLength={200} placeholder="Opcional" />}</Field>
-          <PathList paths={paths} label={`Se retirarán del árbol ${plural(paths.length, 'archivo', 'archivos')}:`} />
-          {plan.excludedUntracked > 0 && <p className="mt-3 flex gap-2 text-pretty text-warn"><TriangleAlert size={16} className="mt-0.5 shrink-0" aria-hidden /> {plural(plan.excludedUntracked, 'archivo nuevo queda', 'archivos nuevos quedan')} fuera y seguirá{plan.excludedUntracked === 1 ? '' : 'n'} en disco.</p>}
-        </>
-      )}
-      <Problem error={error} />
-    </Dialog>
-  )
-}
-
-function ApplyStashDialog({ dialog }: { dialog: Of<'apply-stash'> }) {
-  const tab = useRepoTab()
-  const snapshot = useSnapshot()
-  const close = useClose()
-  const entry = snapshot.stashes.find((s) => s.oid === dialog.oid)
-  const why = !entry ? 'Ese stash ya no está en la lista.' : entry.hasUntracked ? 'Incluye archivos sin seguimiento. Aplícalo con Git para decidir qué ocurre con ellos.' : snapshot.blocked ?? (snapshot.files.length > 0 ? 'El árbol tiene cambios. Confírmalos o apártalos antes de aplicar otro stash.' : null)
-  const busy = useTab((s) => s.busy !== null)
-  const apply = (): Promise<unknown> => act(tab, 'Aplicando', async () => {
-    try { await call('applyStash', tab.context, dialog.oid); closeDialog(tab); tab.set({ view: 'changes' }); notify(tab, { tone: 'ok', title: 'Stash aplicado. La entrada se conserva en la lista.' }) } catch (e) { closeDialog(tab); report(tab, e) }
-  })
-  return (
-    <Dialog open onOpenChange={close} title="Aplicar stash" description={stashTitle(dialog.title)} footer={<><Cancel onClose={close} /><Button variant="primary" loading={busy} disabled={why !== null || busy} onClick={() => void apply()}>Aplicar</Button></>}>
-      <p className={cn('text-pretty', why ? 'text-warn' : 'text-fg-2')}>{why ?? 'Recupera por separado lo que estaba preparado y lo que solo estaba en disco. La entrada no se borra.'}</p>
     </Dialog>
   )
 }

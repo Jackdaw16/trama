@@ -3,7 +3,8 @@ import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/features/changes/StatusBadge'
 import { Warn } from '@/features/compare/MergeDialog'
 import { cn, formatNumber, plural, shortOid, visibleName } from '@/lib/utils'
-import { openDialog, useRepoTab } from '@/state/store'
+import { activeTab, openDialog, useRepoTab } from '@/state/store'
+import { WORTH } from '@/lib/diagnosis'
 import type { ErrorInfo } from '../../../../shared/errors'
 import type { CompareFiles, RewriteStop, TipCommit } from '../../../../shared/types'
 
@@ -17,8 +18,11 @@ export function Choice<V>({ value, checked, disabled = false, title, note, onCha
   )
 }
 
+/** Un fallo dentro de un diálogo. Si merece explicación, se abre y se vuelve aquí con todo como estaba. */
 export function Failure({ error }: { error: ErrorInfo }) {
-  return <div role="alert" className="mt-2.5 rounded-md border border-danger/40 bg-del-bg px-3 py-2"><p className="text-pretty">{error.message}</p>{error.detail && <pre className="code selectable mt-1.5 max-h-32 overflow-auto whitespace-pre-wrap text-fg-2">{error.detail}</pre>}</div>
+  const tab = activeTab()
+  const here = tab?.state.dialog
+  return <div role="alert" className="mt-2.5 rounded-md border border-danger/40 bg-del-bg px-3 py-2"><p className="text-pretty">{error.message}</p>{error.detail && <pre className="code selectable mt-1.5 max-h-32 overflow-auto whitespace-pre-wrap text-fg-2">{error.detail}</pre>}{tab && here && here.kind !== 'explain' && WORTH.has(error.code) && <Button size="sm" variant="ghost" className="mt-1 -ml-2 text-accent hover:text-accent" onClick={() => openDialog(tab, { kind: 'explain', error, back: here })}>Entenderlo…</Button>}</div>
 }
 
 /** Los archivos de un commit, sin abrirlos: qué les pasa y cuánto. */

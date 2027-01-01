@@ -1,0 +1,53 @@
+import { expect, test } from '@playwright/test'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { TramaApp, shots } from './app'
+
+/** Varias carpetas, remotos, sincronización, ramas protegidas e identidad, con repositorios temporales y remotos locales. */
+let t: TramaApp
+let d: string
+let bare: string
+test.beforeEach(() => { t = new TramaApp(); mkdirSync(shots, { recursive: true }) })
+test.afterEach(async () => { await t.close(); t.dispose() })
+
+const put = (file: string, text: string, dir = d): void => { writeFileSync(join(dir, file), text) }
+const head = (ref = 'HEAD'): string => t.git(d, 'rev-parse', ref).trim()
+const all = (message: string, dir = d): string => { t.git(dir, 'add', '-A'); t.git(dir, 'commit', '-qm', message); return t.git(dir, 'rev-parse', 'HEAD').trim() }
+function init(): void { d = join(t.base, 'tienda'); mkdirSync(d); t.git(d, 'init', '-q'); t.git(d, 'config', 'core.autocrlf', 'false'); put('a.ts', '1\n'); all('base') }
+function share(): void { bare = join(t.base, 'o.git'); t.git(t.base, 'init', '-q', '--bare', '-b', 'main', bare); t.git(d, 'remote', 'add', 'origin', bare); t.git(d, 'push', '-qu', 'origin', 'main'); t.git(d, 'remote', 'set-head', 'origin', 'main') }
+const dialog = (name: string | RegExp) => t.page.getByRole('dialog', typeof name === 'string' ? { name, exact: true } : { name })
+const refs = () => t.page.getByRole('navigation', { name: 'Referencias' })
+async function palette(text: string): Promise<void> { await t.page.keyboard.press('Control+k'); await expect(t.page.getByRole('combobox', { name: 'Buscar o hacer' })).toBeFocused(); await t.page.keyboard.type(text); await t.page.keyboard.press('Enter') }
+async function shot(name: string, where: string): Promise<void> { await t.page.waitForTimeout(250); await t.axe(where); await t.page.screenshot({ path: join(shots, `${name}.png`) }) }
+
+test('dos carpetas a la vez: cambios, índice y borrador de cada una, y retirarla sin perder nada', async () => {
+  init(); put('.gitignore', '.env\n'); all('ignora .env'); t.git(d, 'branch', 'feat/urgente'); const page = await t.launch({ width: 1366, height: 768 }); await t.open(d); await page.getByRole('tab', { name: 'Cambios' }).click(); await page.getByLabel('Asunto del commit').fill('borrador de main')
+  await refs().getByRole('button', { name: /urgente/ }).click({ button: 'right' }); await page.getByRole('menuitem', { name: 'Más' }).hover(); await page.getByRole('menuitem', { name: 'Abrir en otra carpeta…' }).click(); const create = dialog('Nueva carpeta de trabajo'); await expect(create.getByRole('radio', { name: /Una rama que ya existe/ })).toBeChecked(); await expect(create.getByLabel('Nombre de la carpeta')).toHaveValue('tienda-feat-urgente'); await shot('95-nueva-carpeta', 'nueva carpeta de trabajo'); await create.getByRole('button', { name: 'Crear carpeta' }).click()
+  const other = join(t.base, 'tienda-feat-urgente'); await expect(t.tab('tienda-feat-urgente')).toHaveAttribute('aria-selected', 'true'); expect(t.git(other, 'branch', '--show-current').trim()).toBe('feat/urgente'); put('urgente.ts', '1\n', other); await palette('releer'); await page.getByRole('tab', { name: 'Cambios' }).click(); await expect(page.getByRole('option', { name: /urgente\.ts/ })).toBeVisible(); await expect(page.getByLabel('Asunto del commit')).toHaveValue('')
+  await t.tab('tienda').click(); await expect(page.getByLabel('Asunto del commit')).toHaveValue('borrador de main'); await expect(page.getByRole('option', { name: /urgente\.ts/ })).toHaveCount(0)
+  // La rama abierta en la otra carpeta no se puede borrar desde aquí.
+  await palette('limpiar ramas'); const clean = dialog('Limpiar ramas'); await clean.getByText('ramas se quedan').click(); await expect(clean.getByRole('list', { name: 'Ramas que se quedan' })).toContainText('Abierta en otro worktree'); await page.keyboard.press('Escape')
+  await palette('carpetas de este'); const list = dialog('Carpetas de este repositorio'); await expect(list.getByRole('listitem').nth(1)).toContainText('1 archivo con cambios'); await shot('96-carpetas', 'carpetas del repositorio'); await list.getByRole('button', { name: 'Más acciones con tienda-feat-urgente' }).click(); await page.getByRole('menuitem', { name: 'Retirar…' }).click(); const remove = dialog('¿Retirar la carpeta tienda-feat-urgente?')
+  await remove.getByRole('button', { name: 'Cerrar su pestaña' }).click(); await expect(remove).toContainText('Tiene un archivo sin confirmar'); await expect(remove.getByRole('button', { name: 'Retirar carpeta' })).toBeDisabled(); all('urgente', other); put('.env', 'x\n', other); await remove.getByRole('button', { name: 'Volver' }).click(); await list.getByRole('button', { name: 'Más acciones con tienda-feat-urgente' }).click(); await page.getByRole('menuitem', { name: 'Retirar…' }).click(); await expect(remove.getByRole('list', { name: 'Archivos ignorados que se borran' })).toContainText('.env'); await shot('97-retirar-carpeta', 'retirar una carpeta')
+  await remove.getByRole('button', { name: 'Retirar carpeta' }).click(); await expect(page.getByText('La rama feat/urgente sigue aquí.')).toBeVisible(); expect(existsSync(other)).toBe(false); expect(t.git(d, 'log', '-1', '--format=%s', 'feat/urgente').trim()).toBe('urgente'); expect(t.console).toEqual([])
+})
+
+test('dos puntas separadas: se ve lo que llega y lo que sale, y se fusiona después de revisarlo', async () => {
+  init(); share(); const other = join(t.base, 'otra'); t.git(t.base, 'clone', '-q', bare, other); put('b.ts', '1\n', other); all('de otra persona', other); t.git(other, 'push', '-q'); put('c.ts', '1\n'); const mine = all('mío sin publicar'); const page = await t.launch({ width: 1366, height: 768 }); await t.open(d)
+  await page.getByRole('button', { name: 'Más acciones con el remoto' }).click(); await page.getByRole('menuitem', { name: /^Pull/ }).click(); const sync = dialog('Sincronizar main con origin/main'); await expect(sync.getByRole('region', { name: 'Por traer' })).toContainText('de otra persona'); await expect(sync.getByRole('region', { name: 'Por publicar' })).toContainText('mío sin publicar'); await expect(sync).toContainText('Encajan sin conflictos'); await expect(sync.getByRole('radio', { name: /Rehacer el tuyo/ })).toBeDisabled(); await shot('98-sincronizar', 'sincronizar'); expect(head()).toBe(mine)
+  await sync.getByRole('button', { name: 'Revisar la fusión…' }).click(); await page.getByRole('dialog').getByRole('button', { name: /^Fusionar/ }).click(); await expect.poll(() => t.git(d, 'rev-list', '--parents', '-1', 'HEAD').trim().split(' ')).toHaveLength(3); expect(t.console).toEqual([])
+})
+
+test('un remoto se añade, se limpia y se retira sin tocar el servidor', async () => {
+  init(); share(); t.git(d, 'push', '-q', 'origin', 'main:feat/vieja'); t.git(d, 'fetch', '-q'); t.git(bare, 'branch', '-D', 'feat/vieja'); const server = t.git(bare, 'for-each-ref'); const page = await t.launch({ width: 1366, height: 768 }); await t.open(d); await page.getByRole('button', { name: 'Gestionar remotos' }).click(); const remotes = dialog('Remotos'); await expect(remotes.getByRole('region', { name: 'Remoto origin' })).toContainText('2 ramas conocidas')
+  await remotes.getByRole('button', { name: 'Limpiar ramas que ya no existen…' }).click(); await remotes.getByRole('button', { name: 'Preguntar al servidor' }).click(); await expect(remotes.getByRole('list', { name: 'Copias que se retiran' })).toContainText('origin/feat/vieja'); await shot('99-limpiar-remoto', 'limpiar copias de un remoto'); await remotes.getByRole('button', { name: 'Retirar las copias' }).click(); await expect(page.getByText('1 copia retirada de origin')).toBeVisible(); expect(t.git(d, 'branch', '-r', '--format=%(refname:short)')).not.toContain('vieja')
+  await remotes.getByRole('button', { name: 'Añadir un remoto…' }).click(); await remotes.getByLabel('Nombre').fill('copia'); await remotes.getByLabel('Dirección').fill('https://yo:clave@example.invalid/r.git'); await remotes.getByRole('button', { name: 'Añadir', exact: true }).click(); await expect(remotes.getByText(/lleva una clave dentro/)).toBeVisible(); await remotes.getByLabel('Dirección').fill('git@example.invalid:yo/r.git'); await remotes.getByRole('button', { name: 'Añadir', exact: true }).click(); await expect(remotes.getByRole('region', { name: 'Remoto copia' })).toBeVisible(); await shot('100-remotos', 'remotos'); await t.idle()
+  await remotes.getByRole('button', { name: 'Retirar…' }).click(); await expect(remotes).toContainText('Solo se olvida su dirección'); await remotes.getByRole('button', { name: 'Retirar', exact: true }).click(); await expect.poll(() => t.git(d, 'remote').trim()).toBe('origin'); expect(t.git(bare, 'for-each-ref')).toBe(server); expect(t.console).toEqual([])
+})
+
+test('una rama protegida explica por qué no se corrige, y la identidad se cambia solo en este clon', async () => {
+  init(); t.git(d, 'switch', '-qc', 'release/2.0'); put('r.ts', '1\n'); all('entrega'); const config = readFileSync(join(t.base, 'home/gitconfig'), 'utf8'); const page = await t.launch({ width: 1366, height: 768 }); await t.open(d); await palette('ramas protegidas'); const guards = dialog('Ramas protegidas'); await guards.getByLabel('Proteger').fill('release/*'); await page.keyboard.press('Enter'); await expect(guards.getByRole('list', { name: 'Ramas protegidas' })).toContainText('por el patrón release/*'); await shot('101-ramas-protegidas', 'ramas protegidas'); await page.keyboard.press('Escape')
+  await palette('corregir el último'); await expect(page.getByRole('dialog')).toContainText('release/2.0 está protegida por el patrón release/*'); await page.keyboard.press('Escape')
+  await palette('identidad'); const who = dialog('Identidad y firma'); await expect(who).toContainText('de tu configuración global'); await who.getByRole('button', { name: 'Nuevo perfil…' }).click(); const form = dialog('Nuevo perfil'); await form.getByLabel('Cómo lo llamas').fill('Trabajo'); await form.getByLabel('Correo').fill('ana@empresa.invalid'); await form.getByRole('button', { name: 'Guardar perfil' }).click(); await who.getByRole('button', { name: 'Usar aquí' }).click(); await expect(who).toContainText('en uso aquí'); await shot('102-identidad', 'identidad y firma'); expect(t.git(d, 'config', 'user.email').trim()).toBe('ana@empresa.invalid'); await t.idle()
+  await who.getByRole('button', { name: 'Volver a la global' }).click(); await expect.poll(() => t.git(d, 'config', 'user.email').trim()).toBe('ana@example.invalid'); expect(readFileSync(join(t.base, 'home/gitconfig'), 'utf8')).toBe(config); expect(t.console).toEqual([])
+})

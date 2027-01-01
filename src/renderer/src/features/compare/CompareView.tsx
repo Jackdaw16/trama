@@ -1,4 +1,4 @@
-import { ArrowRight, ArrowRightLeft, Check, Cloud, CornerDownRight, GitBranch, GitCommitHorizontal, GitMerge, RefreshCw, Tag, TriangleAlert, X } from 'lucide-react'
+import { ArrowRight, ArrowRightLeft, Check, Cloud, CornerDownRight, GitBranch, GitCommitHorizontal, GitMerge, NotebookText, RefreshCw, Tag, TriangleAlert, X } from 'lucide-react'
 import { useMemo, useRef, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Tip } from '@/components/ui/overlays'
@@ -67,6 +67,7 @@ function Summary({ compare }: { compare: CompareState }) {
           <span className="flex shrink-0 items-center text-fg-3" aria-hidden><ArrowRight size={16} /></span>
           <EndCard role="Recibe" end={compare.target} other={compare.source} oid={data?.target.oid} subject={data?.target.subject} />
           <div className="flex shrink-0 flex-col justify-center gap-0.5">
+            <Tip content="Resumir lo que aporta"><Button variant="ghost" size="icon-sm" aria-label="Resumir lo que aporta" onClick={() => openDialog(tab, { kind: 'digest', mode: 'compare', from: compare.target.end, to: compare.source.end })}><NotebookText size={14} /></Button></Tip>
             <Tip content="Invertir los extremos"><Button variant="ghost" size="icon-sm" aria-label="Invertir los extremos" onClick={() => swapCompare(tab)}><ArrowRightLeft size={14} /></Button></Tip>
             <Tip content="Cerrar la comparación"><Button variant="ghost" size="icon-sm" aria-label="Cerrar la comparación" onClick={() => closeCompare(tab)}><X size={14} /></Button></Tip>
           </div>
@@ -92,6 +93,7 @@ function Summary({ compare }: { compare: CompareState }) {
               <Commits title={<>Aporta <b>{compare.source.label}</b></>} commits={data.sourceOnly} tone="bg-compare" empty={data.relation === 'same' ? 'Los dos extremos son el mismo commit.' : `${compare.target.label} ya tiene todos sus commits.`} />
               <Commits title={<>Solo tiene <b>{compare.target.label}</b></>} commits={data.targetOnly} tone={receives ? 'bg-accent' : 'bg-fg-3'} empty={data.relation === 'same' ? 'Los dos extremos son el mismo commit.' : `Nada: ${compare.source.label} parte de su punta.`} />
             </div>
+            {data.sourceOnly.total > 0 && data.targetOnly.total > 0 && data.bases.length > 0 && <p className="mt-4 text-[12px] text-pretty text-fg-3">¿Son dos versiones de la misma rama, antes y después de un rebase? <button type="button" onClick={() => openDialog(tab, { kind: 'series', before: compare.target, after: compare.source })} className="rounded-sm text-accent hover:underline">Comparar las dos series de commits…</button></p>}
           </div>
         )}
       </div>

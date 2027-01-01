@@ -1,13 +1,15 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { Cloud, Columns3, GitBranch, LocateFixed, Search, Spline, Tag, X } from 'lucide-react'
+import { Cloud, Columns3, GitBranch, LocateFixed, Search, Spline, Tag, TextSearch, X } from 'lucide-react'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { Button } from '@/components/ui/button'
-import { ContextContent, ContextItem, ContextLabel, ContextMenu, ContextSeparator, ContextTrigger, Menu, MenuCheckbox, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Tip } from '@/components/ui/overlays'
+import { ContextContent, ContextItem, ContextLabel, ContextMenu, ContextMore, ContextSeparator, ContextTrigger, Menu, MenuCheckbox, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Tip } from '@/components/ui/overlays'
 import { useNow, useWidth } from '@/lib/hooks'
 import { cn, formatFull, formatNumber, formatWhen, normalize, openRowMenu, plural, shortOid } from '@/lib/utils'
 import { copyText, setPreferences } from '@/state/app'
 import { commitEnd, refEnd } from '@/state/compare'
-import { cancelSeek, loadMore, revealCommit, selectCommit } from '@/state/history'
+import { cancelSeek, loadMore, pickCommit, pickedCommits, revealCommit, selectCommit } from '@/state/history'
+import { exportCommits } from '@/state/parts'
+import { openSearch } from '@/state/trace'
 import { openDialog, useHistory, useRepoTab, useShell, useSnapshot, type RepoTab } from '@/state/store'
 import type { ColumnId, CommitRow, HistoryColumns, RepoSnapshot } from '../../../../shared/types'
 import { useRefDrag, useRefDrop } from '../compare/drag'
@@ -57,7 +59,7 @@ export function fitColumns(columns: HistoryColumns, width: number, needed: numbe
 export function HistoryView({ wide }: { wide: boolean }) {
   const tab = useRepoTab()
   const snapshot = useSnapshot()
-  const { rows, graph, index, shallow, done, loading, error, selected, seeking, reveal, query, follow } = useHistory((s) => s)
+  const { rows, graph, index, shallow, done, loading, error, selected, picked, seeking, reveal, query, follow } = useHistory((s) => s)
   const now = useNow()
   const saved = useShell((s) => s.boot!.preferences.columns)
   const [dragging, setDragging] = useState<Partial<HistoryColumns> | null>(null)
@@ -124,18 +126,19 @@ export function HistoryView({ wide }: { wide: boolean }) {
     if (Math.abs(element.scrollTop - top) >= 1) element.scrollTop = top
   }, [index])
 
-  const go = (to: number): void => {
+  const go = (to: number, extend = false): void => {
     const target = Math.max(0, Math.min(rows.length - 1, to))
     const row = rows[target]
     if (!row) return
-    selectCommit(tab, row.oid)
+    pickCommit(tab, row.oid, { range: extend })
     virtual.scrollToIndex(target, { align: 'auto' })
   }
   const onKeyDown = (event: KeyboardEvent): void => {
     const page = Math.max(1, Math.floor((scroller.current?.clientHeight ?? 300) / ROW_HEIGHT) - 1)
     if (openRowMenu(event, selected ? `c-${selected}` : undefined)) return
     const delta = { ArrowDown: 1, ArrowUp: -1, PageDown: page, PageUp: -page }[event.key]
-    if (delta !== undefined) { event.preventDefault(); go(selectedIndex < 0 ? 0 : selectedIndex + delta) }
+    if (delta !== undefined) { event.preventDefault(); go(selectedIndex < 0 ? 0 : selectedIndex + delta, event.shiftKey) }
+    else if (event.key === 'Escape' && picked.size > 0) { event.stopPropagation(); tab.history.setState({ picked: new Set() }) }
     else if (event.key === 'Home') { event.preventDefault(); go(0) }
     else if (event.key === 'End') { event.preventDefault(); go(rows.length - 1) }
   }
@@ -166,6 +169,7 @@ export function HistoryView({ wide }: { wide: boolean }) {
           className="min-w-0 flex-1 bg-transparent outline-none" />
         {matches && <span className="shrink-0 text-[12px] text-fg-3" role="status">{plural(matches.length, 'resultado', 'resultados')} en {formatNumber(rows.length)} cargados</span>}
         {query && <Button variant="ghost" size="icon-sm" aria-label="Quitar búsqueda" onClick={() => tab.history.setState({ query: '' })}><X size={14} /></Button>}
+        <Tip content="Busca por mensaje, autor, fecha, archivo o contenido en todo el historial"><Button variant="ghost" size="sm" aria-label="Buscar en todo el historial" onClick={() => openSearch(tab, { message: query.trim() })}><TextSearch size={14} /> {width > 720 && 'Buscar en todo…'}</Button></Tip>
         <Tip content="Resalta los antepasados y descendientes del commit elegido">
           <Button variant="ghost" size="sm" aria-label="Seguir el hilo" aria-pressed={follow} onClick={() => tab.history.setState({ follow: !follow })} className={cn(follow && 'bg-accent/14 text-accent hover:bg-accent/20 hover:text-accent')}><Spline size={14} /> {width > 620 && 'Seguir el hilo'}</Button>
         </Tip>
@@ -181,6 +185,14 @@ export function HistoryView({ wide }: { wide: boolean }) {
           Buscando {seeking.label}. {plural(rows.length, 'commit leído', 'commits leídos')}. <Button variant="ghost" size="sm" className="ml-auto" onClick={() => cancelSeek(tab)}>Cancelar</Button>
         </div>
       )}
+      {picked.size > 1 && (
+        <div className="fade flex h-9 shrink-0 items-center gap-2 border-b bg-accent/8 px-3">
+          <span role="status">{plural(picked.size, 'commit elegido', 'commits elegidos')}</span>
+          <Button size="sm" variant="ghost" className="ml-auto" onClick={() => tab.history.setState({ picked: new Set() })}>Quitar selección</Button>
+          <Button size="sm" variant="ghost" aria-disabled={snapshot.blocked !== null} onClick={() => { const oids = pickedCommits(tab); if (!snapshot.blocked) openDialog(tab, { kind: 'rebase', from: oids[0]!, join: oids }) }}>Unir en uno…</Button>
+          <Button size="sm" variant="primary" aria-disabled={snapshot.blocked !== null} title={snapshot.blocked ?? undefined} onClick={() => { if (!snapshot.blocked) openDialog(tab, { kind: 'copy', oids: pickedCommits(tab) }) }}>Llevar a otra rama…</Button>
+        </div>
+      )}
       <div className="flex h-7 shrink-0 items-center border-b text-[12px] text-fg-3">
         <GraphScroll needed={needed} width={graphWidth} target={scroller} />
         <Resizer label="Ancho del grafo" value={graphWidth} limits={LIMITS.graph} onChange={(v, commit) => resize('graph', v, commit)} />
@@ -193,7 +205,7 @@ export function HistoryView({ wide }: { wide: boolean }) {
         ))}
         <span className="w-[11px] shrink-0" />
       </div>
-      <div ref={scroller} role="listbox" aria-label="Historial de commits" tabIndex={0} onKeyDown={onKeyDown} aria-activedescendant={selected && selectedIndex >= 0 ? `c-${selected}` : undefined}
+      <div ref={scroller} role="listbox" aria-label="Historial de commits" aria-multiselectable tabIndex={0} onKeyDown={onKeyDown} aria-activedescendant={selected && selectedIndex >= 0 ? `c-${selected}` : undefined}
         className="group/list min-h-0 flex-1 overflow-y-scroll outline-none">
         <div style={{ height: virtual.getTotalSize() }} className="relative">
           {items.map((v) => {
@@ -202,7 +214,7 @@ export function HistoryView({ wide }: { wide: boolean }) {
             if (!geometry) return null
             const dim = (thread !== null && !thread.oids.has(row.oid)) || (matchSet !== null && !matchSet.has(v.index))
             return (
-              <Row key={v.key} tab={tab} row={row} geometry={geometry} chips={chips.get(row.oid)} top={v.start} position={v.index} total={done ? rows.length : -1} selected={row.oid === selected} isHead={row.oid === headOid}
+              <Row key={v.key} tab={tab} row={row} geometry={geometry} chips={chips.get(row.oid)} top={v.start} position={v.index} total={done ? rows.length : -1} selected={row.oid === selected} picked={picked.has(row.oid) ? picked.size : 0} isHead={row.oid === headOid}
                 boundary={shallow.has(row.oid)} dim={dim} thread={thread} width={graphWidth} columns={columns} visible={visible.join()} max={wide ? 2 : 1} now={now} blocked={snapshot.blocked !== null} />
             )
           })}
@@ -256,10 +268,10 @@ function GraphScroll({ needed, width, target }: { needed: number; width: number;
 }
 
 interface RowProps {
-  tab: RepoTab; row: CommitRow; geometry: RowGeometry; chips: RefChip[] | undefined; top: number; position: number; total: number; selected: boolean; isHead: boolean; boundary: boolean
+  tab: RepoTab; row: CommitRow; geometry: RowGeometry; chips: RefChip[] | undefined; top: number; position: number; total: number; selected: boolean; /** Cuántos hay elegidos, si este es uno de ellos. */ picked: number; isHead: boolean; boundary: boolean
   dim: boolean; thread: Thread | null; width: number; columns: HistoryColumns; visible: string; max: number; now: number; blocked: boolean
 }
-const Row = memo(function Row({ tab, row, geometry, chips, top, position, total, selected, isHead, boundary, dim, thread, width, columns, visible, max, now, blocked }: RowProps) {
+const Row = memo(function Row({ tab, row, geometry, chips, top, position, total, selected, picked, isHead, boundary, dim, thread, width, columns, visible, max, now, blocked }: RowProps) {
   // El grafo es un dibujo: su información llega a un lector de pantalla como texto al final de la fila.
   const summary = `${isHead ? 'HEAD. ' : ''}${row.parents.length === 0 ? (boundary ? 'Límite del clon' : 'Commit raíz') : `Padres: ${row.parents.map(shortOid).join(', ')}`}`
   const shows = visible.split(',')
@@ -267,7 +279,7 @@ const Row = memo(function Row({ tab, row, geometry, chips, top, position, total,
   return (
     <ContextMenu>
       <ContextTrigger asChild>
-        <div id={`c-${row.oid}`} role="option" aria-selected={selected} aria-posinset={position + 1} aria-setsize={total} onMouseDown={(e) => { if (e.button === 0 || e.button === 2) selectCommit(tab, row.oid) }}
+        <div id={`c-${row.oid}`} role="option" aria-selected={selected || picked > 0} aria-posinset={position + 1} aria-setsize={total} onMouseDown={(e) => { if (e.button === 0) pickCommit(tab, row.oid, { toggle: e.ctrlKey || e.metaKey, range: e.shiftKey }); else if (e.button === 2 && picked < 2) pickCommit(tab, row.oid, {}) }}
           style={{ height: ROW_HEIGHT, transform: `translateY(${top}px)` }} className="group absolute inset-x-0 top-0 flex items-center text-fg hover:bg-hover aria-selected:bg-selected aria-selected:shadow-[inset_2px_0_0_var(--fg)]">
           <div style={{ width }} className="h-full shrink-0 overflow-hidden"><Graph oid={row.oid} row={position} geometry={geometry} isHead={isHead} merge={row.parents.length > 1} boundary={boundary} dim={dim} thread={thread} /></div>
           <div className={cn('flex min-w-0 flex-1 items-center gap-2 pr-3 pl-2 transition-opacity', dim && 'opacity-35')}>
@@ -280,19 +292,34 @@ const Row = memo(function Row({ tab, row, geometry, chips, top, position, total,
           <span className="sr-only">{summary}</span>
         </div>
       </ContextTrigger>
-      <ContextContent>
+      <ContextContent>{picked > 1 ? <>
+        <ContextLabel>{picked} commits elegidos</ContextLabel>
+        <ContextItem disabled={blocked} onSelect={() => openDialog(tab, { kind: 'copy', oids: pickedCommits(tab) })}>Llevar a otra rama…</ContextItem>
+        <ContextItem disabled={blocked} onSelect={() => { const oids = pickedCommits(tab); openDialog(tab, { kind: 'rebase', from: oids[0]!, join: oids }) }}>Unir en uno…</ContextItem>
+        <ContextItem onSelect={() => void exportCommits(tab, pickedCommits(tab))}>Exportar como parche…</ContextItem>
+        <ContextSeparator />
+        <ContextItem onSelect={() => void copyText(tab, pickedCommits(tab).join('\n'), 'OID')}>Copiar los OID</ContextItem>
+      </> : <>
         <ContextLabel>{row.subject || shortOid(row.oid)}</ContextLabel>
         {isHead && <ContextItem disabled={blocked} onSelect={() => openDialog(tab, { kind: 'amend' })}>Corregir este commit…</ContextItem>}
         {isHead && <ContextItem disabled={blocked} onSelect={() => openDialog(tab, { kind: 'uncommit' })}>Deshacer este commit…</ContextItem>}
         <ContextItem disabled={blocked} onSelect={() => openDialog(tab, { kind: 'revert', oid: row.oid })}>Revertir con otro commit…</ContextItem>
         <ContextItem disabled={blocked} onSelect={() => openDialog(tab, { kind: 'branch', start: row.oid, label: shortOid(row.oid) })}>Crear rama desde aquí…</ContextItem>
-        <ContextItem onSelect={() => { selectCommit(tab, row.oid); tab.history.setState({ follow: true }) }}>Seguir el hilo</ContextItem>
+        <ContextItem disabled={blocked} onSelect={() => openDialog(tab, { kind: 'new-tag', oid: row.oid, label: shortOid(row.oid) })}>Crear tag aquí…</ContextItem>
+        <ContextItem disabled={blocked} onSelect={() => openDialog(tab, { kind: 'copy', oids: [row.oid] })}>Llevar a otra rama…</ContextItem>
+        <ContextItem disabled={blocked} onSelect={() => openDialog(tab, { kind: 'rebase', from: row.oid })}>Ordenar, unir o dividir…</ContextItem>
+        <ContextMore>
+          <ContextItem onSelect={() => void exportCommits(tab, [row.oid])}>Exportar como parche…</ContextItem>
+          {!isHead && <ContextItem onSelect={() => openDialog(tab, { kind: 'bisect', good: row.oid })}>Aquí funcionaba: buscar dónde se rompió…</ContextItem>}
+          <ContextItem onSelect={() => openDialog(tab, { kind: 'worktree-new', start: row.oid, label: `El commit ${shortOid(row.oid)}` })}>Abrir en otra carpeta…</ContextItem>
+          <ContextItem onSelect={() => { selectCommit(tab, row.oid); tab.history.setState({ follow: true }) }}>Seguir el hilo</ContextItem>
+          <ContextItem onSelect={() => void copyText(tab, row.subject, 'Asunto')}>Copiar asunto</ContextItem>
+        </ContextMore>
         <ContextSeparator />
         <CompareItems end={commitEnd(row.oid)} />
         <ContextSeparator />
         <ContextItem onSelect={() => void copyText(tab, row.oid, 'OID')}>Copiar OID completo</ContextItem>
-        <ContextItem onSelect={() => void copyText(tab, row.subject, 'Asunto')}>Copiar asunto</ContextItem>
-      </ContextContent>
+      </>}</ContextContent>
     </ContextMenu>
   )
 })

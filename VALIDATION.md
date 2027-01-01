@@ -1,8 +1,8 @@
 # Validación
 
-Versión **1.3.0-rc.1**, 27-12-2026. Es una candidata para un piloto pequeño: simplifica la interfaz de 1.2.0-rc.1 y añade corregir y deshacer el último commit, revertir, limpiar ramas y los puntos de recuperación. **Esta versión no se ha usado todavía en un equipo real, ningún paquete está firmado, y desde Trama no se ha creado ninguna pull request ni se ha leído o escrito ninguna tarea en GitHub ni en Azure.**
+Versión **2.0.0-rc.1**, 01-01-2027. Es una candidata para probarla a mano antes de firmarla: añade a 1.3.0-rc.1 todo lo que quedaba de la guía de Git avanzado. **Esta versión no se ha usado todavía en un equipo real, su primera pasada por Windows y macOS encontró fallos que están corregidos pero sin repetir allí, ningún paquete está firmado, y desde Trama no se ha creado ninguna pull request ni se ha leído o escrito ninguna tarea en GitHub ni en Azure.** Cómo probarla: [docs/PRUEBAS-MANUALES.md](docs/PRUEBAS-MANUALES.md).
 
-Las cifras por sistema y las de la IA local son de **1.1.0-rc.1**, que pasó todas sus pruebas en Windows, macOS y Fedora, en máquinas de CI. Las de 1.3.0-rc.1 son las del equipo de desarrollo. **Corregir un commit ya ha pasado en los tres sistemas ([ejecución](https://github.com/Jackdaw16/trama/actions/runs/52115942274)). Deshacer, revertir y limpiar ramas han pasado en Linux y en macOS; en Windows, todo menos una prueba de ramas con nombres raros, que pedía un nombre imposible allí ([ejecución](https://github.com/Jackdaw16/trama/actions/runs/52164488344)). Está corregida y falta repetirla.**
+Las cifras por sistema y las de la IA local son de **1.1.0-rc.1**, que pasó todas sus pruebas en Windows, macOS y Fedora, en máquinas de CI. Corregir, deshacer, revertir y limpiar ramas, de 1.3.0-rc.1, también han pasado en los tres sistemas ([ejecución](https://github.com/Jackdaw16/trama/actions/runs/53160406234), al segundo intento: en el primero falló en macOS una prueba de foco que no siempre falla, y cuya causa sigue sin conocerse). Lo de 2.0.0-rc.1 es del equipo de desarrollo, en Linux, salvo lo que se dice de su primera ejecución en la CI.
 
 Lo comprobado en rc.2 a rc.6 está en [docs/VALIDACION-ANTERIOR.md](docs/VALIDACION-ANTERIOR.md), y el rendimiento, en [docs/MEDICIONES.md](docs/MEDICIONES.md). Sus cifras no son del piloto.
 
@@ -32,7 +32,7 @@ Ubuntu 24.04, Node 24.24.0, Git 2.56.1, usuario sin privilegios y sandbox de Chr
 
 | Orden | Resultado |
 | --- | --- |
-| `npm run verify`, con 1.3.0-rc.1 | Correcto: tipos y lint sin errores, 70 unitarias, 507 de integración, 59 E2E y la prueba de humo |
+| `npm run verify`, con 2.0.0-rc.1 | Tipos y lint sin errores, 96 unitarias, 652 de integración, 92 E2E y la prueba de humo. Con la carpeta temporal en una ruta tan larga como la de macOS, que es como salió uno de los fallos |
 | `npm run test:packaging` | 13 de 13 |
 | 18 operaciones de Tareas con Azure CLI 2.94.1 y la extensión 1.0.13 de verdad, con la red sustituida | Acepta los argumentos y pide la dirección y el cuerpo esperados. No dice qué contestaría Azure |
 | Ventana en Wayland, 12 arranques | 0 con el paquete recibido, 12 con el arreglo |
@@ -54,7 +54,7 @@ Con Git de verdad, en repositorios temporales y remotos locales. Los casos está
 
 ## Deshacer, revertir y limpiar ramas
 
-Con Git de verdad y repositorios temporales, en `uncommit.test.ts`, `revert.test.ts`, `clean.test.ts` y `undo.spec.ts`. El resultado se compara con el de Git sobre una copia del mismo repositorio. También con `reftable` y con SHA-256. [En la CI](https://github.com/Jackdaw16/trama/actions/runs/52164488344) pasaron las 507 de integración en Linux y 505 en macOS, con 2 omitidas. En Windows pasaron 487, con 19 omitidas y un fallo de la propia prueba, ya corregido: usaba comillas dobles en el nombre de una rama. Las 59 E2E pasaron en los tres. **Falta repetir Windows con la prueba corregida.**
+Con Git de verdad y repositorios temporales, en `uncommit.test.ts`, `revert.test.ts`, `clean.test.ts` y `undo.spec.ts`. El resultado se compara con el de Git sobre una copia del mismo repositorio. También con `reftable` y con SHA-256. [En la CI](https://github.com/Jackdaw16/trama/actions/runs/52164488344) pasaron las 507 de integración en Linux y 505 en macOS, con 2 omitidas. En Windows pasaron 487, con 19 omitidas y un fallo de la propia prueba, que usaba comillas dobles en el nombre de una rama. Corregida, [pasó en los tres](https://github.com/Jackdaw16/trama/actions/runs/53160406234).
 
 | | Qué se ha comprobado |
 | --- | --- |
@@ -64,6 +64,33 @@ Con Git de verdad y repositorios temporales, en `uncommit.test.ts`, `revert.test
 | Con conflictos | Se resuelve, se termina o se aborta. Lo decidido se guarda antes en un stash. Si un hook rechaza el commit, queda en curso. Una serie empezada con Git no se toca |
 | Limpiar | Solo lo que está entero en la referencia. Se quedan la activa, las protegidas, las abiertas en otro worktree y las que tienen allí un rebase o un bisect a medias. Los remotos, igual que estaban |
 | Cambios a la vez | Un commit ajeno, otra rama, otra preparación o una rama movida justo antes de escribir: no se hace nada y no queda ningún punto de sobra |
+
+## Git avanzado, de A6 a H3
+
+Con Git de verdad, en repositorios temporales y remotos locales; la parte que escribe, también con `reftable` y SHA-256. Qué hace y qué no cada punto está en [docs/HOJA-DE-RUTA.md](docs/HOJA-DE-RUTA.md).
+
+| | Pruebas | Lo que más importaba comprobar |
+| --- | --- | --- |
+| A6 y A7, ramas y tags | `tracking`, `tags`, `daily` | Cambiar el seguimiento no toca la rama remota. Un tag se elimina del servidor solo si sigue siendo el que se enseñó |
+| B, diagnóstico | `health`, `sequence`, `health.spec` | Ninguna comprobación escribe ni publica. Un bloqueo ajeno no se borra |
+| C, cambios selectivos | `copy`, `parts`, `parts.spec` | Mover un commit lo retira del origen solo cuando ya está en el destino. Apartar un archivo no arrastra lo preparado de otro |
+| D, investigación | `trace`, `trace.spec` | Traer una versión antigua guarda antes lo que hubiera sin confirmar |
+| E, carpetas y remotos | `workspace`, `space.spec` | Una carpeta no se retira con trabajo dentro. Una dirección con un token no se guarda |
+| F, ordenar commits | `rebase`, `series.spec` | Abortar devuelve la misma rama, también después de cerrar Trama. Dividir no cambia ningún archivo |
+| G, herramientas | `inside`, `inside.spec` | Una regresión conocida se encuentra sin mover la carpeta principal. Sin Git LFS todo lo demás sigue igual. Lo ignorado que Git borraría se enseña antes |
+| H, recuperar y contar | `operations`, `tell`, y sus E2E | Lo descartado vuelve tal cual, también tras `git gc`. Sin modelo se entiende un fallo, se ve la evidencia y se recupera lo anterior |
+
+**La primera ejecución en los tres sistemas** ([53193193270](https://github.com/Jackdaw16/trama/actions/runs/53193193270)), antes de corregir nada:
+
+| | Windows | macOS | Linux |
+| --- | --- | --- | --- |
+| Integración | 628 pasan, 22 omitidas, **1 falla** | 646 pasan, 2 omitidas, **3 fallan** | 651 pasan |
+| E2E | 88 pasan, **2 fallan** | 88 pasan, **2 fallan** | 90 pasan |
+| Paquete instalado y probado | Pasa | Pasa | Pasa |
+
+Qué eran y qué se ha cambiado está en [docs/DECISIONES.md](docs/DECISIONES.md#lo-que-encontraron-windows-y-macos). Se han reproducido en Linux antes de corregirlos: el de la ruta de Windows, con un enlace en lugar de barras, y los de la interfaz, reteniendo la respuesta, alargando la ruta o frenando la animación. El de la memoria de macOS, no. **Falta repetir la CI con los arreglos.**
+
+**Simulado en esta parte:** Maven y .NET, con guiones que contestan como los de verdad, salvo la salida de Maven sin red, que es real. El modelo local, con uno de mentira. Los servidores, con repositorios en el disco: un rechazo de GitHub o de Azure se reconoce por sus mensajes documentados, no por haberlos recibido. Git LFS es el de verdad.
 
 ## La IA local
 
@@ -108,7 +135,7 @@ Cada paquete se genera con su `.sha256`. No hay sumas en este documento: valen p
 
 ## Pendiente antes de llamarla estable
 
-1. **Un equipo real de cada sistema**, con la guía de [docs/PILOTO.md](docs/PILOTO.md): Windows 11 con su antivirus (en un equipo de prueba, Avast ha bloqueado dos veces la IA local de una versión anterior, y falta saber con qué detección), un Mac y Fedora con GNOME, Wayland y SELinux. La CI usa máquinas recién creadas, sin nada de eso. En el Mac, también con Intel.
+1. **La CI de esta versión en los tres sistemas**, y **un equipo real de cada uno**, con [la batería manual](docs/PRUEBAS-MANUALES.md) y la guía de [docs/PILOTO.md](docs/PILOTO.md): Windows 11 con su antivirus (en un equipo de prueba, Avast ha bloqueado dos veces la IA local de una versión anterior, y falta saber con qué detección), un Mac y Fedora con GNOME, Wayland y SELinux. La CI usa máquinas recién creadas, sin nada de eso. En el Mac, también con Intel.
 2. **Una PR de verdad** desde Trama, en un repositorio de pruebas acordado: normal, en borrador, encontrar la que ya existe y desde un fork. Hay que mirar cuenta, origen, destino, dirección devuelta y que no se duplique.
 3. **Tareas de verdad**, en un repositorio y un proyecto de Azure DevOps de pruebas acordados: leer, crear, comentar, asignar y cambiar de estado, y mirar en la web que queda una sola vez. En Windows, con Azure CLI instalado con su instalador.
 4. **Firmas de distribución:** Authenticode con sello de tiempo, Developer ID con notarización, y una clave OpenPGP propia para el RPM.
@@ -116,4 +143,6 @@ Cada paquete se genera con su `.sha256`. No hay sumas en este documento: valen p
 6. **«Mostrar en el Explorador»** y su equivalente en Finder y GNOME, que hay que mirar a mano, y cuánto tarda un lote grande en ir a la papelera en Windows.
 7. **API real de Anthropic.** El formato sigue la documentación; ninguna petición ha salido.
 8. **La IA local en un equipo con 4 GB** y en uno sin AVX2. La orden está en [docs/IA-LOCAL.md](docs/IA-LOCAL.md#un-equipo-con-4-gb).
-9. **Lector de pantalla.** Se han comprobado nombres, roles y teclado, no el uso con NVDA, VoiceOver u Orca.
+9. **El modelo de verdad con lo nuevo que se le pide:** explicar un fallo, resumir la actividad y proponer un conflicto. Los casos están en `npm run ia:evaluar`.
+10. **Maven y .NET de verdad** al buscar una regresión.
+11. **Lector de pantalla.** Se han comprobado nombres, roles y teclado, no el uso con NVDA, VoiceOver u Orca.

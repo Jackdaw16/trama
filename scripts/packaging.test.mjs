@@ -131,10 +131,18 @@ test('la CI no se lanza al abrir ni al subir, y elige qué probar según lo que 
     assert.deepEqual(change({ 'package.json': json('1.0.0', { dependencies: { a: '1' } }) }), [all, true])
     for (const file of ['src/main/index.ts', 'src/main/ai/local/engine.ts', 'native/a.cpp', 'packaging/trama.spec', '.github/workflows/ci.yml', 'algo-nuevo']) assert.deepEqual(change({ [file]: 'x' }), [all, true], file)
     assert.deepEqual(change({ 'src/main/git/a.ts': '2\n' }, { BORRADOR: 'true' }), ['', false])
-    // En main: lo que ya pasó en la PR no se repite; una fusión con novedades de por medio, un squash o un commit suelto, sí.
-    assert.deepEqual(ask({ GITHUB_EVENT_NAME: 'push' }), ['', false])
-    git('switch', '-q', '--detach', base); put('uno', '1'); git('add', '-A'); git('commit', '-qm', 'uno'); const one = git('rev-parse', 'HEAD'); git('switch', '-q', '--detach', base); put('dos', '1'); git('add', '-A'); git('commit', '-qm', 'dos')
-    assert.deepEqual(ask({ GITHUB_EVENT_NAME: 'push' }), ['Linux', false]); git('merge', '-q', '-m', 'fusión', one); assert.deepEqual(ask({ GITHUB_EVENT_NAME: 'push' }), ['Linux', false])
+    // En main: lo que ya pasó en la PR no se repite, tampoco aplastado en un commit ni si entre medias solo ha entrado documentación.
+    const push = () => ask({ GITHUB_EVENT_NAME: 'push' })
+    const add = (file, text, subject) => { put(file, text); git('add', '-A'); git('commit', '-qm', subject); return git('rev-parse', 'HEAD') }
+    assert.deepEqual(push(), ['', false])
+    git('switch', '-q', '--detach', base); const tested = add('src/main/git/a.ts', '2\n', 'probado')
+    const merged = (file, text) => { git('switch', '-q', '--detach', base); add(file, text, 'otra'); git('merge', '-q', '--no-ff', '-m', 'fusión', tested); return push() }
+    assert.deepEqual(merged('docs/guía.md', 'x'), ['', false]); assert.deepEqual(merged('src/renderer/src/App.tsx', 'x'), ['Linux', false])
+    const remote = join(dir, 'remoto'); git('init', '-q', '--bare', remote); git('remote', 'add', 'origin', remote); git('push', '-q', 'origin', `${tested}:refs/pull/7/head`)
+    const squashed = (subject, files) => { git('switch', '-q', '--detach', base); for (const [file, text] of Object.entries(files)) put(file, text); git('add', '-A'); git('commit', '-qm', subject); return push() }
+    assert.deepEqual(squashed('feat: algo (#7)', { 'src/main/git/a.ts': '2\n' }), ['', false]); assert.deepEqual(squashed('feat: algo (#7)', { 'src/main/git/a.ts': '2\n', 'README.md': 'x' }), ['', false])
+    // Si entra algo más, si esa PR no se puede mirar o si el commit no dice cuál era, se prueba.
+    for (const [subject, text] of [['feat: algo (#7)', '3\n'], ['feat: algo (#8)', '2\n'], ['feat: algo', '2\n'], ['feat: (#7) algo', '2\n'], ['feat: algo (#7;id)', '2\n']]) assert.deepEqual(squashed(subject, { 'src/main/git/a.ts': text }), ['Linux', false], subject)
     assert.deepEqual(ask({ GITHUB_EVENT_NAME: 'workflow_dispatch', ELEGIDOS: 'todos', EMPAQUETAR: 'true' }), [all, true]); assert.deepEqual(ask({ GITHUB_EVENT_NAME: 'workflow_dispatch', ELEGIDOS: 'windows', EMPAQUETAR: 'false' }), ['Windows,Windows E2E', false])
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })

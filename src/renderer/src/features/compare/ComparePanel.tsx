@@ -35,7 +35,7 @@ export function ComparePanel() {
   return (
     <section aria-label="Archivos de la comparación" className="flex h-full min-h-0 flex-col bg-panel">
       {list ? (
-        <FileList name="Archivos de la comparación" kept={`compare:${mode}:${data.target.oid}:${data.source.oid}`} files={list.files} open={compare.file} truncated={list.truncated} onOpen={(path) => openCompareFile(tab, path)} clashes={clashes} header={header}
+        <FileList name="Archivos de la comparación" kept={`compare:${mode}:${data.target.oid}:${data.source.oid}`} files={list.files} open={compare.file} truncated={list.truncated} rev={data.source.oid} onOpen={(path) => openCompareFile(tab, path)} clashes={clashes} header={header}
           empty={mode === 'contributes' ? 'No aporta cambios en archivos.' : 'Los dos estados son idénticos.'} />
       ) : <>{header}{compare.filesError && <p role="alert" className="p-4 text-pretty text-warn">{compare.filesError.message}</p>}</>}
       {data.sourceOnly.total > 0 && list && (

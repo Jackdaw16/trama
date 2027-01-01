@@ -1,12 +1,13 @@
-import { ArrowDownToLine, ArrowUpFromLine, Archive, BrushCleaning, CircleX, CloudDownload, FileDiff, FolderGit2, FolderOpen, GitBranch, GitBranchPlus, GitCommitHorizontal, GitCompareArrows, GitMerge, GitPullRequestArrow, History, LifeBuoy, ListTodo, Keyboard, LocateFixed, Moon, Pencil, RefreshCw, ScrollText, Search, Settings2, Tag, Undo, Undo2, X, type LucideIcon } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpFromLine, Archive, Boxes, BrushCleaning, CircleX, Cloud, CloudDownload, Crosshair, FileClock, Group, History as HistoryIcon, NotebookText, FileDiff, FileDown, FolderGit2, Footprints, FolderOpen, FolderTree, GitBranch, GitBranchPlus, GitCommitHorizontal, GitCompareArrows, GitMerge, GitPullRequestArrow, History, LifeBuoy, Link2, ListOrdered, ListTodo, Keyboard, LocateFixed, Moon, Pencil, RefreshCw, ScrollText, Search, Settings2, ShieldCheck, Split, Stethoscope, Tag, TextSearch, Undo, Undo2, UserRound, X, type LucideIcon } from 'lucide-react'
 import { Dialog as D } from 'radix-ui'
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { PENDING, pendingOf } from '@/lib/pending'
-import { cn, fuzzyScore, normalize, plural, shortOid, visibleName } from '@/lib/utils'
+import { ONGOING, PENDING, pendingOf, sequenceOf } from '@/lib/pending'
+import { cn, fuzzyScore, normalize, plural, shortOid, stashTitle, visibleName } from '@/lib/utils'
 import { activate, closeTab, fetchNow, openFile, openRecent, openRepository, pullNow, refresh, remoteReasons, setPreferences, show, switchBranch, writeBlock } from '@/state/app'
 import { headEnd, refEnd, startCompare } from '@/state/compare'
-import { revealCommit } from '@/state/history'
+import { pickedCommits, revealCommit } from '@/state/history'
 import { openMerge, openPr } from '@/state/integrate'
+import { openPatch } from '@/state/parts'
 import { selectTask } from '@/state/tasks'
 import { activeTab, closeShell, openDialog, openShell, useShell } from '@/state/store'
 
@@ -18,12 +19,14 @@ export function Palette() {
   const [query, setQuery] = useState('')
   const [cursor, setCursor] = useState(0)
   const list = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLInputElement>(null)
   // Mientras está abierta no se cambia de pestaña: todo lo que se elija es para este proyecto.
   const [tab] = useState(activeTab)
   const [snapshot] = useState(() => tab?.state.snapshot ?? null)
   const [commits] = useState(() => tab?.history.getState().rows ?? [])
   // El que se está mirando. Fuera del historial no hay ninguno elegido, aunque quede marcado de antes.
   const [selected] = useState(() => (tab?.state.view === 'history' ? tab.history.getState().selected : null))
+  const [some] = useState(() => (tab?.state.view === 'history' ? pickedCommits(tab) : []))
   const boot = useShell((s) => s.boot)!
   const tabs = useShell((s) => s.tabs)
   const deferred = useDeferredValue(query.trim())
@@ -50,6 +53,8 @@ export function Palette() {
       const mine = here?.kind === 'branch' ? here : null
       const pending = pendingOf(snapshot.operation)
       if (pending) add({ key: 'abort', icon: CircleX, group: g, label: `${PENDING[pending].abort}…`, search: 'cancelar merge revert', run: () => openDialog(tab, { kind: 'abort' }) })
+      const sequence = sequenceOf(snapshot.operation)
+      if (sequence) add({ key: 'abort', icon: CircleX, group: g, label: `${ONGOING[sequence].abort}…`, search: 'cancelar rebase cherry-pick revert abort', run: () => openDialog(tab, { kind: 'sequence', action: 'abort' }) })
       add({ key: 'merge', icon: GitMerge, group: g, label: 'Fusionar ramas…', search: 'merge integrar', disabled: snapshot.blocked ?? single, run: () => openDialog(tab, { kind: 'pick', other: null, goal: 'merge' }) })
       add({ key: 'pr', icon: GitPullRequestArrow, group: g, label: 'Crear PR en GitHub…', search: 'pull request', disabled: offline ?? single, run: () => openDialog(tab, { kind: 'pick', other: mine, goal: 'pr' }) })
       // Con la rama escrita, el destino que falta es la activa.
@@ -63,10 +68,40 @@ export function Palette() {
       add({ key: 'amend', icon: Pencil, group: g, label: 'Corregir el último commit…', search: 'amend enmendar mensaje cambiar', disabled: snapshot.blocked ?? (snapshot.head.kind !== 'branch' ? 'No hay una rama con commits' : null), run: () => openDialog(tab, { kind: 'amend' }) })
       add({ key: 'uncommit', icon: Undo, group: g, label: 'Deshacer el último commit…', search: 'reset soft mixed quitar uncommit volver atras', disabled: snapshot.blocked ?? (snapshot.head.kind !== 'branch' ? 'No hay una rama con commits' : null), run: () => openDialog(tab, { kind: 'uncommit' }) })
       const chosen = snapshot.head.kind === 'branch' ? (selected ?? snapshot.head.oid) : null
+      add({ key: 'rebase', icon: ListOrdered, group: g, label: 'Ordenar mis commits…', search: 'rebase interactivo squash fixup unir dividir reordenar split reword mensaje historia', disabled: snapshot.blocked ?? (snapshot.head.kind !== 'branch' ? 'No hay una rama con commits' : null), run: () => openDialog(tab, { kind: 'rebase' }) })
+      if (mine && !snapshot.blocked) for (const b of [...snapshot.branches, ...snapshot.remoteBranches]) { const end = refEnd(b.ref); if (end.end !== mine.end) add({ key: `o-${b.ref}`, quiet: true, icon: ListOrdered, group: 'Rebase', label: `Rehacer ${mine.label} encima de ${end.label}`, detail: 'revisar', search: 'rebase', run: () => openDialog(tab, { kind: 'rebase', onto: b.ref, label: end.label }) }) }
       add({ key: 'revert', icon: Undo2, group: g, label: chosen && selected ? `Revertir ${shortOid(chosen)}…` : 'Revertir el último commit…', search: 'revert commit inverso deshacer publicado', disabled: snapshot.blocked ?? (chosen ? null : 'No hay una rama con commits'), run: () => { if (chosen) openDialog(tab, { kind: 'revert', oid: chosen }) } })
       add({ key: 'clean', icon: BrushCleaning, group: g, label: 'Limpiar ramas…', search: 'borrar eliminar ramas fusionadas delete branch', disabled: snapshot.blocked ?? (snapshot.branches.length < 2 ? 'Solo hay una rama local' : null), run: () => openDialog(tab, { kind: 'clean' }) })
+      const at = snapshot.head.kind === 'unborn' ? null : (selected ?? snapshot.head.oid)
+      add({ key: 'tag', icon: Tag, group: g, label: at && selected ? `Crear tag en ${shortOid(at)}…` : 'Crear tag…', search: 'etiqueta version release', disabled: snapshot.blocked ?? (at ? null : 'Falta el primer commit'), run: () => { if (at) openDialog(tab, { kind: 'new-tag', oid: at, label: shortOid(at) }) } })
+      add({ key: 'tags', icon: Tag, group: g, label: 'Gestionar tags…', search: 'etiquetas publicar eliminar traer remoto', run: () => openDialog(tab, { kind: 'tags' }) })
+      if (mine) add({ key: 'rename', icon: Pencil, group: g, label: `Renombrar ${mine.label}…`, search: 'cambiar nombre rama rename', disabled: snapshot.blocked, run: () => openDialog(tab, { kind: 'rename', branch: mine.end }) })
+      if (mine) add({ key: 'tracking', icon: Link2, group: g, label: `Seguimiento de ${mine.label}…`, search: 'upstream rama remota seguir set-upstream', disabled: snapshot.blocked ?? offline, run: () => openDialog(tab, { kind: 'tracking', branch: mine.end }) })
+      add({ key: 'health', icon: Stethoscope, group: g, label: 'Diagnóstico…', search: 'problemas errores bloqueo index.lock conexion ssh fsck integridad referencia rota salud', run: () => openDialog(tab, { kind: 'health' }) })
+      add({ key: 'groups', icon: Group, group: g, label: '¿Es un solo cambio?…', search: 'separar dividir inconexos mezclados grupos', disabled: snapshot.counts.paths === 0 ? 'No hay cambios' : null, run: () => openDialog(tab, { kind: 'groups' }) })
+      add({ key: 'operations', icon: HistoryIcon, group: g, label: 'Historial de operaciones…', search: 'deshacer volver atras recuperar descartado que he hecho', run: () => openDialog(tab, { kind: 'operations' }) })
+      add({ key: 'moves', icon: Footprints, group: g, label: 'Movimientos…', search: 'reflog registro recuperar rama borrada commit perdido', run: () => openDialog(tab, { kind: 'moves' }) })
       add({ key: 'recovery', icon: LifeBuoy, group: g, label: 'Puntos de recuperación…', search: 'respaldo deshacer version anterior amend', run: () => openDialog(tab, { kind: 'recovery' }) })
-      add({ key: 'stash', icon: Archive, group: g, label: 'Guardar en un stash', search: 'apartar cambios', disabled: writeBlock(snapshot) ?? (snapshot.counts.staged + snapshot.counts.unstaged === 0 ? 'No hay cambios en archivos con seguimiento' : null), run: () => openDialog(tab, { kind: 'stash' }) })
+      add({ key: 'stash', icon: Archive, group: g, label: 'Guardar en un stash', search: 'apartar cambios', disabled: writeBlock(snapshot) ?? (snapshot.files.length === 0 ? 'No hay cambios' : null), run: () => openDialog(tab, { kind: 'stash' }) })
+      for (const s of snapshot.stashes) add({ key: `s-${s.oid}`, quiet: true, icon: Archive, group: 'Stashes', label: stashTitle(s.title), detail: 'ver y aplicar', search: 'stash recuperar', run: () => openDialog(tab, { kind: 'apply-stash', oid: s.oid, title: s.title }) })
+      const born = snapshot.head.kind === 'unborn' ? 'Falta el primer commit' : null
+      add({ key: 'activity', icon: NotebookText, group: g, label: 'Resumir mi actividad…', search: 'daily semana que he hecho trabajo dias', disabled: born, run: () => openDialog(tab, { kind: 'digest', mode: 'activity' }) })
+      add({ key: 'digest', icon: NotebookText, group: g, label: 'Resumir lo que aporta una rama…', search: 'comparar ramas resumen', disabled: born, run: () => openDialog(tab, { kind: 'digest', mode: 'compare' }) })
+      add({ key: 'changelog', icon: NotebookText, group: g, label: 'Notas de una versión…', search: 'changelog release cambios entre tags', disabled: born, run: () => openDialog(tab, { kind: 'digest', mode: 'changelog' }) })
+      add({ key: 'search', icon: TextSearch, group: g, label: 'Buscar en todo el historial…', search: 'log grep pickaxe contenido autor fecha mensaje commit', disabled: born, run: () => openDialog(tab, { kind: 'search' }) })
+      add({ key: 'file-log', icon: FileClock, group: g, label: 'Historial de un archivo…', search: 'blame autoria lineas quien escribio version anterior recuperar follow', disabled: born, run: () => openDialog(tab, { kind: 'pick-file' }) })
+      add({ key: 'worktrees', icon: FolderTree, group: g, label: 'Carpetas de este repositorio…', search: 'worktree worktrees otra carpeta agente paralelo', run: () => openDialog(tab, { kind: 'worktrees' }) })
+      add({ key: 'worktree-new', icon: FolderTree, group: g, label: 'Abrir una rama en otra carpeta…', search: 'worktree add nueva carpeta', disabled: born, run: () => openDialog(tab, { kind: 'worktree-new', start: null, label: null }) })
+      add({ key: 'remotes', icon: Cloud, group: g, label: 'Remotos…', search: 'origin upstream añadir direccion url retirar renombrar prune limpiar', run: () => openDialog(tab, { kind: 'remotes' }) })
+      add({ key: 'sync', icon: Split, group: g, label: 'Qué llega y qué sale…', search: 'sincronizar divergencia pull rebase merge entrantes salientes', disabled: snapshot.upstream ? null : 'La rama no sigue a ninguna remota', run: () => openDialog(tab, { kind: 'sync' }) })
+      add({ key: 'guards', icon: ShieldCheck, group: g, label: 'Ramas protegidas…', search: 'proteger proteccion patron release', run: () => openDialog(tab, { kind: 'guards' }) })
+      add({ key: 'identity', icon: UserRound, group: g, label: 'Identidad y firma…', search: 'autor correo email nombre perfil personal trabajo gpg ssh firmar user', run: () => openDialog(tab, { kind: 'identity' }) })
+      add({ key: 'bisect', icon: Crosshair, group: g, label: 'Buscar dónde se rompió…', search: 'bisect regresion culpable pruebas maven dotnet test fallo', disabled: born, run: () => openDialog(tab, { kind: 'bisect' }) })
+      add({ key: 'submodules', icon: Boxes, group: g, label: 'Submódulos…', search: 'submodule submodulos init update dentro', disabled: born, run: () => openDialog(tab, { kind: 'inside', view: 'submodules' }) })
+      add({ key: 'lfs', icon: Boxes, group: g, label: 'Archivos grandes (Git LFS)…', search: 'lfs punteros descargar binarios', disabled: born, run: () => openDialog(tab, { kind: 'inside', view: 'lfs' }) })
+      add({ key: 'folders', icon: Boxes, group: g, label: 'Carpetas en el disco…', search: 'sparse checkout monorepo arbol completo parcial', disabled: born, run: () => openDialog(tab, { kind: 'inside', view: 'folders' }) })
+      add({ key: 'patch', icon: FileDown, group: g, label: 'Aplicar un parche…', search: 'patch importar apply diff', disabled: snapshot.blocked, run: () => void openPatch(tab) })
+      add({ key: 'copy', icon: GitBranchPlus, group: g, label: some.length > 1 ? `Llevar ${some.length} commits a otra rama…` : at ? `Llevar ${shortOid(some[0] ?? at)} a otra rama…` : 'Llevar commits a otra rama…', search: 'cherry-pick copiar mover', disabled: snapshot.blocked ?? (at ? null : 'Falta el primer commit'), run: () => { if (at) openDialog(tab, { kind: 'copy', oids: some.length > 0 ? some : [at] }) } })
       add({ key: 'fetch', icon: CloudDownload, group: g, label: 'Fetch', search: 'consultar remoto', disabled: reasons.fetch, run: () => void fetchNow(tab) })
       add({ key: 'pull', icon: ArrowDownToLine, group: g, label: 'Pull', search: 'traer avanzar ff fast forward', disabled: reasons.pull, run: () => void pullNow(tab) })
       add({ key: 'push', icon: ArrowUpFromLine, group: g, label: 'Push', search: 'publicar enviar', disabled: reasons.push, run: () => openDialog(tab, { kind: 'push' }) })
@@ -84,7 +119,7 @@ export function Palette() {
     add({ key: 'shortcuts', icon: Keyboard, group: g, label: 'Atajos de teclado', run: () => openShell({ kind: 'shortcuts' }) })
     for (const r of boot.recents) if (!tabs.some((t) => t.path === r.path)) add({ key: r.id, icon: FolderGit2, group: 'Repositorios recientes', label: r.name, detail: r.path, run: () => void openRecent(r.id) })
     return out
-  }, [tab, snapshot, tabs, boot, selected])
+  }, [tab, snapshot, tabs, boot, selected, some])
 
   const search = useCallback((text: string): Entry[] => {
     if (text === '') return base.filter((e, i) => !e.quiet && (e.group !== 'Cambiar de rama' || i < 6))
@@ -119,17 +154,18 @@ export function Palette() {
     <D.Root open onOpenChange={(o) => { if (!o) closeShell() }}>
       <D.Portal>
         <D.Overlay className="fade fixed inset-0 z-40 bg-[#05070a80] light:bg-[#1a2a3a40]" />
-        <D.Content aria-describedby={undefined} className="pop fixed top-[12vh] left-1/2 z-40 flex max-h-[62vh] w-[min(620px,calc(100vw-48px))] -translate-x-1/2 flex-col overflow-hidden rounded-lg border border-line-strong bg-raised shadow-pop">
+        <D.Content aria-describedby={undefined} onOpenAutoFocus={(e) => { e.preventDefault(); input.current?.focus() }} className="pop fixed top-[12vh] left-1/2 z-40 flex max-h-[62vh] w-[min(620px,calc(100vw-48px))] -translate-x-1/2 flex-col overflow-hidden rounded-lg border border-line-strong bg-raised shadow-pop">
           <D.Title className="sr-only">Buscar o hacer</D.Title>
           <div className="flex h-12 shrink-0 items-center gap-3 border-b px-4">
             <Search size={16} className="text-fg-3" aria-hidden />
-            <input autoFocus value={query} onChange={(e) => { setQuery(e.target.value); setCursor(0) }} role="combobox" aria-expanded aria-controls="palette" aria-activedescendant={results[at] ? `p-${at}` : undefined} aria-label="Buscar o hacer" placeholder="Rama, archivo, commit o acción" spellCheck={false}
+            <input ref={input} value={query} onChange={(e) => { setQuery(e.target.value); setCursor(0) }} role="combobox" aria-expanded aria-controls="palette" aria-activedescendant={results[at] ? `p-${at}` : undefined} aria-label="Buscar o hacer" placeholder="Rama, archivo, commit o acción" spellCheck={false}
               onKeyDown={(e) => {
                 if (e.key === 'ArrowDown') { e.preventDefault(); setCursor((at + 1) % Math.max(1, results.length)) } else if (e.key === 'ArrowUp') { e.preventDefault(); setCursor((at - 1 + results.length) % Math.max(1, results.length)) } else if (e.key === 'Enter') { e.preventDefault(); choose(current()) }
               }} className="min-w-0 flex-1 bg-transparent text-[15px] outline-none" />
           </div>
-          <div ref={list} id="palette" role="listbox" aria-label="Resultados" className="min-h-0 overflow-y-auto p-1.5">
-            {results.length === 0 && <p className="px-3 py-4 text-fg-3">Nada coincide con «{query}».</p>}
+          {/* Una lista sin opciones no es una lista para quien la oye: el aviso va fuera. */}
+          {results.length === 0 && <p role="status" className="px-4.5 py-5.5 text-fg-3">Nada coincide con «{query}».</p>}
+          <div ref={list} id="palette" role="listbox" aria-label="Resultados" hidden={results.length === 0} className="min-h-0 overflow-y-auto p-1.5">
             {results.map((e, i) => (
               <div key={e.key}>
                 {results[i - 1]?.group !== e.group && <div aria-hidden className="px-2.5 pt-2 pb-1 text-[12px] text-fg-3">{e.group}</div>}

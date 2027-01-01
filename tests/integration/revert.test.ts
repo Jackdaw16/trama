@@ -113,9 +113,9 @@ describe('revertir un commit', () => {
     expect((await failure(revert(s, malo))).message).toContain('termínala o abórtala'); expect(box.head(d)).toBe(head); expect(s.snapshot).toMatchObject({ operation: 'revert', counts: { conflicts: 0 } })
     await s.finishPending(ctx(s), 'revertido'); expect(box.read(d, 'f.txt')).toBe('a\nresuelto\nz\n'); expect(log(d, '%P')).toBe(head)
   })
-  it('una serie de reversiones empezada con Git se deja a Git: abortarla borraría lo que ya hizo', async () => {
+  it('una serie de reversiones no es una reversión suelta: terminarla o abortarla afecta a lo que ya hizo', async () => {
     const { d, malo } = clash(); box.git(d, 'commit', '-q', '--allow-empty', '-m', 'x'); box.put(d, 'h.txt', 'h\n'); const extra = box.commitAll(d, 'otro archivo'); expect(box.tryGit(d, 'revert', '--no-edit', extra, malo).code).toBe(1); const head = box.head(d)
-    const s = await box.open(d); expect(s.snapshot.operation).toBe('sequencer'); expect(s.snapshot.blocked).toContain('con Git'); expect((await failure(s.planAbort(ctx(s)))).code).toBe('NOT_FOUND'); expect((await failure(s.finishPending(ctx(s), 'x'))).code).toBe('NOT_FOUND'); expect(box.head(d)).toBe(head)
+    const s = await box.open(d); expect(s.snapshot.operation).toBe('sequencer'); expect(s.snapshot.blocked).toContain('serie de reversiones'); expect((await failure(s.planAbort(ctx(s)))).code).toBe('NOT_FOUND'); expect((await failure(s.finishPending(ctx(s), 'x'))).code).toBe('NOT_FOUND'); expect(box.head(d)).toBe(head)
   })
   it.each([['reftable', ['--ref-format=reftable']], ['sha256', ['--object-format=sha256']]])('también con %s: limpia, con conflictos y abortada', async (_, flags) => {
     const a = repo('limpia', flags); const s = await box.open(a.d); expect((await revert(s, a.malo)).status).toBe('reverted'); expect(box.git(a.d, 'status', '--porcelain')).toBe('')

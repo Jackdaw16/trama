@@ -1,7 +1,7 @@
 {
   "name": "trama",
   "productName": "Trama",
-  "version": "1.3.0-rc.1",
+  "version": "2.0.0-rc.1",
   "private": true,
   "type": "module",
   "description": "Cliente Git de escritorio para Windows, macOS y Linux que usa el Git del equipo",
@@ -25,6 +25,7 @@
     "bench": "npm run build && node scripts/bench.ts",
     "demo": "node scripts/demo.mjs",
     "demo:taller": "node scripts/demo-taller.mjs",
+    "demo:pruebas": "node scripts/demo-pruebas.mjs",
     "dist:win": "npm run typecheck && npm run build && npm run licenses && npm run ia:preparar && node scripts/dist-win.mjs",
     "dist:dir": "npm run build && npm run ia:preparar && electron-builder --dir --publish never",
     "test:humo": "electron-vite build && node scripts/smoke-packaged.mjs --compilada",

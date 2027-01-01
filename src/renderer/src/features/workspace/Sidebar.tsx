@@ -2,20 +2,22 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import { Archive, BrushCleaning, ChevronRight, Cloud, Eye, Folder, FolderOpen, GitBranch, Plus, Search, Tag, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, type KeyboardEvent } from 'react'
 import { Button } from '@/components/ui/button'
-import { ContextContent, ContextItem, ContextLabel, ContextMenu, ContextSeparator, ContextTrigger, Tip } from '@/components/ui/overlays'
+import { ContextContent, ContextItem, ContextLabel, ContextMenu, ContextMore, ContextSeparator, ContextTrigger, Tip } from '@/components/ui/overlays'
 import { useKept, useKeptScroll } from '@/lib/hooks'
 import { cn, formatNumber, formatWhen, fuzzyScore, stashTitle } from '@/lib/utils'
 import { copyText, setPreferences, switchBranch, writeBlock } from '@/state/app'
 import { headEnd, refEnd, startCompare } from '@/state/compare'
 import { openMerge, openPr, suggested } from '@/state/integrate'
 import { revealCommit } from '@/state/history'
+import { askDropStash } from '@/state/parts'
+import { openBranchFolder } from '@/state/space'
 import { notify, openDialog, useHistory, useRepoTab, useShell, useSnapshot, useTab, type End } from '@/state/store'
 import type { RepoSnapshot } from '../../../../shared/types'
 import { useRefDrag, useRefDrop, useSpring } from '../compare/drag'
 import { SPACIOUS, treeRows } from './tree'
 
 type Section = 'branches' | 'remotes' | 'tags' | 'stashes'
-interface Item { type: 'item'; key: string; section: Section; name: string; /** Último tramo del nombre, en el árbol. */ label?: string; depth?: number; group?: string; oid: string; ref?: string; current?: boolean; meta?: string | undefined; stash?: { title: string; time: number; hasUntracked: boolean } }
+interface Item { type: 'item'; key: string; section: Section; name: string; /** Último tramo del nombre, en el árbol. */ label?: string; depth?: number; group?: string; oid: string; ref?: string; current?: boolean; meta?: string | undefined; guard?: string | undefined; /** Abierta en otra carpeta. */ elsewhere?: boolean | undefined; stash?: { title: string; time: number; hasUntracked: boolean } }
 /** `fold` es la clave con la que se recuerda: el espacio (`l:` o `r:<remoto>:`) y la ruta de la carpeta. */
 interface FolderRow { type: 'folder'; key: string; fold: string; label: string; title: string; depth: number; count: number; open: boolean; remote?: boolean }
 type Row = { type: 'header'; key: string; section: Section; label: string; count: number; total: number } | { type: 'remote'; key: string; name: string } | FolderRow | Item
@@ -56,9 +58,11 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       return !closed.has(section) || query !== ''
     }
     const branches = [...snapshot.branches].sort((a, b) => Number(b.ref === head) - Number(a.ref === head) || a.name.localeCompare(b.name, 'es'))
+    const twins = new Set(snapshot.remoteBranches.map((b) => b.name))
     const locals = branches.filter((b) => match(b.name)).map((b): Item => ({
-      type: 'item', key: b.ref, ref: b.ref, section: 'branches', name: b.name, oid: b.oid, current: b.ref === head,
-      meta: b.busyWorktree ? 'otro worktree' : b.upstreamGone ? 'remota borrada' : undefined
+      type: 'item', key: b.ref, ref: b.ref, section: 'branches', name: b.name, oid: b.oid, current: b.ref === head, guard: b.guard, elsewhere: b.busyWorktree,
+      // Sin remota no es un problema. Que exista una con su nombre y no la siga, sí: Pull y Push no harían lo que se espera.
+      meta: b.busyWorktree ? 'otro worktree' : b.upstreamGone ? 'remota borrada' : !b.upstream && twins.has(b.name) ? 'sin seguir' : undefined
     }))
     const remotes = [...snapshot.remoteBranches].sort((a, b) => a.remote.localeCompare(b.remote) || a.name.localeCompare(b.name, 'es'))
     const distant = remotes.filter((b) => match(`${b.remote}/${b.name}`)).map((b): Item => ({ type: 'item', key: b.ref, ref: b.ref, section: 'remotes', group: b.remote, name: b.name, oid: b.oid }))
@@ -171,7 +175,7 @@ function CompareHint() {
 function Header({ row, open, onToggle, snapshot }: { row: Extract<Row, { type: 'header' }>; open: boolean; onToggle: () => void; snapshot: RepoSnapshot }) {
   const tab = useRepoTab()
   const spring = useSpring(open, onToggle)
-  const add = row.section === 'branches' && snapshot.head.kind !== 'unborn' ? { label: 'Crear rama', run: () => openDialog(tab, { kind: 'branch', start: null, label: null }) } : null
+  const add = row.section === 'branches' && snapshot.head.kind !== 'unborn' ? { label: 'Crear rama', run: () => openDialog(tab, { kind: 'branch', start: null, label: null }) } : row.section === 'tags' ? { label: 'Gestionar tags', run: () => openDialog(tab, { kind: 'tags' }) } : row.section === 'remotes' ? { label: 'Gestionar remotos', run: () => openDialog(tab, { kind: 'remotes' }) } : null
   return (
     <div className="flex h-full items-center">
       <button type="button" data-nav={row.key} {...spring} onClick={onToggle} aria-expanded={open} className="flex h-6.5 min-w-0 flex-1 items-center gap-1 rounded-sm px-1 text-[12px] font-semibold text-fg-2 hover:text-fg">
@@ -179,7 +183,7 @@ function Header({ row, open, onToggle, snapshot }: { row: Extract<Row, { type: '
         <span className="ml-1 font-normal text-fg-3">{row.count === row.total ? formatNumber(row.total) : `${row.count} de ${formatNumber(row.total)}`}</span>
       </button>
       {row.section === 'branches' && snapshot.branches.length > 1 && <Tip content="Limpiar ramas"><Button variant="ghost" size="icon-sm" aria-label="Limpiar ramas" onClick={() => openDialog(tab, { kind: 'clean' })}><BrushCleaning size={14} /></Button></Tip>}
-      {add && <Tip content={add.label}><Button variant="ghost" size="icon-sm" aria-label={add.label} onClick={add.run}><Plus size={14} /></Button></Tip>}
+      {add && <Tip content={add.label}><Button variant="ghost" size="icon-sm" aria-label={add.label} onClick={add.run}>{row.section === 'tags' ? <Tag size={13} /> : row.section === 'remotes' ? <Cloud size={13} /> : <Plus size={14} />}</Button></Tip>}
     </div>
   )
 }
@@ -203,7 +207,7 @@ function RefItem({ item, snapshot, onLocate }: { item: Item; snapshot: RepoSnaps
   return (
     <ContextMenu>
       <ContextTrigger asChild>
-        <button type="button" data-nav={item.key} title={title} style={item.depth === undefined ? undefined : { paddingLeft: 24 + item.depth * 14 }} {...drag} {...drop.props} onClick={onLocate} onDoubleClick={() => { if (local && !item.current && !blocked && !dirty) void switchBranch(tab, item.ref!) }}
+        <button type="button" data-nav={item.key} title={item.guard ? `${title}\n${item.guard[0]!.toUpperCase()}${item.guard.slice(1)}` : title} style={item.depth === undefined ? undefined : { paddingLeft: 24 + item.depth * 14 }} {...drag} {...drop.props} onClick={onLocate} onDoubleClick={() => { if (local && !item.current && !blocked && !dirty) void switchBranch(tab, item.ref!) }}
           data-selected={watching} className={cn('row-item h-full w-full gap-2 pr-2 text-left', item.section === 'remotes' ? 'pl-10' : 'pl-5.5', drop.over && 'drop-target')} {...(item.current ? { 'aria-current': 'true' as const } : {})}>
           {item.current ? <HeadMark /> : <Icon size={13} className="shrink-0 text-fg-3" aria-hidden />}
           <span className={cn('min-w-0 flex-1 truncate', item.current && 'font-semibold text-accent')}>{item.stash ? stashTitle(item.stash.title) : (item.label ?? item.name) === title ? title : <><span className="sr-only">{title}</span><span aria-hidden>{item.label ?? item.name}</span></>}</span>
@@ -217,7 +221,7 @@ function RefItem({ item, snapshot, onLocate }: { item: Item; snapshot: RepoSnaps
       <ContextContent>
         <ContextLabel>{item.stash ? stashTitle(item.name) : title}</ContextLabel>
         {item.stash ? (
-          <ContextItem disabled={blocked !== null || dirty || item.stash.hasUntracked} onSelect={onLocate}>Aplicar stash…</ContextItem>
+          <><ContextItem onSelect={onLocate}>Ver y aplicar…</ContextItem><ContextItem disabled={blocked !== null} onSelect={() => askDropStash(tab, item.oid, stashTitle(item.name))}>Eliminar de la lista…</ContextItem><ContextSeparator /></>
         ) : (
           <>
             {local && <ContextItem disabled={item.current || busy || blocked !== null || dirty} onSelect={() => void switchBranch(tab, item.ref!)}>Cambiar a esta rama{dirty && !item.current && <span className="ml-auto pl-3 text-[11px]">árbol con cambios</span>}</ContextItem>}
@@ -227,7 +231,16 @@ function RefItem({ item, snapshot, onLocate }: { item: Item; snapshot: RepoSnaps
             <CompareItems end={end!} />
             <ContextSeparator />
             <ContextItem disabled={blocked !== null && writeBlock(snapshot) !== null} onSelect={() => openDialog(tab, { kind: 'branch', start: item.oid, label: item.name })}>Crear rama desde aquí…</ContextItem>
+            {local && <ContextItem disabled={blocked !== null} onSelect={() => openDialog(tab, { kind: 'rename', branch: item.ref! })}>Renombrar…</ContextItem>}
+            {local && <ContextItem disabled={blocked !== null || snapshot.remotes.length === 0} onSelect={() => openDialog(tab, { kind: 'tracking', branch: item.ref! })}>Elegir a qué rama remota sigue…</ContextItem>}
             {local && <ContextItem disabled={item.current || blocked !== null} onSelect={() => openDialog(tab, { kind: 'clean', pick: item.ref! })}>Borrar esta rama…</ContextItem>}
+            {item.section === 'tags' && <ContextItem onSelect={() => openDialog(tab, { kind: 'tags', pick: item.name })}>Ver, publicar o eliminar…</ContextItem>}
+            <ContextMore>
+              {(local || item.section === 'remotes') && !item.current && snapshot.head.kind === 'branch' && <ContextItem disabled={blocked !== null} onSelect={() => openDialog(tab, { kind: 'rebase', onto: item.ref!, label: title })}>Rehacer {snapshot.head.branch} encima…</ContextItem>}
+              {item.elsewhere ? <ContextItem onSelect={() => void openBranchFolder(tab, item.ref!)}>Ir a la carpeta donde está abierta</ContextItem> : <ContextItem onSelect={() => openDialog(tab, { kind: 'worktree-new', start: local ? item.ref! : item.oid, label: local ? null : item.group ? `${item.group}/${item.name}` : item.name })}>Abrir en otra carpeta…</ContextItem>}
+              {local && <ContextItem onSelect={() => openDialog(tab, { kind: 'guards', ...(item.guard ? {} : { name: item.name }) })}>{item.guard ? 'Por qué está protegida…' : 'Proteger esta rama…'}</ContextItem>}
+              {item.section === 'remotes' && <ContextItem onSelect={() => openDialog(tab, { kind: 'remotes', ...(item.group ? { pick: item.group } : {}) })}>Gestionar el remoto…</ContextItem>}
+            </ContextMore>
           </>
         )}
         {!item.stash && <ContextItem onSelect={() => void copyText(tab, item.name, 'Nombre')}>Copiar nombre</ContextItem>}

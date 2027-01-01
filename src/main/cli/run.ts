@@ -7,7 +7,8 @@ import { AppError } from '../git/app-error'
  * Lanza una herramienta del proveedor, `gh` o `az`. Siempre un ejecutable con ruta absoluta y los argumentos en lista,
  * sin intérprete, en un directorio neutro, con límite de tiempo y de tamaño.
  */
-export interface Launcher { file: string; prefix?: string[]; env?: Record<string, string> }
+/** `verbatim`: la línea ya va montada para cmd.exe y Node no debe entrecomillarla otra vez. */
+export interface Launcher { file: string; prefix?: string[]; env?: Record<string, string>; verbatim?: boolean }
 export interface ToolOutput { code: number; stdout: string; stderr: string }
 export interface ToolRequest {
   launcher: Launcher
@@ -21,7 +22,7 @@ export interface ToolRequest {
   timeout: number
   signal?: AbortSignal | undefined
   onRecord?: ((record: Omit<OperationRecord, 'id'>) => void) | undefined
-  words: { slow: string; big: string; missing: string; code: 'GH_MISSING' | 'AZ_MISSING' }
+  words: { slow: string; big: string; missing: string; code: 'GH_MISSING' | 'AZ_MISSING' | 'TOOL_MISSING' }
 }
 const MAX = 32 * 1024 * 1024
 
@@ -42,7 +43,7 @@ export function runTool(r: ToolRequest): Promise<ToolOutput> {
   return new Promise((resolve, reject) => {
     if (r.signal?.aborted) { reject(new AppError('CANCELLED', 'Operación cancelada.')); return }
     const child = spawn(r.launcher.file, [...(r.launcher.prefix ?? []), ...r.args], {
-      cwd: r.cwd, env: { ...r.env, ...r.launcher.env }, shell: false, windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe']
+      cwd: r.cwd, env: { ...r.env, ...r.launcher.env }, shell: false, windowsHide: true, windowsVerbatimArguments: r.launcher.verbatim === true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe']
     })
     const chunks: Buffer[] = []
     const errors: Buffer[] = []
