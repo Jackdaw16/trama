@@ -310,6 +310,7 @@ const Row = memo(function Row({ tab, row, geometry, chips, top, position, total,
         <ContextItem disabled={blocked} onSelect={() => openDialog(tab, { kind: 'rebase', from: row.oid })}>Ordenar, unir o dividir…</ContextItem>
         <ContextMore>
           <ContextItem onSelect={() => void exportCommits(tab, [row.oid])}>Exportar como parche…</ContextItem>
+          {!isHead && <ContextItem onSelect={() => openDialog(tab, { kind: 'bisect', good: row.oid })}>Aquí funcionaba: buscar dónde se rompió…</ContextItem>}
           <ContextItem onSelect={() => openDialog(tab, { kind: 'worktree-new', start: row.oid, label: `El commit ${shortOid(row.oid)}` })}>Abrir en otra carpeta…</ContextItem>
           <ContextItem onSelect={() => { selectCommit(tab, row.oid); tab.history.setState({ follow: true }) }}>Seguir el hilo</ContextItem>
           <ContextItem onSelect={() => void copyText(tab, row.subject, 'Asunto')}>Copiar asunto</ContextItem>

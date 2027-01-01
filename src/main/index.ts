@@ -111,7 +111,7 @@ async function start(): Promise<void> {
     policy = { allowLocal: true }
     allowProtocol = 'file'
   }
-  const workspace = new Workspace({ store, env: process.env, neutralDir, policy, ...(allowProtocol ? { allowProtocol } : {}), aiTransport, localModel, openExternal, ...(github ? { github } : {}), ...(azure ? { azure } : {}), taskCacheDir: join(userData, 'tareas'), recovery: new RecoveryLog(userData), emit })
+  const workspace = new Workspace({ store, env: process.env, neutralDir, policy, ...(allowProtocol ? { allowProtocol } : {}), aiTransport, localModel, openExternal, ...(github ? { github } : {}), ...(azure ? { azure } : {}), workDir: join(userData, 'busquedas'), taskCacheDir: join(userData, 'tareas'), recovery: new RecoveryLog(userData), emit })
   const located = workspace.locate()
 
   const handlers = createHandlers(workspace, store, {

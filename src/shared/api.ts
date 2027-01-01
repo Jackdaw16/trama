@@ -59,6 +59,7 @@ const identityFields = { name: text(200), email: text(320), sign: z.boolean().nu
 const worktreeStart = z.discriminatedUnion('kind', [z.strictObject({ kind: z.literal('branch'), ref }), z.strictObject({ kind: z.literal('new'), name: text(250), start: end }), z.strictObject({ kind: z.literal('detached'), start: end })])
 const hunkList = z.array(z.number().int().nonnegative()).max(100_000)
 const rebaseSteps = z.array(z.strictObject({ oid, message: text(50_000).nullable(), absorb: z.array(oid).max(200), parts: z.array(z.strictObject({ message: text(50_000), files: z.array(z.strictObject({ path: z.string().min(1).max(32_768), hunks: hunkList.nullable() })).max(20_000) })).max(20) })).max(200)
+const bisectTest = z.strictObject({ tool: z.enum(['maven', 'dotnet']), filter: text(500), folder: text(4096) })
 const line = z.number().int().min(1).max(10_000_000)
 
 export const requestSchemas = {
@@ -190,6 +191,23 @@ export const requestSchemas = {
   planRebase: z.tuple([context, end.nullable(), rebaseSteps]),
   readRebaseDiff: z.tuple([context, path]),
   confirmRebase: z.tuple([id, id]),
+  bisect: z.tuple([context]),
+  planBisect: z.tuple([context, end, end]),
+  startBisect: z.tuple([id, id]),
+  markBisect: z.tuple([context, z.enum(['good', 'bad', 'skip']), oid]),
+  unmarkBisect: z.tuple([context]),
+  endBisect: z.tuple([context, z.boolean()]),
+  revealBisect: z.tuple([context]),
+  bisectCommand: z.tuple([context, bisectTest]),
+  testBisect: z.tuple([context, id, id]),
+  submodules: z.tuple([context]),
+  updateSubmodule: z.tuple([context, path, id]),
+  lfs: z.tuple([context]),
+  pullLfs: z.tuple([context, z.array(path).max(2000), id]),
+  sparse: z.tuple([context]),
+  sparseFolders: z.tuple([context, text(4096)]),
+  planSparse: z.tuple([context, z.array(text(4096)).max(2000).nullable()]),
+  confirmSparse: z.tuple([id, id, z.boolean()]),
   trackedFiles: z.tuple([context]),
   fileLog: z.tuple([context, oid, path, z.number().int().min(1).max(5000)]),
   blame: z.tuple([context, oid, path]),
@@ -377,6 +395,23 @@ export interface MethodResults {
   planRebase: T.RebasePlan
   readRebaseDiff: T.DiffDoc
   confirmRebase: T.RebaseOutcome
+  bisect: T.BisectState
+  planBisect: T.BisectPlan
+  startBisect: T.BisectState
+  markBisect: T.BisectState
+  unmarkBisect: T.BisectState
+  endBisect: null
+  revealBisect: null
+  bisectCommand: T.BisectCommand
+  testBisect: { state: T.BisectState; run: T.BisectRun }
+  submodules: T.SubmoduleInfo[]
+  updateSubmodule: T.SubmoduleInfo
+  lfs: T.LfsReport
+  pullLfs: T.LfsReport
+  sparse: T.SparseState
+  sparseFolders: string[]
+  planSparse: T.SparsePlan
+  confirmSparse: T.SparseState
   trackedFiles: string[]
   fileLog: T.FileLog
   blame: T.Blame

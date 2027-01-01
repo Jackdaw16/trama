@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type {
-  AbortOutcome, AbortPlan, AmendContent, AmendOutcome, AmendPlan, Blame, CleanOutcome, CleanPlan, CommitDetails, CommitOutcome, CompareFiles, Comparison, ConflictDoc, ConnectionCheck, Context, CopyOutcome,
-  CopyPlan, CopyTarget, DiffDoc, FetchOutcome, FileKey, FileLog, FileOutcome, FileRow, HealthReport, HistoryPage, IdentityChange, IdentityReport, IgnoreOutcome, IgnorePlan, IgnoreRequest, IndexChange, Integrity, LineLog, LinePick, LineRange, MergeForecast,
+  AbortOutcome, AbortPlan, AmendContent, AmendOutcome, AmendPlan, BisectPlan, BisectState, Blame, CleanOutcome, CleanPlan, CommitDetails, CommitOutcome, CompareFiles, Comparison, ConflictDoc, ConnectionCheck, Context, CopyOutcome,
+  CopyPlan, CopyTarget, DiffDoc, FetchOutcome, FileKey, FileLog, FileOutcome, FileRow, HealthReport, HistoryPage, IdentityChange, IdentityReport, IgnoreOutcome, IgnorePlan, IgnoreRequest, IndexChange, Integrity, LfsReport, LineLog, LinePick, LineRange, MergeForecast,
   MergeOutcome, MergePlan, MovesPage, PatchPlan, PatchScope, PendingInfo, PreflightReport, PullOutcome, PushCheck, PushOutcome, PushPlan, RebaseOutcome, RebasePlan, RebaseStep, RecoveryPoint, RemoteAction, RemoteDetails, RemoteOutcome, RemotePlan, RemoteTag, RenameOutcome, RenamePlan,
-  RepoSnapshot, RestorePlan, RevertOutcome, RevertPlan, SearchQuery, SequenceInfo, SequenceOutcome, SequencePlan, Series, SeriesDiff, StashPlan, StashScope, StashUse, StashView, TagAction, TagDetails, TagOutcome, TagPlan, TrackingOutcome,
+  RepoSnapshot, RestorePlan, RevertOutcome, RevertPlan, SearchQuery, SequenceInfo, SequenceOutcome, SequencePlan, Series, SeriesDiff, SparsePlan, SparseState, StashPlan, StashScope, StashUse, StashView, SubmoduleInfo, TagAction, TagDetails, TagOutcome, TagPlan, TrackingOutcome,
   TrackingPlan, UncommitKeep, UncommitOutcome, UncommitPlan, WorktreeInfo, WorktreeRemoval, WorktreeStart
 } from '../../shared/types'
 import { amendDiff, planAmend, runAmend, type AmendRecord } from './amend'
@@ -27,6 +27,10 @@ import { applyIdentity, readIdentity } from './identity'
 import { listRemotes, planRemote, runRemote, type RemoteRecord } from './remote-admin'
 import { createWorktree, listWorktrees, mainFolder, planRemoval, runRemoval, type WorktreeRecord } from './worktrees'
 import { planRebase, readSeries, rebaseDiff, runRebase, type RebaseRecord } from './rebase'
+import { endBisect, markBisect, planBisect, readBisect, startBisect, unmarkBisect, type BisectRecord } from './bisect'
+import { pullLfs, readLfs } from './lfs'
+import { planSparse, readSparse, runSparse, sparseFolders, type SparseRecord } from './sparse'
+import { listSubmodules, updateSubmodule } from './submodules'
 import { compareSeries } from './series'
 import { SEARCH_BUDGET, SEARCH_PAGE, searchArgs } from './search'
 import { blameFile, fileLog, findFunction, lineLog, trackedFiles } from './trace'
@@ -359,6 +363,61 @@ export class RepoSession {
     this.#traceAbort = new AbortController()
     return this.#traceAbort.signal
   }
+  // ── Buscar dónde se rompió, y lo que hay dentro ──────────────────────────
+
+  bisect(ctx: Context): Promise<BisectState> {
+    this.#seen(ctx)
+    return readBisect(this.runner, this.repo)
+  }
+  planBisect(ctx: Context, good: string, bad: string): Promise<BisectPlan> {
+    return this.#review(ctx, 'bisect', (state, id) => planBisect(this.runner, this.repo, state, good, bad, id))
+  }
+  async startBisect(planId: string, home: string): Promise<BisectState> {
+    const record = this.#reviewed<BisectRecord>('bisect', planId)
+    return this.#exclusive(() => startBisect(this.runner, this.repo, record, home))
+  }
+  markBisect(ctx: Context, verdict: 'good' | 'bad' | 'skip', oid: string): Promise<BisectState> {
+    this.#seen(ctx)
+    return this.#exclusive(() => markBisect(this.runner, this.repo, verdict, oid))
+  }
+  unmarkBisect(ctx: Context): Promise<BisectState> {
+    this.#seen(ctx)
+    return this.#exclusive(() => unmarkBisect(this.runner, this.repo))
+  }
+  endBisect(ctx: Context, force: boolean): Promise<null> {
+    this.#seen(ctx)
+    return this.#exclusive(() => endBisect(this.runner, this.repo, force))
+  }
+  submodules(ctx: Context): Promise<SubmoduleInfo[]> {
+    this.#seen(ctx)
+    return listSubmodules(this.runner, this.repo)
+  }
+  updateSubmodule(ctx: Context, path: string, options: TransportOptions): Promise<SubmoduleInfo> {
+    return this.#mutate(ctx, { detached: true }, (state) => updateSubmodule(this.runner, this.repo, state, path, options))
+  }
+  lfs(ctx: Context): Promise<LfsReport> {
+    this.#seen(ctx)
+    return readLfs(this.runner, this.repo)
+  }
+  pullLfs(ctx: Context, paths: string[], options: TransportOptions): Promise<LfsReport> {
+    return this.#mutate(ctx, { detached: true }, () => pullLfs(this.runner, this.repo, paths, options))
+  }
+  sparse(ctx: Context): Promise<SparseState> {
+    this.#seen(ctx)
+    return readSparse(this.runner, this.repo)
+  }
+  sparseFolders(ctx: Context, under: string): Promise<string[]> {
+    this.#seen(ctx)
+    return sparseFolders(this.runner, this.repo, under)
+  }
+  planSparse(ctx: Context, dirs: string[] | null): Promise<SparsePlan> {
+    return this.#review(ctx, 'sparse', (state, id) => planSparse(this.runner, this.repo, state, dirs, id))
+  }
+  async confirmSparse(planId: string, lose = false): Promise<SparseState> {
+    const record = this.#reviewed<SparseRecord>('sparse', planId)
+    return this.#exclusive(() => runSparse(this.runner, this.repo, record, lose))
+  }
+
   // ── Ordenar commits ──────────────────────────────────────────────────────
 
   readSeries(ctx: Context, onto: string | null, from: string | null): Promise<Series> {

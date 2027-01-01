@@ -241,6 +241,31 @@ export function createHandlers(workspace: Workspace, store: PreferenceStore, des
     planRebase: (ctx, onto, steps) => at(ctx).planRebase(ctx, onto, steps),
     readRebaseDiff: (ctx, path) => at(ctx).readRebaseDiff(ctx, path),
     confirmRebase: (repoId, planId) => workspace.session(repoId).confirmRebase(planId),
+    bisect: (ctx) => at(ctx).bisect(ctx),
+    planBisect: (ctx, good, bad) => at(ctx).planBisect(ctx, good, bad),
+    startBisect: (repoId, planId) => workspace.session(repoId).startBisect(planId, workspace.workDir),
+    markBisect: (ctx, verdict, oid) => at(ctx).markBisect(ctx, verdict, oid),
+    unmarkBisect: (ctx) => at(ctx).unmarkBisect(ctx),
+    endBisect: async (ctx, force) => {
+      const { path } = await at(ctx).bisect(ctx)
+      if (path && workspace.roots.has(path)) throw new AppError('BRANCH_IN_USE', 'La carpeta de la búsqueda está abierta en una pestaña. Ciérrala antes de borrarla.')
+      return at(ctx).endBisect(ctx, force)
+    },
+    revealBisect: async (ctx) => {
+      const { path } = await at(ctx).bisect(ctx)
+      if (path) desktop.reveal(path)
+      return null
+    },
+    bisectCommand: (ctx, test) => workspace.bisectCommand(at(ctx), ctx, test),
+    testBisect: (ctx, approval, operationId) => workspace.operation(operationId, (options) => workspace.testBisect(at(ctx), ctx, approval, options)),
+    submodules: (ctx) => at(ctx).submodules(ctx),
+    updateSubmodule: (ctx, path, operationId) => workspace.operation(operationId, (options) => at(ctx).updateSubmodule(ctx, path, options)),
+    lfs: (ctx) => at(ctx).lfs(ctx),
+    pullLfs: (ctx, paths, operationId) => workspace.operation(operationId, (options) => at(ctx).pullLfs(ctx, paths, options)),
+    sparse: (ctx) => at(ctx).sparse(ctx),
+    sparseFolders: (ctx, under) => at(ctx).sparseFolders(ctx, under),
+    planSparse: (ctx, dirs) => at(ctx).planSparse(ctx, dirs),
+    confirmSparse: (repoId, planId, lose) => workspace.session(repoId).confirmSparse(planId, lose),
     trackedFiles: (ctx) => at(ctx).trackedFiles(ctx),
     fileLog: (ctx, rev, path, limit) => at(ctx).fileLog(ctx, rev, path, limit),
     blame: (ctx, rev, path) => at(ctx).blame(ctx, rev, path),

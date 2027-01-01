@@ -520,6 +520,57 @@ export type SigningFormat = 'openpgp' | 'ssh' | 'x509'
 export interface IdentityChange { name: string; email: string; sign: boolean | null; format: SigningFormat; key: string | null }
 export interface IdentityProfile extends IdentityChange { id: string; label: string }
 
+// ── Buscar dónde se rompió ─────────────────────────────────────────────────
+export interface BisectCommit { oid: string; subject: string; author: string; time: number }
+export interface BisectPlan { planId: string | null; good: BisectCommit; bad: BisectCommit; /** Cuántos pueden ser el culpable. */ commits: number; steps: number; stop: string | null }
+export interface BisectState {
+  /** Carpeta aparte donde se prueba. null: no hay ninguna búsqueda. */
+  path: string | null
+  missing: boolean
+  good: BisectCommit | null
+  bad: BisectCommit | null
+  /** El que toca probar. */
+  current: BisectCommit | null
+  left: number
+  steps: number
+  log: (BisectCommit & { verdict: 'good' | 'bad' | 'skip' })[]
+  culprit: BisectCommit | null
+  /** Solo quedan commits que no se han podido probar: es uno de estos. */
+  suspects: BisectCommit[]
+  tools: ('maven' | 'dotnet')[]
+  /** Archivos con seguimiento cambiados a mano en esa carpeta. */
+  edited: number
+}
+/** `folder`: subcarpeta donde se lanza, vacía para la raíz. */
+export interface BisectTest { tool: 'maven' | 'dotnet'; filter: string; folder: string }
+/** `approval`: vale para esta orden exacta en esta carpeta. */
+export interface BisectCommand { shown: string; folder: string; approval: string | null; missing: string | null }
+export interface BisectRun { oid: string; subject: string; verdict: 'good' | 'bad' | 'skip' | 'stop'; reason: string; tail: string; ms: number }
+
+// ── Lo que hay dentro: submódulos, archivos grandes y carpetas ─────────────
+export interface SubmoduleInfo {
+  path: string; name: string; url: string | null; expected: string
+  /** null: no se ha traído. */
+  actual: string | null
+  branch: string | null; ahead: number | null; behind: number | null; changes: number
+  /** Está en un commit que no tiene ninguna rama: moverlo lo perdería de vista. */
+  alone: boolean
+  trouble: string | null
+}
+export interface LfsReport {
+  /** null: Git LFS no está instalado. */
+  version: string | null
+  /** Git sabe usarlo (`git lfs install`). */
+  configured: boolean
+  patterns: string[]
+  total: number
+  /** Siguen siendo un puntero: el contenido no se ha descargado. */
+  pending: { path: string; size: number }[]
+  more: number
+}
+export interface SparseState { on: boolean; /** Por carpetas. Con patrones propios, Trama solo sabe volver al árbol completo. */ cone: boolean; dirs: string[]; total: number; present: number }
+export interface SparsePlan { planId: string | null; dirs: string[] | null; leaving: { total: number; paths: string[] }; /** Ignorados por Git que se borrarían del todo al salir su carpeta. */ lost: { total: number; paths: string[] }; arriving: number; present: number; stop: string | null }
+
 // ── Ordenar commits ────────────────────────────────────────────────────────
 /** `fixes`: a cuál corrige, si su asunto lo dice (`fixup! …`). */
 export interface SeriesCommit { oid: string; author: string; time: number; message: string; fixes: string | null }

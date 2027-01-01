@@ -56,6 +56,9 @@ export type TabDialog =
   /** `onto`: dónde se vuelven a apoyar los commits. Sin él, donde ya están: solo se ordenan. `from`: el primero que se toca. */
   | { kind: 'rebase'; onto?: string; label?: string; from?: string; /** Se abre con estos ya unidos. */ join?: string[]; /** Se abre con las correcciones ya en su sitio. */ place?: boolean }
   | { kind: 'fixup' }
+  /** `good`: donde funcionaba. */
+  | { kind: 'bisect'; good?: string }
+  | { kind: 'inside'; view: InsideView }
   | { kind: 'series'; before: End; after: End }
   | { kind: 'apply-stash'; oid: string; title: string }
   | { kind: 'push'; publish?: Publish; back?: TabDialog }
@@ -83,6 +86,7 @@ export type TabDialog =
   | { kind: 'ignore'; files: { id: string; path: string }[]; context: Context }
   | Confirm
 
+export type InsideView = 'submodules' | 'lfs' | 'folders'
 /** Qué se va a hacer con la rama que se elija. Sin nada, comparar. */
 export type Goal = 'route' | 'merge' | 'pr'
 /** De dónde salen los cambios y quién los recibe. Siempre referencias completas de este repositorio. */

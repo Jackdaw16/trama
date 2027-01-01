@@ -38,6 +38,8 @@ async function listed(runner: GitRunner, repo: Repo): Promise<Listed[]> {
   }
   return out
 }
+/** Solo qué carpetas hay, sin mirar dentro. */
+export const listFolders = async (runner: GitRunner, repo: Repo): Promise<{ path: string; missing: boolean }[]> => (await listed(runner, repo)).map((w) => ({ path: real(w.path), missing: w.missing }))
 const real = (path: string): string => { try { return realPath(path) } catch { return path } }
 /** Lo justo de otra carpeta para preguntar por su operación en curso. */
 async function elsewhere(runner: GitRunner, repo: Repo, root: string): Promise<Repo | null> {
