@@ -12,7 +12,7 @@ Cliente Git de escritorio para Windows, macOS y Fedora (Electron, React, TypeScr
 
 ## Trabajar en paralelo
 
-- Una tarea, una rama, una PR pequeña. Ramas: `claude/<tema>`, `codex/<tema>` o `<persona>/<tema>`.
+- Una tarea, una rama, una PR pequeña. Ramas: `claude/<tema>`, `codex/<tema>` o `<persona>/<tema>`, con el tema en inglés.
 - Nadie escribe en la rama de otro sin que se lo pidan. Para continuar un trabajo ajeno, dilo antes en la PR.
 - Abre la PR **en borrador**. Ni abrirla ni subirle commits lanza la CI: se lanza una vez, cuando la persona responsable la marca como lista. Hasta entonces, lo que vale es `npm run verify` en local, y la PR dice qué sistemas faltan por probar.
 - Un agente no lanza la CI por su cuenta, tampoco a mano ni cerrando y reabriendo la PR, salvo que se lo pidan. Si hay que corregir algo después de una pasada, agrupa los arreglos y avisa de que hará falta otra.
@@ -91,10 +91,10 @@ Si algo falla solo en un sistema, empieza por lo que depende de él: `replace` y
 
 ## Convenciones
 
-- Código en inglés; comentarios, textos de la interfaz, pruebas, documentación, commits y PR en español.
+- En inglés: código, nombres de rama, mensajes de commit y pull requests, con su título y su descripción. En español: comentarios, textos de la interfaz, pruebas y documentación. Los commits más antiguos están en español y se quedan así: `main` no se reescribe.
 - Un comentario explica el porqué, no lo que ya dice el código.
 - Textos de interfaz: qué ha pasado, qué puede hacer la persona y nada de jerga de Git si hay una palabra corriente. Sin exclamaciones ni disculpas.
-- Mensajes de commit: `tipo: resumen` en minúscula (`feat`, `fix`, `docs`, `test`, `build`, `ci`, `refactor`), con el motivo en el cuerpo si no es evidente.
+- Mensajes de commit: `type: summary` en minúscula y en imperativo (`fix: keep the draft when switching tabs`), con `feat`, `fix`, `docs`, `test`, `build`, `ci` o `refactor`, y el motivo en el cuerpo si no es evidente. El título de la PR, igual: es el del commit si se fusiona con squash.
 - La interfaz tiene un sistema visual cerrado: el azul es lo preparado y el ámbar, lo que solo está en disco. No abras rediseños dentro de otra tarea.
 - Dependencias nuevas, solo con motivo escrito en la PR. Tras cambiar dependencias, `npm run licenses` actualiza `AVISOS-DE-TERCEROS.txt`.
 

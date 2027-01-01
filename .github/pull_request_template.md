@@ -1,12 +1,12 @@
-## Qué cambia y por qué
+## What changes and why
 
-## Cómo se ha comprobado
+## How it was checked
 
-<!-- Órdenes, sistema y resultado. Lo que no se ha probado, dicho tal cual. -->
+<!-- Commands, system and result. If something was not tested, say so plainly. -->
 
 - [ ] `npm run verify`
-- [ ] Hay una prueba que falla sin el cambio, si corrige algo
+- [ ] If it fixes something, there is a test that fails without the change
 
-## Qué queda pendiente o conviene mirar
+## What is left or worth a look
 
-<!-- La siguiente persona o agente no tiene tu conversación: esto es el traspaso. -->
+<!-- The next person or agent does not have your conversation: this is the handover. -->
