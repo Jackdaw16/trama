@@ -42,6 +42,11 @@ const taskSource = z.discriminatedUnion('provider', [
   })
 ])
 
+const linePicks = z.array(z.strictObject({ hunk: z.number().int().nonnegative(), lines: z.array(z.number().int().nonnegative()).min(1).max(20_000) })).min(1).max(5000)
+const copyTarget = z.discriminatedUnion('kind', [z.strictObject({ kind: z.literal('branch'), ref }), z.strictObject({ kind: z.literal('new'), name: text(250), start: end })])
+/** Commits en el orden en que se usan. */
+const oids = z.array(oid).min(1).max(500)
+
 export const requestSchemas = {
   bootstrap: z.tuple([]),
   setPreferences: z.tuple([preferencesPatch]),
@@ -77,6 +82,8 @@ export const requestSchemas = {
   unstage: z.tuple([context, fileIds, z.boolean()]),
   stageHunks: z.tuple([context, id, z.array(z.number().int().nonnegative()).min(1).max(5000)]),
   unstageHunks: z.tuple([context, id, z.array(z.number().int().nonnegative()).min(1).max(5000)]),
+  stageLines: z.tuple([context, id, linePicks]),
+  unstageLines: z.tuple([context, id, linePicks]),
   undoIndex: z.tuple([context, id]),
   preflight: z.tuple([context]),
   commit: z.tuple([context, text(100_000)]),
@@ -132,9 +139,23 @@ export const requestSchemas = {
   checkConnection: z.tuple([context, id, z.enum(['read', 'write']), id]),
   checkIntegrity: z.tuple([context, id]),
   moves: z.tuple([context, z.union([z.literal('HEAD'), ref])]),
-  planStash: z.tuple([context]),
   saveStash: z.tuple([context, text(200)]),
   applyStash: z.tuple([context, oid]),
+  saveStashFiles: z.tuple([context, fileIds, z.enum(['all', 'disk']), text(200)]),
+  saveStashHunks: z.tuple([context, id, z.array(z.number().int().nonnegative()).min(1).max(5000), linePicks.nullable(), text(200)]),
+  viewStash: z.tuple([context, oid, z.enum(['all', 'disk']).nullable()]),
+  applyStashFiles: z.tuple([id, id, z.array(text(32_768)).min(1).max(20_000)]),
+  branchStash: z.tuple([context, oid, text(250)]),
+  dropStash: z.tuple([context, oid]),
+  restoreStash: z.tuple([context, oid, text(1000)]),
+  exportCommits: z.tuple([context, oids]),
+  exportChanges: z.tuple([context, fileIds, z.enum(['index', 'worktree'])]),
+  openPatch: z.tuple([context]),
+  readPatchDiff: z.tuple([context, id, text(32_768)]),
+  confirmPatch: z.tuple([id, id]),
+  planCopy: z.tuple([context, oids, copyTarget, z.boolean()]),
+  readCopyDiff: z.tuple([context, text(32_768)]),
+  confirmCopy: z.tuple([id, id, z.boolean()]),
 
   fetchRemote: z.tuple([context, id, id]),
   pullFF: z.tuple([context, id]),
@@ -219,6 +240,8 @@ export interface MethodResults {
   unstage: T.IndexChange
   stageHunks: T.IndexChange
   unstageHunks: T.IndexChange
+  stageLines: T.IndexChange
+  unstageLines: T.IndexChange
   undoIndex: { review: string[] }
   preflight: T.PreflightReport
   commit: T.CommitOutcome
@@ -270,9 +293,24 @@ export interface MethodResults {
   checkConnection: T.ConnectionCheck
   checkIntegrity: T.Integrity
   moves: T.MovesPage
-  planStash: T.StashPlan
   saveStash: { oid: string }
   applyStash: null
+  saveStashFiles: { oid: string }
+  saveStashHunks: { oid: string }
+  viewStash: T.StashView
+  applyStashFiles: { count: number }
+  branchStash: { name: string }
+  dropStash: { pointId: string }
+  restoreStash: null
+  /** Nombre del archivo escrito, o null si se ha cancelado. */
+  exportCommits: string | null
+  exportChanges: string | null
+  openPatch: T.PatchPlan | null
+  readPatchDiff: T.DiffDoc
+  confirmPatch: { count: number }
+  planCopy: T.CopyPlan
+  readCopyDiff: T.DiffDoc
+  confirmCopy: T.CopyOutcome
   fetchRemote: T.FetchOutcome
   pullFF: T.PullOutcome
   planPush: T.PushPlan

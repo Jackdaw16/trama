@@ -2,10 +2,11 @@ import { createContext, use } from 'react'
 import { create, createStore, useStore, type StoreApi } from 'zustand'
 import type { ErrorInfo } from '../../../shared/errors'
 import type {
-  AiDraft, AiLanguage, AiPreview, AiSuggestion, Bootstrap, CommitDetails, CommitRow, CompareFiles, Comparison, Context, DiffSide, MergeForecast, PushCheck, PushPlan, RepoSnapshot, TaskDetail, TaskList, TaskProvider, TaskScope, TaskSetup, TaskStateFilter, UndoToken
+  AiDraft, AiLanguage, AiPreview, AiSuggestion, Bootstrap, CommitDetails, CommitRow, CompareFiles, Comparison, Context, DiffSide, LinePick, MergeForecast, PatchPlan, PushCheck, PushPlan, RepoSnapshot, TaskDetail, TaskList, TaskProvider, TaskScope, TaskSetup, TaskStateFilter, UndoToken
 } from '../../../shared/types'
 import { GraphModel } from '@/features/history/layout'
 import { toInfo } from '@/lib/api'
+import type { PatchRow } from '@/lib/patch'
 
 /**
  * Estado de la interfaz. Lo común a la ventana vive en `useShell`; todo lo que pertenece a un proyecto, en su
@@ -39,7 +40,14 @@ export type TabDialog =
   /** `name`: el que se propone. */
   | { kind: 'branch'; start: string | null; label: string | null; name?: string }
   /** `back`: diálogo al que se vuelve al acabar o al cancelar. */
-  | { kind: 'stash'; back?: TabDialog }
+  /** `pick`: los archivos desde los que se ha pedido. Sin él, todos los seguidos. */
+  | { kind: 'stash'; back?: TabDialog; pick?: string[] }
+  | { kind: 'stash-part'; path: string; patchId: string; hunks: number[]; lines: LinePick[] | null }
+  | { kind: 'stash-branch'; oid: string; title: string }
+  | { kind: 'lines'; path: string; side: 'index' | 'worktree'; patchId: string; hunk: number; rows: PatchRow[] }
+  | { kind: 'patch'; plan: PatchPlan }
+  /** Del más antiguo al más reciente. */
+  | { kind: 'copy'; oids: string[] }
   | { kind: 'apply-stash'; oid: string; title: string }
   | { kind: 'push'; publish?: Publish; back?: TabDialog }
   | { kind: 'assistant' }
@@ -193,6 +201,8 @@ export interface HistoryState {
   loading: boolean
   error: ErrorInfo | null
   selected: string | null
+  /** Varios elegidos a la vez, para hacer algo con todos. Con uno solo manda `selected`. */
+  picked: ReadonlySet<string>
   parentIndex: number
   details: CommitDetails | null
   detailsError: ErrorInfo | null
@@ -210,7 +220,7 @@ export interface HistoryState {
 
 export const blankHistory = (): HistoryState => ({
   refsKey: null, rows: [], graph: new GraphModel(), index: new Map(), shallow: new Set(), cursor: null, done: false, loading: false, error: null,
-  selected: null, parentIndex: 0, details: null, detailsError: null, file: null, seeking: null, reveal: null, query: '', follow: false, anchor: null
+  selected: null, picked: new Set(), parentIndex: 0, details: null, detailsError: null, file: null, seeking: null, reveal: null, query: '', follow: false, anchor: null
 })
 
 /** Un proyecto abierto. */

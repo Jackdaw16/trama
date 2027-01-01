@@ -71,7 +71,7 @@ export async function reviewTip(runner: GitRunner, repo: Repo, state: RepoState,
   if (tags.length > 0) stop('tagged', `Tiene el tag ${some(tags)}, ${words.tagged}. ${words.again}`)
   if (out.stops.length > 0) return out
 
-  const doubt = await firstDoubt(runner, repo, state, oid, locals, doubtful)
+  const doubt = await firstDoubt(runner, repo, state, [oid], locals, doubtful)
   if (doubt) { stop('unsure', `${doubt} Como puede que alguien ya lo tenga, ${words.no}. ${words.again}`); return out }
 
   const others = locals.filter((name) => name !== ref.slice(11))
@@ -79,8 +79,39 @@ export async function reviewTip(runner: GitRunner, repo: Repo, state: RepoState,
   return out
 }
 
-/** La primera razón para no fiarse de que el commit sea privado, o null si no hay ninguna. */
-async function firstDoubt(runner: GitRunner, repo: Repo, state: RepoState, oid: string, locals: string[], doubtful: string[]): Promise<string | null> {
+/**
+ * Lo mismo para varios commits seguidos del final de una rama, esté activa o no. `oids`: del más antiguo al más reciente. Si
+ * alguien tiene el más antiguo de ellos, ya no son solo de aquí.
+ */
+export async function reviewSeries(runner: GitRunner, repo: Repo, state: RepoState, ref: string, oids: string[], doubtful: string[]): Promise<{ stops: RewriteStop[]; notes: string[] }> {
+  const branch = ref.slice(11)
+  const out = { stops: [] as RewriteStop[], notes: [] as string[] }
+  const stop = (code: RewriteStop['code'], text: string): void => { out.stops.push({ code, text }) }
+  const instead = 'Reviértelos con commits nuevos, o trabaja en una rama creada desde aquí.'
+  if (protectedNames(state).has(branch.toLowerCase())) { stop('protected', `${branch} está protegida: Trama no cambia lo que ya está en ella.`); return out }
+  const list = await runner.run({ cwd: repo.root, quiet: true, args: ['rev-list', '--no-walk=unsorted', '--parents', '--stdin'], stdin: `${oids.join('\n')}\n` })
+  if (list.code !== 0) { stop('shallow', 'Falta alguno de esos commits en este clon.'); return out }
+  if (lines(list.stdout).some((l) => l.split(' ').length > 2)) stop('merge', 'Entre ellos hay un commit de fusión, y Trama no reescribe historias con fusiones.')
+  const oldest = oids[0]!
+  const holders = await runner.run({ cwd: repo.root, quiet: true, args: ['for-each-ref', `--contains=${oldest}`, '--format=%(refname)', 'refs/heads', 'refs/remotes', 'refs/tags'] })
+  if (holders.code !== 0) { stop('unsure', `Git no ha podido decir qué ramas los contienen. ${instead}`); return out }
+  const within = lines(holders.stdout)
+  const short = (space: string): string[] => within.filter((r) => r.startsWith(space) && !state.refs.find((x) => x.ref === r)?.symref).map((r) => r.slice(space.length))
+  const [remote, tags, locals] = [short('refs/remotes/'), short('refs/tags/'), short('refs/heads/')]
+  const many = oids.length > 1
+  if (remote.length > 0) stop('published', `${many ? 'Alguno ya está publicado' : 'Ya está publicado'} en ${some(remote)}. Cambiarlo aquí dejaría dos versiones del mismo trabajo. ${instead}`)
+  if (tags.length > 0) stop('tagged', `El tag ${some(tags)} lleva a ${many ? 'uno de ellos' : 'él'} y seguiría en la versión anterior. ${instead}`)
+  if (out.stops.length > 0) return out
+  const doubt = await firstDoubt(runner, repo, state, oids, locals, doubtful)
+  if (doubt) { stop('unsure', `${doubt} Como puede que alguien ya ${many ? 'los' : 'lo'} tenga, Trama no ${many ? 'los' : 'lo'} cambia. ${instead}`); return out }
+  const others = locals.filter((name) => name !== branch)
+  if (others.length > 0) out.notes.push(`${some(others)} también ${many ? 'parte de ellos' : 'lo tiene'} y se ${others.length === 1 ? 'queda' : 'quedan'} con la versión anterior.`)
+  return out
+}
+
+/** La primera razón para no fiarse de que los commits sean privados, o null si no hay ninguna. */
+async function firstDoubt(runner: GitRunner, repo: Repo, state: RepoState, oids: string[], locals: string[], doubtful: string[]): Promise<string | null> {
+  const oid = oids[0]!
   // ¿Lo incluye alguno de estos commits? Que falte alguno en el clon no cambia la respuesta de los demás.
   const within = async (oids: string[]): Promise<boolean> => {
     if (oids.length === 0) return false
@@ -100,8 +131,12 @@ async function firstDoubt(runner: GitRunner, repo: Repo, state: RepoState, oid: 
     if (!lines(r.stdout).some((spec) => /^\+?refs\/heads\/\*:refs\/remotes\//.test(spec))) return `Este clon no guarda copia de todas las ramas de ${name}, así que no se puede saber si está allí.`
   }
   // Lo que se hizo aquí deja su línea en el registro. Lo que llegó de fuera deja otra: avance rápido, reset, clonado…
-  for (const ref of ['HEAD', ...own.map((r) => r.ref)]) if ((await reflog(runner, repo, ref)).some(([at, why]) => at === oid && MADE_HERE.test(why))) return null
-  return 'No consta que se hiciera en este clon: pudo llegar de otro sitio.'
+  const left = new Set(oids)
+  for (const ref of ['HEAD', ...own.map((r) => r.ref)]) {
+    for (const [at, why] of await reflog(runner, repo, ref)) if (MADE_HERE.test(why)) left.delete(at)
+    if (left.size === 0) return null
+  }
+  return oids.length === 1 ? 'No consta que se hiciera en este clon: pudo llegar de otro sitio.' : `No consta que ${[...left][0]!.slice(0, 8)} se hiciera en este clon: pudo llegar de otro sitio.`
 }
 const MADE_HERE = /^(?:commit(?: \((?:initial|amend|merge)\))?|cherry-pick|revert|am|(?:rebase|pull)\b[^:(]*\((?:pick|reword|edit|squash|fixup|continue)\)): (?!fast-forward)/
 

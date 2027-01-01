@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type {
-  AbortOutcome, AbortPlan, AmendContent, AmendOutcome, AmendPlan, CleanOutcome, CleanPlan, CommitDetails, CommitOutcome, CompareFiles, Comparison, ConflictDoc, ConnectionCheck, Context, DiffDoc,
-  FetchOutcome, FileKey, FileOutcome, FileRow, HealthReport, HistoryPage, IgnoreOutcome, IgnorePlan, IgnoreRequest, IndexChange, Integrity, MergeForecast, MergeOutcome, MergePlan, MovesPage,
-  PendingInfo, PreflightReport, PullOutcome, PushCheck, PushOutcome, PushPlan, RecoveryPoint, RemoteTag, RenameOutcome, RenamePlan, RepoSnapshot, RevertOutcome, RevertPlan, SequenceInfo,
-  SequenceOutcome, SequencePlan, StashPlan, TagAction, TagDetails, TagOutcome, TagPlan, TrackingOutcome, TrackingPlan, UncommitKeep, UncommitOutcome, UncommitPlan
+  AbortOutcome, AbortPlan, AmendContent, AmendOutcome, AmendPlan, CleanOutcome, CleanPlan, CommitDetails, CommitOutcome, CompareFiles, Comparison, ConflictDoc, ConnectionCheck, Context, CopyOutcome,
+  CopyPlan, CopyTarget, DiffDoc, FetchOutcome, FileKey, FileOutcome, FileRow, HealthReport, HistoryPage, IgnoreOutcome, IgnorePlan, IgnoreRequest, IndexChange, Integrity, LinePick, MergeForecast,
+  MergeOutcome, MergePlan, MovesPage, PatchPlan, PatchScope, PendingInfo, PreflightReport, PullOutcome, PushCheck, PushOutcome, PushPlan, RecoveryPoint, RemoteTag, RenameOutcome, RenamePlan,
+  RepoSnapshot, RevertOutcome, RevertPlan, SequenceInfo, SequenceOutcome, SequencePlan, StashPlan, StashScope, StashUse, StashView, TagAction, TagDetails, TagOutcome, TagPlan, TrackingOutcome,
+  TrackingPlan, UncommitKeep, UncommitOutcome, UncommitPlan
 } from '../../shared/types'
 import { amendDiff, planAmend, runAmend, type AmendRecord } from './amend'
 import { AppError } from './app-error'
@@ -28,7 +29,10 @@ import { planMerge, runMerge, type MergeRecord } from './merge'
 import { planAbort, runAbort, type AbortRecord } from './merge-abort'
 import { readMoves } from './moves'
 import type { KeyedMutex } from './mutex'
-import type { PatchFile } from './parse-patch'
+import { ParseError } from './nul-split'
+import { NeedsNewline, selectLines, type PatchFile } from './parse-patch'
+import { exportChanges, exportCommits, patchDiff, planPatch, runPatch, type PatchRecord } from './patches'
+import { copyDiff, planCopy, runCopy, type CopyRecord } from './picks'
 import type { StatusEntry } from './parse-status'
 import { preflight } from './preflight'
 import { MemoryJournal, forgetPoints, listPoints, type RecoveryJournal } from './recovery'
@@ -37,6 +41,7 @@ import { pathIdentity, type Repo } from './repo'
 import { planRevert, revertDiff, runRevert, type RevertRecord } from './revert'
 import { continueSequence, planSequence, readSequence, runSequence, type SequenceRecord } from './sequence'
 import { applyStash, planStash, saveStash } from './stash'
+import { applyStashFiles, branchStash, dropStash, restoreStash, saveStashFiles, saveStashHunks, viewStash, type StashRecord } from './stash-parts'
 import { blockedReason, entryKey, fingerprintAll, readState, toSnapshot, twinKey, type RepoState } from './state'
 import { createTag, planTag, readRemoteTags, readTag, restoreTag, runTag, type TagRecord } from './tags'
 import { planRename, planTracking, runRename, runTracking, type RenameRecord, type TrackingRecord } from './tracking'
@@ -525,19 +530,114 @@ export class RepoSession {
       (draft, state, entries) => unstage(this.runner, this.repo, state, draft, entries, confirmed))
   }
 
-  hunks(ctx: Context, patchId: string, selected: number[], side: 'index' | 'worktree'): Promise<IndexChange> {
+  /** `lines`: dentro de cada bloque, solo esas líneas. Sin él, los bloques enteros. */
+  hunks(ctx: Context, patchId: string, selected: number[], side: 'index' | 'worktree', lines?: LinePick[]): Promise<IndexChange> {
     const record = this.#patches.get(patchId)
     if (!record || record.side !== side) throw new AppError('STALE_STATE', 'Esa diferencia ya no está vigente. Revísala y repite.')
     const verb = side === 'worktree' ? 'preparado' : 'retirado del índice'
-    const label = selected.length === 1 ? `Bloque ${verb}` : `${selected.length} bloques ${verb.replace(/^(\w+)/, '$1s')}`
+    const count = lines?.reduce((n, l) => n + l.lines.length, 0) ?? 0
+    const plural = verb.replace(/^(\w+)/, '$1s')
+    const label = lines ? (count === 1 ? `Línea ${verb.replace(/^(\w+)o/, '$1a')}` : `${count} líneas ${plural.replace(/^(\w+)os/, '$1as')}`) : selected.length === 1 ? `Bloque ${verb}` : `${selected.length} bloques ${plural}`
+    const direction = side === 'worktree' ? 'forward' : 'reverse'
     return this.#indexChange(ctx, [record.entry], () => label, async (draft, state, entries) => {
       const id = this.#idFor(record.entry)
       const row = toSnapshot(this.repo, this.id, 0, state, (k) => this.#idFor(k), null).files.find((f) => f.id === id)
       const entry = entries[0]
       if (!row || !entry || (side === 'index' ? row.indexKey : row.worktreeKey) !== record.key)
         throw new AppError('STALE_STATE', 'El archivo ha cambiado desde que se calculó esa diferencia. Revísala y repite.')
-      await applySelectedHunks(this.runner, this.repo, draft, entry, record.file, [...new Set(selected)], side === 'worktree' ? 'forward' : 'reverse')
+      await applySelectedHunks(this.runner, this.repo, draft, entry, narrow(record.file, lines, direction), [...new Set(selected)], direction)
     })
+  }
+
+  // ── Stash por partes ─────────────────────────────────────────────────────
+
+  async saveStashFiles(ctx: Context, fileIds: string[], scope: StashScope, title: string): Promise<{ oid: string }> {
+    const keys = this.#keysOf(ctx, fileIds)
+    const oid = await this.#mutate(ctx, { index: true, keys, reread: true, detached: true }, (state) => saveStashFiles(this.runner, this.repo, state, this.#entries(state, keys), scope, title))
+    this.#undo = null
+    return { oid }
+  }
+  /** Bloques o líneas de la diferencia entre el índice y el disco que se está viendo. */
+  async saveStashHunks(ctx: Context, patchId: string, selected: number[], lines: LinePick[] | null, title: string): Promise<{ oid: string }> {
+    const record = this.#patches.get(patchId)
+    if (!record || record.side !== 'worktree') throw new AppError('STALE_STATE', 'Esa diferencia ya no está vigente. Revísala y repite.')
+    const oid = await this.#mutate(ctx, { index: true, keys: [record.entry], reread: true, detached: true }, (state) => {
+      const [entry] = this.#entries(state, [record.entry])
+      const file = record.file
+      return saveStashHunks(this.runner, this.repo, state, entry!, file, narrow(file, lines ?? undefined, 'forward'), [...new Set(selected)], narrow(file, lines ?? undefined, 'reverse'), title)
+    })
+    this.#undo = null
+    return { oid }
+  }
+  viewStash(ctx: Context, oid: string, use: StashUse | null): Promise<StashView> {
+    return this.#review(ctx, 'stash', (state, id) => viewStash(this.runner, this.repo, state, oid, use, id, this.#nextPlan()))
+  }
+  async applyStashFiles(planId: string, paths: string[]): Promise<{ count: number }> {
+    const record = this.#reviewed<StashRecord>('stash', planId)
+    return this.#exclusive(() => applyStashFiles(this.runner, this.repo, record, paths))
+  }
+  async branchStash(ctx: Context, oid: string, name: string): Promise<{ name: string }> {
+    await this.#mutate(ctx, { status: true, detached: true, reread: true }, (state) => branchStash(this.runner, this.repo, state, oid, name))
+    return { name }
+  }
+  dropStash(ctx: Context, oid: string): Promise<{ pointId: string }> {
+    return this.#mutate(ctx, { detached: true, reread: true }, (state) => dropStash(this.runner, this.repo, this.journal, state, oid))
+  }
+  async restoreStash(ctx: Context, oid: string, title: string): Promise<null> {
+    await this.#mutate(ctx, { detached: true }, (state) => restoreStash(this.runner, this.repo, state, oid, title))
+    return null
+  }
+  #nextPlan(): AbortSignal {
+    this.#planAbort?.abort()
+    this.#planAbort = new AbortController()
+    return this.#planAbort.signal
+  }
+
+  // ── Parches ──────────────────────────────────────────────────────────────
+
+  exportCommits(ctx: Context, oids: string[]): Promise<Buffer> {
+    this.#seen(ctx)
+    return exportCommits(this.runner, this.repo, oids)
+  }
+  exportChanges(ctx: Context, fileIds: string[], scope: PatchScope): Promise<Buffer> {
+    const keys = this.#keysOf(ctx, fileIds)
+    return exportChanges(this.runner, this.repo, this.#entries(this.#seen(ctx), keys), scope)
+  }
+  planPatch(ctx: Context, data: Buffer, file: string): Promise<PatchPlan> {
+    return this.#review(ctx, 'patch', (state, id) => planPatch(this.runner, this.repo, state, data, file, id, this.#nextPlan()))
+  }
+  readPatchDiff(ctx: Context, planId: string, path: string): Promise<DiffDoc> {
+    this.#seen(ctx)
+    const review = this.#reviews.get('patch')
+    if (review?.planId !== planId) throw new AppError('STALE_STATE', 'La revisión ha caducado. Abre el parche otra vez.')
+    return patchDiff(this.runner, this.repo, this.#state!, review.record as PatchRecord, path, this.#nextDiff())
+  }
+  async confirmPatch(planId: string): Promise<{ count: number }> {
+    const record = this.#reviewed<PatchRecord>('patch', planId)
+    return this.#exclusive(() => runPatch(this.runner, this.repo, record))
+  }
+
+  // ── Llevar commits ───────────────────────────────────────────────────────
+
+  planCopy(ctx: Context, oids: string[], target: CopyTarget, move: boolean): Promise<CopyPlan> {
+    return this.#review(ctx, 'copy', (state, id) => planCopy(this.runner, this.repo, state, oids, target, move, [...this.#doubtful.values()], id, this.#nextPlan()))
+  }
+  readCopyDiff(ctx: Context, path: string): Promise<DiffDoc> {
+    this.#seen(ctx)
+    const review = this.#reviews.get('copy')
+    if (!review) throw new AppError('STALE_STATE', 'La revisión ha caducado. Mírala otra vez.')
+    return copyDiff(this.runner, this.repo, review.record as CopyRecord, path, this.#nextDiff())
+  }
+  async confirmCopy(planId: string, note: boolean): Promise<CopyOutcome> {
+    const record = this.#reviewed<CopyRecord>('copy', planId)
+    try {
+      const outcome = await this.#exclusive(() => runCopy(this.runner, this.repo, this.journal, record, note))
+      this.#undo = null
+      return outcome
+    } catch (error) {
+      if (error instanceof AppError && (error.code === 'INVALID_REF_NAME' || error.code === 'REF_EXISTS')) this.#reviews.set('copy', { planId, createdAt: record.createdAt, record })
+      throw error
+    }
   }
 
   /** Devuelve al índice la versión anterior de las rutas tocadas. Nunca escribe en el disco de trabajo. */
@@ -995,6 +1095,17 @@ export class RepoSession {
     // Solo «no está allí» quita la duda. Si llegó, este clon no lo sabrá hasta el próximo fetch.
     if (check.published === false) this.#doubtful.delete(planId)
     return check
+  }
+}
+
+/** Deja en cada bloque solo las líneas elegidas. */
+function narrow(file: PatchFile, lines: LinePick[] | undefined, direction: 'forward' | 'reverse'): PatchFile {
+  if (!lines) return file
+  try {
+    return selectLines(file, new Map(lines.map((l) => [l.hunk, new Set(l.lines)])), direction)
+  } catch (error) {
+    if (error instanceof NeedsNewline) throw new AppError('PATCH_REJECTED', 'La última línea no termina en salto y lo elegido va detrás. Elige también el cambio de esa línea: si no, habría que tocarla sin que lo hayas pedido.')
+    throw error instanceof ParseError ? new AppError('BAD_REQUEST', 'Esas líneas no son cambios de ese bloque.', { cause: error }) : error
   }
 }
 

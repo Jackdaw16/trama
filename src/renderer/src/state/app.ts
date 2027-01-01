@@ -283,7 +283,7 @@ export async function refresh(tab: RepoTab): Promise<unknown> {
   return act(tab, 'Actualizando', async () => { receiveSnapshot(tab, await call('refresh', tab.id)) })
 }
 
-function afterIndex(tab: RepoTab, change: IndexChange): void {
+export function afterIndex(tab: RepoTab, change: IndexChange): void {
   tab.set({ undo: change.undo })
   if (change.review.length > 0) {
     notify(tab, { tone: 'warn', sticky: true, title: 'Otro programa ha cambiado el índice a la vez. Su versión se ha respetado; revisa esto antes de confirmar.', detail: change.review.slice(0, 20).map((p) => (change.gone?.includes(p) ? `${p}  (eliminación preparada)` : p)).join('\n') })

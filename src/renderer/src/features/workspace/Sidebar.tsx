@@ -9,6 +9,7 @@ import { copyText, setPreferences, switchBranch, writeBlock } from '@/state/app'
 import { headEnd, refEnd, startCompare } from '@/state/compare'
 import { openMerge, openPr, suggested } from '@/state/integrate'
 import { revealCommit } from '@/state/history'
+import { askDropStash } from '@/state/parts'
 import { notify, openDialog, useHistory, useRepoTab, useShell, useSnapshot, useTab, type End } from '@/state/store'
 import type { RepoSnapshot } from '../../../../shared/types'
 import { useRefDrag, useRefDrop, useSpring } from '../compare/drag'
@@ -219,7 +220,7 @@ function RefItem({ item, snapshot, onLocate }: { item: Item; snapshot: RepoSnaps
       <ContextContent>
         <ContextLabel>{item.stash ? stashTitle(item.name) : title}</ContextLabel>
         {item.stash ? (
-          <ContextItem disabled={blocked !== null || dirty || item.stash.hasUntracked} onSelect={onLocate}>Aplicar stash…</ContextItem>
+          <><ContextItem onSelect={onLocate}>Ver y aplicar…</ContextItem><ContextItem disabled={blocked !== null} onSelect={() => askDropStash(tab, item.oid, stashTitle(item.name))}>Eliminar de la lista…</ContextItem><ContextSeparator /></>
         ) : (
           <>
             {local && <ContextItem disabled={item.current || busy || blocked !== null || dirty} onSelect={() => void switchBranch(tab, item.ref!)}>Cambiar a esta rama{dirty && !item.current && <span className="ml-auto pl-3 text-[11px]">árbol con cambios</span>}</ContextItem>}

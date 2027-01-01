@@ -8,6 +8,7 @@ import { StateRail } from '@/features/changes/StateRail'
 import { Empty } from '@/features/history/HistoryView'
 import { call, toInfo } from '@/lib/api'
 import { useDelayed } from '@/lib/hooks'
+import { hunkRows } from '@/lib/patch'
 import { cn, formatNumber, plural, splitPath, visibleName } from '@/lib/utils'
 import { copyText, moveHunks, setPreferences, show, writeBlock } from '@/state/app'
 import { openCompareFile, readCompareDiff } from '@/state/compare'
@@ -73,6 +74,7 @@ export function WorktreeDiff() {
   // Con otra operación en curso nada de esto se puede hacer, y el aviso de arriba ya lo explica: no se ofrece.
   const action: HunkAction | null = patchId && !snapshot.blocked ? {
     label: `${verb} bloque`, disabled, picked, run: (hunks) => void moveHunks(tab, direction, patchId, hunks),
+    lines: (hunk) => { if (visible?.kind === 'patch') openDialog(tab, { kind: 'lines', path: row.path, side, patchId, hunk, rows: hunkRows(visible.patch, visible.hunks[hunk]!) }) },
     toggle: (hunk) => tab.set({ picked: { key: visible!.key, hunks: picked.includes(hunk) ? picked.filter((h) => h !== hunk) : [...picked, hunk].sort((a, b) => a - b) } })
   } : null
   const pane = (
@@ -81,6 +83,7 @@ export function WorktreeDiff() {
         <div className="fade flex h-9 shrink-0 items-center gap-2 border-b bg-accent/8 px-3">
           <span role="status">{plural(picked.length, 'bloque elegido', 'bloques elegidos')}</span>
           <Button size="sm" variant="ghost" className="ml-auto" onClick={() => tab.set({ picked: null })}>Quitar selección</Button>
+          {side === 'worktree' && <Button size="sm" variant="ghost" aria-disabled={disabled !== null} onClick={() => { if (!disabled) openDialog(tab, { kind: 'stash-part', path: row.path, patchId: patchId!, hunks: picked, lines: null }) }}>Guardar en un stash…</Button>}
           <Button size="sm" variant="primary" aria-disabled={disabled !== null} title={disabled ?? undefined} onClick={() => { if (!disabled) action.run(picked) }}>{verb} {plural(picked.length, 'bloque', 'bloques')}</Button>
         </div>
       )}>

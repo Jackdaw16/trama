@@ -252,7 +252,7 @@ export const diffIndexFile = (runner: GitRunner, repo: Repo, parent: string | nu
 
 const LIST_OPTIONS = ['--no-color', '--no-ext-diff', '--no-textconv', '--no-relative']
 /** El árbol vacío: Git lo conoce aunque no esté en el almacén. */
-const emptyTree = (repo: Repo): string => repo.objectFormat === 'sha256' ? '6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321' : '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
+export const emptyTree = (repo: Repo): string => repo.objectFormat === 'sha256' ? '6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321' : '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 
 export function listArgs(oid: string, parent: string | null, format: '--name-status' | '--numstat'): string[] {
   const common = [...LIST_OPTIONS, format, '-z', '-M']

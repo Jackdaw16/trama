@@ -13,6 +13,9 @@ export interface Desktop {
   chooseFolder(title: string, button: string): Promise<string | null>
   chooseExecutable(): Promise<string | null>
   copy(text: string): void
+  /** Pregunta dónde y lo escribe. Devuelve el nombre del archivo, o null si se cancela. */
+  savePatch(data: Buffer, name: string): Promise<string | null>
+  openPatch(): Promise<{ name: string; data: Buffer } | null>
   /** Papelera del sistema. Falla si no hay: nunca borra. */
   trash(path: string): Promise<void>
   /** Abre la carpeta del archivo y lo deja señalado. No ejecuta ni abre el archivo. */
@@ -108,6 +111,8 @@ export function createHandlers(workspace: Workspace, store: PreferenceStore, des
     unstage: (ctx, ids, confirmed) => at(ctx).unstage(ctx, ids, confirmed),
     stageHunks: (ctx, patchId, hunks) => at(ctx).hunks(ctx, patchId, hunks, 'worktree'),
     unstageHunks: (ctx, patchId, hunks) => at(ctx).hunks(ctx, patchId, hunks, 'index'),
+    stageLines: (ctx, patchId, lines) => at(ctx).hunks(ctx, patchId, lines.map((l) => l.hunk), 'worktree', lines),
+    unstageLines: (ctx, patchId, lines) => at(ctx).hunks(ctx, patchId, lines.map((l) => l.hunk), 'index', lines),
     undoIndex: (ctx, id) => at(ctx).undoIndex(ctx, id),
     preflight: (ctx) => at(ctx).preflight(ctx),
     commit: (ctx, message) => at(ctx).commit(ctx, message),
@@ -179,9 +184,26 @@ export function createHandlers(workspace: Workspace, store: PreferenceStore, des
     checkConnection: (ctx, remote, what, operationId) => workspace.operation(operationId, (o) => at(ctx).checkConnection(ctx, remote, what, o)),
     checkIntegrity: (ctx, operationId) => workspace.operation(operationId, (o) => at(ctx).checkIntegrity(ctx, o)),
     moves: (ctx, ref) => at(ctx).moves(ctx, ref),
-    planStash: (ctx) => at(ctx).planStash(ctx),
     saveStash: (ctx, title) => at(ctx).saveStash(ctx, title),
     applyStash: (ctx, oid) => at(ctx).applyStash(ctx, oid),
+    saveStashFiles: (ctx, ids, scope, title) => at(ctx).saveStashFiles(ctx, ids, scope, title),
+    saveStashHunks: (ctx, patchId, hunks, lines, title) => at(ctx).saveStashHunks(ctx, patchId, hunks, lines, title),
+    viewStash: (ctx, oid, use) => at(ctx).viewStash(ctx, oid, use),
+    applyStashFiles: (repoId, planId, paths) => workspace.session(repoId).applyStashFiles(planId, paths),
+    branchStash: (ctx, oid, name) => at(ctx).branchStash(ctx, oid, name),
+    dropStash: (ctx, oid) => at(ctx).dropStash(ctx, oid),
+    restoreStash: (ctx, oid, title) => at(ctx).restoreStash(ctx, oid, title),
+    exportCommits: async (ctx, oids) => desktop.savePatch(await at(ctx).exportCommits(ctx, oids), `${at(ctx).repo.name}-${oids.at(-1)!.slice(0, 8)}.patch`),
+    exportChanges: async (ctx, ids, scope) => desktop.savePatch(await at(ctx).exportChanges(ctx, ids, scope), `${at(ctx).repo.name}-${scope === 'index' ? 'preparado' : 'sin-preparar'}.patch`),
+    openPatch: async (ctx) => {
+      const chosen = await desktop.openPatch()
+      return chosen && at(ctx).planPatch(ctx, chosen.data, chosen.name)
+    },
+    readPatchDiff: (ctx, planId, path) => at(ctx).readPatchDiff(ctx, planId, path),
+    confirmPatch: (repoId, planId) => workspace.session(repoId).confirmPatch(planId),
+    planCopy: (ctx, oids, target, move) => at(ctx).planCopy(ctx, oids, target, move),
+    readCopyDiff: (ctx, path) => at(ctx).readCopyDiff(ctx, path),
+    confirmCopy: (repoId, planId, note) => workspace.session(repoId).confirmCopy(planId, note),
 
     fetchRemote: (ctx, remote, operationId) => workspace.operation(operationId, (o) => at(ctx).fetch(ctx, remote, o)),
     pullFF: (ctx, operationId) => workspace.operation(operationId, (o) => at(ctx).pullFF(ctx, o)),

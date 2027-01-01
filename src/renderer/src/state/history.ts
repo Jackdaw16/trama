@@ -30,7 +30,7 @@ export async function syncHistory(tab: RepoTab): Promise<void> {
     const { selected: previous } = tab.history.getState()
     const { head } = snapshot
     const selected = previous && index.has(previous) ? previous : head.kind !== 'unborn' && index.has(head.oid) ? head.oid : (rows[0]?.oid ?? null)
-    tab.history.setState({ rows, graph, index, shallow: new Set(page.shallow), cursor: page.cursor, done: page.done, loading: false })
+    tab.history.setState((s) => ({ rows, graph, index, shallow: new Set(page.shallow), cursor: page.cursor, done: page.done, loading: false, picked: new Set([...s.picked].filter((o) => index.has(o))) }))
     if (selected !== previous) selectCommit(tab, selected)
   } catch (error) {
     if (!current()) return
@@ -73,6 +73,27 @@ export function loadMore(tab: RepoTab): Promise<void> {
 export function selectCommit(tab: RepoTab, oid: string | null, parentIndex = 0): void {
   tab.history.setState((s) => ({ selected: oid, parentIndex, file: null, detailsError: null, details: s.details?.oid === oid && s.details?.parentIndex === parentIndex ? s.details : null }))
   if (oid) void loadDetails(tab, oid, parentIndex)
+}
+/** Elegir en la lista como en cualquier lista: solo uno, alternar uno más, o un tramo desde el último que se pulsó. */
+export function pickCommit(tab: RepoTab, oid: string, { toggle = false, range = false }: { toggle?: boolean; range?: boolean }): void {
+  const { rows, index, selected, picked } = tab.history.getState()
+  const from = tab.memory.get('history:from') as string | undefined ?? selected
+  let next = new Set<string>()
+  if (range && from && index.has(from) && index.has(oid)) {
+    const [a, b] = [index.get(from)!, index.get(oid)!].sort((x, y) => x - y) as [number, number]
+    next = new Set(rows.slice(a, b + 1).map((r) => r.oid))
+  } else {
+    if (toggle) { next = new Set(picked.size === 0 && selected ? [selected] : picked); if (!next.delete(oid)) next.add(oid) }
+    tab.memory.set('history:from', oid)
+  }
+  if (next.size < 2) next.clear()
+  if (next.size > 0 || picked.size > 0) tab.history.setState({ picked: next })
+  selectCommit(tab, oid)
+}
+/** Los elegidos, del más antiguo al más reciente: el orden en que se escribieron y en el que se vuelven a aplicar. */
+export function pickedCommits(tab: RepoTab): string[] {
+  const { picked, index } = tab.history.getState()
+  return [...picked].filter((o) => index.has(o)).sort((a, b) => index.get(b)! - index.get(a)!)
 }
 async function loadDetails(tab: RepoTab, oid: string, parentIndex: number): Promise<void> {
   const get = tab.history.getState

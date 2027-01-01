@@ -1,4 +1,4 @@
-import { Check, X } from 'lucide-react'
+import { Check, ChevronRight, X } from 'lucide-react'
 import { ContextMenu as CM, Dialog as D, DropdownMenu as DM, Popover as P, Tooltip as T } from 'radix-ui'
 import { createContext, use, type ComponentProps, type ReactNode } from 'react'
 import { cn, shortcut } from '@/lib/utils'
@@ -98,5 +98,9 @@ export function ContextContent({ children }: { children: ReactNode }) {
   return <CM.Portal><CM.Content collisionPadding={8} className={surface}>{children}</CM.Content></CM.Portal>
 }
 export const ContextItem = ({ className, ...props }: ComponentProps<typeof CM.Item>) => <CM.Item className={cn(item, className)} {...props} />
+/** Lo que se usa de vez en cuando, a un paso más: el menú enseña primero lo de cada día. */
+export const ContextMore = ({ label = 'Más', children }: { label?: string; children: ReactNode }) => (
+  <CM.Sub><CM.SubTrigger className={cn(item, 'data-[state=open]:bg-hover')}>{label}<ChevronRight size={14} className="ml-auto" aria-hidden /></CM.SubTrigger><CM.Portal><CM.SubContent collisionPadding={8} className={surface}>{children}</CM.SubContent></CM.Portal></CM.Sub>
+)
 export const ContextSeparator = () => <CM.Separator className="-mx-1 my-1 h-px bg-line" />
 export const ContextLabel = ({ children }: { children: ReactNode }) => <CM.Label className="max-w-72 truncate px-2 pt-1.5 pb-1 text-[12px] text-fg-3">{children}</CM.Label>

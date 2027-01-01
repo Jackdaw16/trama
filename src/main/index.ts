@@ -1,13 +1,16 @@
 import { BrowserWindow, Menu, app, clipboard, dialog, ipcMain, nativeTheme, protocol, session, shell } from 'electron'
 import { mkdirSync } from 'node:fs'
+import { readFile, stat, writeFile } from 'node:fs/promises'
 import { availableParallelism, freemem } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { CHANNEL_PREFIX, EVENT_CHANNEL, METHOD_NAMES } from '../shared/api'
 import type { AppEvent } from '../shared/types'
 import { ENDPOINT, type AiTransport } from './ai/request'
 import type { LocalModel } from './ai/local/draft'
 import { LocalEngine, threadsFor } from './ai/local/engine'
 import { findResources } from './ai/local/resources'
+import { AppError } from './git/app-error'
+import { PATCH_MAX } from './git/patches'
 import { createHandlers } from './ipc/handlers'
 import { dispatch, isTrusted, type TrustedOrigin } from './ipc/guard'
 import { RecoveryLog } from './preferences/recovery-log'
@@ -21,6 +24,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: APP_SCHEME, privileges: { standa
 const devUrl = !app.isPackaged && process.env['ELECTRON_RENDERER_URL'] ? new URL(process.env['ELECTRON_RENDERER_URL']) : null
 const trusted: TrustedOrigin = devUrl ? { origin: devUrl.origin, path: null } : { origin: APP_ORIGIN, path: '/index.html' }
 
+const PATCHES = [{ name: 'Parches', extensions: ['patch', 'diff'] }]
 let window: BrowserWindow | null = null
 let closing = false
 
@@ -115,6 +119,20 @@ async function start(): Promise<void> {
     chooseFolder: async (title, buttonLabel) => {
       const result = await dialog.showOpenDialog(window!, { title, buttonLabel, properties: ['openDirectory', 'dontAddToRecent'] })
       return result.canceled ? null : (result.filePaths[0] ?? null)
+    },
+    savePatch: async (data, name) => {
+      const result = await dialog.showSaveDialog(window!, { title: 'Guardar parche', buttonLabel: 'Guardar', defaultPath: name, filters: PATCHES, properties: ['createDirectory', 'dontAddToRecent', 'showOverwriteConfirmation'] })
+      if (result.canceled || !result.filePath) return null
+      await writeFile(result.filePath, data).catch((cause: unknown) => { throw new AppError('PERMISSION_DENIED', 'No se ha podido escribir el parche en esa carpeta.', { cause }) })
+      return basename(result.filePath)
+    },
+    openPatch: async () => {
+      const result = await dialog.showOpenDialog(window!, { title: 'Abrir parche', buttonLabel: 'Revisar', properties: ['openFile', 'dontAddToRecent'], filters: PATCHES })
+      const path = result.canceled ? undefined : result.filePaths[0]
+      if (!path) return null
+      const unreadable = (cause?: unknown): AppError => new AppError('PERMISSION_DENIED', 'No se puede leer ese archivo.', { cause })
+      if ((await stat(path).catch((e: unknown) => { throw unreadable(e) })).size > PATCH_MAX) throw new AppError('BAD_REQUEST', 'El parche pasa de 20 MB.')
+      return { name: basename(path), data: await readFile(path).catch((e: unknown) => { throw unreadable(e) }) }
     },
     chooseExecutable: async () => {
       const result = await dialog.showOpenDialog(window!, {

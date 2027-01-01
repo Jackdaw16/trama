@@ -209,6 +209,8 @@ export type DiffDoc = DiffBase &
 
 // ── Operaciones ────────────────────────────────────────────────────────────
 export interface UndoToken { id: string; label: string }
+/** Líneas cambiadas de un bloque, contadas desde 0 sin las marcas de «sin salto final». */
+export interface LinePick { hunk: number; lines: number[] }
 export interface IndexChange {
   count: number
   undo: UndoToken | null
@@ -353,6 +355,68 @@ export type SequenceOutcome = { kind: SequenceKind; saved: { oid: string; title:
   | { status: 'conflicts'; info: SequenceInfo }
   | { status: 'stopped'; info: SequenceInfo }
 )
+
+// ── Llevar commits a otra rama ─────────────────────────────────────────────
+/** `start`: referencia completa u OID donde nace la rama nueva. */
+export type CopyTarget = { kind: 'branch'; ref: string } | { kind: 'new'; name: string; start: string }
+/** `empty`: el destino ya tiene lo que hace, y se salta. `unknown`: va detrás de un conflicto. */
+export interface CopyCommit { oid: string; subject: string; author: string; time: number; status: 'clean' | 'conflict' | 'empty' | 'unknown'; paths: string[] }
+export interface CopyStop { code: 'operation' | 'dirty' | 'merge' | 'nothing' | 'submodule' | 'ignored' | 'worktree' | 'move'; text: string; files?: string[] }
+export interface CopyPlan {
+  planId: string | null
+  target: { name: string; oid: string; fresh: boolean; active: boolean }
+  from: string | null
+  /** La rama nueva nace en el último de ellos: son los mismos commits, no copias. */
+  same: boolean
+  commits: CopyCommit[]
+  files: CompareFiles | null
+  stops: CopyStop[]
+  notes: string[]
+  /** Si se pueden retirar de la rama activa al acabar. `guarded`: no, porque está protegida. */
+  move: { from: string | null; base: string | null; reason: string | null; guarded: boolean; notes: string[] }
+}
+export type CopyOutcome =
+  | { status: 'done'; branch: string; oid: string; count: number; skipped: number; moved: { from: string; previous: string; now: string } | null }
+  /** `kept`: la rama de origen, que conserva los suyos hasta que se resuelva. */
+  | { status: 'conflicts'; branch: string; info: SequenceInfo; kept: string | null }
+
+// ── Stash por partes y parches ─────────────────────────────────────────────
+export type StashScope = 'all' | 'disk'
+/** `all`: todo lo que se apartó. `disk`: solo lo que entonces no estaba preparado. */
+export type StashUse = 'all' | 'disk'
+/** `fresh`: no lo seguía Git. `problem`: por qué no se puede traer. */
+export interface StashFile extends CommitFile { fresh: boolean; problem: string | null }
+export interface StashView {
+  planId: string | null
+  oid: string
+  title: string
+  time: number
+  base: string
+  /** Con qué se compara para enseñar la diferencia de cada archivo. */
+  from: string
+  /** Commit con los archivos nuevos, si los hay. */
+  fresh: string | null
+  use: StashUse
+  /** Distingue lo preparado de lo que no lo estaba. */
+  split: boolean
+  files: StashFile[]
+  stop: string | null
+  /** Dónde está HEAD respecto al commit en que se guardó. */
+  here: 'same' | 'later' | 'elsewhere'
+}
+export type PatchScope = 'index' | 'worktree'
+export interface PatchProblem { path: string; text: string }
+export interface PatchPlan {
+  planId: string | null
+  /** Nombre del archivo, sin la ruta. */
+  file: string
+  files: CompareFiles | null
+  paths: string[]
+  problems: PatchProblem[]
+  /** Ya tienen cambios tuyos: se mezclarían con los del parche. */
+  mixed: string[]
+  stop: string | null
+}
 
 // ── Seguimiento, nombres y tags ────────────────────────────────────────────
 export interface TrackingPlan {

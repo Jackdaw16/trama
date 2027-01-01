@@ -1,12 +1,13 @@
-import { ArrowDownToLine, ArrowUpFromLine, Archive, BrushCleaning, CircleX, CloudDownload, FileDiff, FolderGit2, Footprints, FolderOpen, GitBranch, GitBranchPlus, GitCommitHorizontal, GitCompareArrows, GitMerge, GitPullRequestArrow, History, LifeBuoy, Link2, ListTodo, Keyboard, LocateFixed, Moon, Pencil, RefreshCw, ScrollText, Search, Settings2, Stethoscope, Tag, Undo, Undo2, X, type LucideIcon } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpFromLine, Archive, BrushCleaning, CircleX, CloudDownload, FileDiff, FileDown, FolderGit2, Footprints, FolderOpen, GitBranch, GitBranchPlus, GitCommitHorizontal, GitCompareArrows, GitMerge, GitPullRequestArrow, History, LifeBuoy, Link2, ListTodo, Keyboard, LocateFixed, Moon, Pencil, RefreshCw, ScrollText, Search, Settings2, Stethoscope, Tag, Undo, Undo2, X, type LucideIcon } from 'lucide-react'
 import { Dialog as D } from 'radix-ui'
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { ONGOING, PENDING, pendingOf, sequenceOf } from '@/lib/pending'
-import { cn, fuzzyScore, normalize, plural, shortOid, visibleName } from '@/lib/utils'
+import { cn, fuzzyScore, normalize, plural, shortOid, stashTitle, visibleName } from '@/lib/utils'
 import { activate, closeTab, fetchNow, openFile, openRecent, openRepository, pullNow, refresh, remoteReasons, setPreferences, show, switchBranch, writeBlock } from '@/state/app'
 import { headEnd, refEnd, startCompare } from '@/state/compare'
-import { revealCommit } from '@/state/history'
+import { pickedCommits, revealCommit } from '@/state/history'
 import { openMerge, openPr } from '@/state/integrate'
+import { openPatch } from '@/state/parts'
 import { selectTask } from '@/state/tasks'
 import { activeTab, closeShell, openDialog, openShell, useShell } from '@/state/store'
 
@@ -25,6 +26,7 @@ export function Palette() {
   const [commits] = useState(() => tab?.history.getState().rows ?? [])
   // El que se está mirando. Fuera del historial no hay ninguno elegido, aunque quede marcado de antes.
   const [selected] = useState(() => (tab?.state.view === 'history' ? tab.history.getState().selected : null))
+  const [some] = useState(() => (tab?.state.view === 'history' ? pickedCommits(tab) : []))
   const boot = useShell((s) => s.boot)!
   const tabs = useShell((s) => s.tabs)
   const deferred = useDeferredValue(query.trim())
@@ -76,7 +78,10 @@ export function Palette() {
       add({ key: 'health', icon: Stethoscope, group: g, label: 'Diagnóstico…', search: 'problemas errores bloqueo index.lock conexion ssh fsck integridad referencia rota salud', run: () => openDialog(tab, { kind: 'health' }) })
       add({ key: 'moves', icon: Footprints, group: g, label: 'Movimientos…', search: 'reflog registro recuperar rama borrada commit perdido', run: () => openDialog(tab, { kind: 'moves' }) })
       add({ key: 'recovery', icon: LifeBuoy, group: g, label: 'Puntos de recuperación…', search: 'respaldo deshacer version anterior amend', run: () => openDialog(tab, { kind: 'recovery' }) })
-      add({ key: 'stash', icon: Archive, group: g, label: 'Guardar en un stash', search: 'apartar cambios', disabled: writeBlock(snapshot) ?? (snapshot.counts.staged + snapshot.counts.unstaged === 0 ? 'No hay cambios en archivos con seguimiento' : null), run: () => openDialog(tab, { kind: 'stash' }) })
+      add({ key: 'stash', icon: Archive, group: g, label: 'Guardar en un stash', search: 'apartar cambios', disabled: writeBlock(snapshot) ?? (snapshot.files.length === 0 ? 'No hay cambios' : null), run: () => openDialog(tab, { kind: 'stash' }) })
+      for (const s of snapshot.stashes) add({ key: `s-${s.oid}`, quiet: true, icon: Archive, group: 'Stashes', label: stashTitle(s.title), detail: 'ver y aplicar', search: 'stash recuperar', run: () => openDialog(tab, { kind: 'apply-stash', oid: s.oid, title: s.title }) })
+      add({ key: 'patch', icon: FileDown, group: g, label: 'Aplicar un parche…', search: 'patch importar apply diff', disabled: snapshot.blocked, run: () => void openPatch(tab) })
+      add({ key: 'copy', icon: GitBranchPlus, group: g, label: some.length > 1 ? `Llevar ${some.length} commits a otra rama…` : at ? `Llevar ${shortOid(some[0] ?? at)} a otra rama…` : 'Llevar commits a otra rama…', search: 'cherry-pick copiar mover', disabled: snapshot.blocked ?? (at ? null : 'Falta el primer commit'), run: () => { if (at) openDialog(tab, { kind: 'copy', oids: some.length > 0 ? some : [at] }) } })
       add({ key: 'fetch', icon: CloudDownload, group: g, label: 'Fetch', search: 'consultar remoto', disabled: reasons.fetch, run: () => void fetchNow(tab) })
       add({ key: 'pull', icon: ArrowDownToLine, group: g, label: 'Pull', search: 'traer avanzar ff fast forward', disabled: reasons.pull, run: () => void pullNow(tab) })
       add({ key: 'push', icon: ArrowUpFromLine, group: g, label: 'Push', search: 'publicar enviar', disabled: reasons.push, run: () => openDialog(tab, { kind: 'push' }) })
@@ -94,7 +99,7 @@ export function Palette() {
     add({ key: 'shortcuts', icon: Keyboard, group: g, label: 'Atajos de teclado', run: () => openShell({ kind: 'shortcuts' }) })
     for (const r of boot.recents) if (!tabs.some((t) => t.path === r.path)) add({ key: r.id, icon: FolderGit2, group: 'Repositorios recientes', label: r.name, detail: r.path, run: () => void openRecent(r.id) })
     return out
-  }, [tab, snapshot, tabs, boot, selected])
+  }, [tab, snapshot, tabs, boot, selected, some])
 
   const search = useCallback((text: string): Entry[] => {
     if (text === '') return base.filter((e, i) => !e.quiet && (e.group !== 'Cambiar de rama' || i < 6))

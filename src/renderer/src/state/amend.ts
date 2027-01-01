@@ -13,7 +13,7 @@ export const rescueName = (branch: string | null, oid: string): string => `resca
 export function openInBranch(tab: RepoTab, { oid, branch, operation = 'amend' }: { oid: string; branch: string | null; operation?: string }): void {
   // Una rama borrada vuelve con su nombre, si nadie lo ha ocupado.
   const back = operation === 'clean' && branch !== null && !tab.state.snapshot.branches.some((b) => b.name === branch)
-  const what = operation === 'amend' ? 'la versión anterior' : operation === 'uncommit' ? 'el commit deshecho' : operation === 'clean' ? 'la rama borrada' : 'el commit guardado'
+  const what = operation === 'amend' ? 'la versión anterior' : operation === 'uncommit' ? 'el commit deshecho' : operation === 'clean' ? 'la rama borrada' : operation === 'move' ? 'la rama antes de mover los commits' : 'el commit guardado'
   openDialog(tab, { kind: 'branch', start: oid, label: `${what}, ${shortOid(oid)}`, name: back ? branch : rescueName(branch, oid) })
 }
 
