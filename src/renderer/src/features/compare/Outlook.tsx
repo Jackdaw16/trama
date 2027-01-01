@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 
 const TITLE: Record<OutlookRow['what'], string> = { commits: 'Commits', files: 'Archivos', conflicts: 'Conflictos', public: 'Publicado', risk: 'En riesgo', back: 'Cómo volver' }
 const STEP = 72
-const ROW = 40
+const ROW = 50
 const LEFT = 12
 const INK: Record<Tone, string> = { old: 'var(--color-accent)', new: 'var(--color-add)', gone: 'var(--color-fg-3)' }
 

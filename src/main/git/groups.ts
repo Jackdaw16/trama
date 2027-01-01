@@ -58,10 +58,13 @@ export function groupFacts(all: Fact[], blank: ReadonlySet<string>, language: Ai
   }
   const groups = new Map<number, Fact[]>()
   all.forEach((f, i) => { const r = root(i); groups.set(r, [...(groups.get(r) ?? []), f]) })
+  const side = new Set(all.flatMap((f, i) => (format[i] || f.kind in ALONE ? [f.file.path] : [])))
+  const minor = (g: ChangeGroup): number => (g.paths.every((p) => side.has(p)) ? 1 : 0)
   return [...groups].map(([r, list]): ChangeGroup => ({
     title: plainSubject(list, language), paths: list.flatMap((f) => [f.file.path]), origins: list.flatMap((f) => (f.file.origPath ? [f.file.origPath] : [])),
     why: [...(why.get(r) ?? [])].slice(0, 4), lines: list.reduce((n, f) => n + (f.file.additions ?? 0) + (f.file.deletions ?? 0), 0)
-  })).sort((a, b) => b.lines - a.lines)
+    // Primero lo que cambia el programa, de más a menos. La documentación y el formato acompañan.
+  })).sort((a, b) => minor(a) - minor(b) || b.lines - a.lines)
 }
 
 const LIST = ['--no-color', '--no-ext-diff', '--no-textconv', '--no-relative']

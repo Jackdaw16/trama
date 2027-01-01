@@ -163,8 +163,9 @@ export function Palette() {
                 if (e.key === 'ArrowDown') { e.preventDefault(); setCursor((at + 1) % Math.max(1, results.length)) } else if (e.key === 'ArrowUp') { e.preventDefault(); setCursor((at - 1 + results.length) % Math.max(1, results.length)) } else if (e.key === 'Enter') { e.preventDefault(); choose(current()) }
               }} className="min-w-0 flex-1 bg-transparent text-[15px] outline-none" />
           </div>
-          <div ref={list} id="palette" role="listbox" aria-label="Resultados" className="min-h-0 overflow-y-auto p-1.5">
-            {results.length === 0 && <p className="px-3 py-4 text-fg-3">Nada coincide con «{query}».</p>}
+          {/* Una lista sin opciones no es una lista para quien la oye: el aviso va fuera. */}
+          {results.length === 0 && <p role="status" className="px-4.5 py-5.5 text-fg-3">Nada coincide con «{query}».</p>}
+          <div ref={list} id="palette" role="listbox" aria-label="Resultados" hidden={results.length === 0} className="min-h-0 overflow-y-auto p-1.5">
             {results.map((e, i) => (
               <div key={e.key}>
                 {results[i - 1]?.group !== e.group && <div aria-hidden className="px-2.5 pt-2 pb-1 text-[12px] text-fg-3">{e.group}</div>}

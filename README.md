@@ -4,7 +4,7 @@
 
 Cliente Git de escritorio para Windows 11, macOS y Fedora. Usa el Git que ya tienes instalado, con tu configuración, tus credenciales, tus hooks y tu firma. Sin cuentas, sin telemetría y sin servidor propio.
 
-**Estado: candidata 1.3.0-rc.1, para un piloto pequeño.** Todavía no hay una versión estable ni paquetes firmados. Qué está comprobado en cada sistema y qué falta: [VALIDATION.md](VALIDATION.md).
+**Estado: candidata 2.0.0-rc.1, para probarla a mano.** Todavía no hay una versión estable ni paquetes firmados. Qué está comprobado en cada sistema y qué falta: [VALIDATION.md](VALIDATION.md).
 
 ![Soltar una rama sobre otra: fusionar, crear una PR o comparar](docs/capturas/menu-al-soltar.png)
 
@@ -25,20 +25,28 @@ Cuando haya una candidata publicada estará en [Releases](https://github.com/Jac
 | Área | Incluye |
 | --- | --- |
 | Proyectos | Varios repositorios en pestañas. Cada una conserva su vista, su borrador y sus operaciones; las que no se ven no consultan Git |
-| Cambios | Estado, diff preparado y sin preparar, preparar y retirar archivos **o bloques**, commit con hooks y firma, primer commit |
+| Cambios | Estado, diff preparado y sin preparar, preparar y retirar archivos, bloques **o líneas sueltas**, commit con hooks y firma, primer commit. Separar en grupos los cambios que no tienen que ver entre sí |
 | Corregir | El último commit, si no está publicado: solo el mensaje, o también con lo preparado, viendo antes cómo queda. La versión anterior se guarda y se puede abrir en otra rama |
 | Deshacer | El último commit, si no está publicado. Sus cambios se quedan preparados o sin preparar, y su mensaje vuelve al editor. El disco no cambia |
 | Revertir | Cualquier commit de la rama, también lo publicado y las fusiones, con otro que lo deshace. Antes se ve cómo queda cada archivo y si habrá conflictos |
-| Archivos | Con el clic derecho: descartar lo que no está preparado, restaurar, mover a la papelera, añadir a `.gitignore` con vista previa, copiar la ruta y mostrar en el Explorador, Finder o el gestor de archivos |
-| Historial | Grafo de todas las ramas, padres alternativos en merges, archivos y diff de cada commit, búsqueda en lo cargado, columnas a elegir |
+| Ordenar | Los commits que nadie más tiene: cambiarles el orden y el mensaje, unirlos, dividirlos, quitarlos o apoyarlos en otra rama, viendo el antes y el después |
+| Llevar commits | Copiar varios a otra rama, o mover los últimos. Parches: crearlos, mirarlos y aplicarlos |
+| Archivos | Con el clic derecho: descartar lo que no está preparado (con una copia que se recupera), restaurar, mover a la papelera, añadir a `.gitignore` con vista previa, ver su historial y copiar la ruta |
+| Historial | Grafo de todas las ramas, padres alternativos en merges, archivos y diff de cada commit, columnas a elegir. Buscar en todo por mensaje, autor, fecha, ruta o contenido |
+| De dónde viene | Las versiones de un archivo con sus renombrados, quién escribió cada línea, la historia de unas líneas o de una función, y traer un archivo de otra versión |
+| Dónde se rompió | Buscar el commit culpable probando a mitad de camino en una carpeta aparte, a mano o con las pruebas de Maven o .NET |
 | Comparar | Dos ramas, tags o commits: qué aporta uno al otro o en qué se diferencian, con archivos y diffs. Arrastrando, con el teclado o desde el menú |
 | Fusionar | Una rama en otra, con revisión previa: commits, archivos, conflictos y mensaje. Avance rápido o commit de fusión. Se puede abortar |
 | Pull requests | Crearlas en GitHub.com con la sesión de GitHub CLI, normales o en borrador. Encuentra la que ya esté abierta para el mismo par |
 | Tareas | GitHub Issues y Azure Boards en una sola vista: buscar, leer, crear, editar, asignarse, cambiar de estado y comentar. Empezar una tarea con una rama en uno o varios repositorios |
-| Conflictos | Resolver una fusión o una reversión de texto tramo a tramo. Guardar, marcar como resuelto y terminar son tres pasos aparte |
-| Ramas y stash | Por carpetas o en una lista, a elegir en Ajustes. Crear (también desde cualquier commit), cambiar con árbol limpio, borrar las que ya están enteras en otra, guardar y aplicar conservando índice y disco |
-| Remotos | Clonar por HTTPS o SSH, Fetch, Pull solo si es avance rápido, Push con destino confirmado. El botón de arriba enseña lo que toca ahora; los demás están en su menú. Nunca fuerza |
-| Asistente | Propone el mensaje del commit y el título y la descripción de una PR con un modelo que va dentro de Trama: sin conexión, sin cuenta y sin clave |
+| Conflictos | Tramo a tramo, al fusionar, revertir, llevar commits u ordenarlos. Propone cómo queda cuando una regla lo sostiene. Guardar, marcar como resuelto y terminar son tres pasos aparte |
+| Ramas y tags | Por carpetas o en una lista, a elegir en Ajustes. Crear, renombrar, elegir a cuál siguen, proteger con patrones y borrar las que ya están enteras en otra, también con squash. Crear, publicar y eliminar tags |
+| Stash | Guardar todo, unos archivos o unas líneas; ver qué lleva, traer solo una parte o abrirlo en una rama |
+| Carpetas de trabajo | Abrir otra rama en su propia carpeta y pestaña, y retirarla sin perder nada. Submódulos, Git LFS y tener en el disco solo algunas carpetas |
+| Remotos | Clonar por HTTPS o SSH, Fetch, ver qué entra y qué sale antes de Pull, Push con destino confirmado. Añadir, cambiar y quitar remotos. Nunca fuerza una rama |
+| Volver atrás | Historial de operaciones: lo que se ha hecho en el clon y cómo deshacerlo, revertirlo o recuperarlo. Diagnóstico de referencias, bloqueos y conexión |
+| Contar lo hecho | Notas de una versión, qué aporta una rama y en qué has trabajado, desde los commits. Qué significa un fallo y por dónde se sale |
+| Asistente | Propone el mensaje del commit y el texto de una PR con un modelo que va dentro de Trama: sin conexión, sin cuenta y sin clave. También añade sus palabras a lo anterior |
 
 | Historial | Cambios | Conflictos |
 | --- | --- | --- |
@@ -69,7 +77,9 @@ No corrige lo publicado, lo que tiene un tag ni nada de `main`. Si no puede aseg
 | Arreglar el último commit | **Corregir el último commit…** |
 | Quitarlo y volver a empezar con sus cambios | **Deshacer el último commit…**, en la misma flecha |
 | Deshacer algo ya publicado, o de hace tiempo | En el historial, **Revertir con otro commit…** |
-| Volver a la versión de antes de corregir, deshacer o borrar una rama | **Puntos de recuperación…** |
+| Ordenar, unir o dividir varios | **Ordenar mis commits…** |
+| Recuperar lo que descarté, una rama borrada o la versión de antes | **Historial de operaciones…** |
+| Encontrar un commit que ya no está en ninguna rama | **Movimientos…** |
 
 Si el último commit ya no es solo tuyo, Trama no lo deshace y ofrece revertirlo.
 
@@ -112,15 +122,15 @@ En Mac, ⌘ en lugar de Ctrl, salvo en Ctrl+Tab. Ctrl+K busca ramas, archivos, c
 
 ## Límites de esta versión
 
-- No hace rebase, squash ni push forzado. De la historia solo cambia el último commit, si es privado y no es de fusión. Lo que viene después: [docs/HOJA-DE-RUTA.md](docs/HOJA-DE-RUTA.md).
-- Un punto de recuperación guarda un commit. Lo preparado y lo que solo está en el disco, no.
-- Descartar no se puede deshacer: Ctrl+Z solo recupera el índice. Trama lo dice antes de confirmar.
-- Una rama integrada con squash o rebase no se reconoce como integrada, así que no se ofrece para borrar.
+- Solo reescribe commits que nadie más tiene, nunca de `main` ni con fusiones de por medio, y no fuerza ningún Push. Qué hace y qué no cada función: [docs/HOJA-DE-RUTA.md](docs/HOJA-DE-RUTA.md).
+- Un punto de recuperación guarda commits y lo que se descarta. Lo preparado, no. Lo descartado se queda dentro del repositorio hasta que quites su punto.
+- Explica las referencias rotas y los bloqueos, pero no los arregla por ti.
+- Las pruebas automáticas al buscar una regresión son solo de Maven y .NET, y ejecutan código del repositorio: las apruebas tú, viendo la orden.
 - Fusionar y revertir exigen el árbol limpio, también sin archivos nuevos. Los submódulos que cambien se actualizan después con Git.
 - Las PR son solo para GitHub.com. Un alias de SSH, como `git@github-trabajo:`, no se reconoce como GitHub. El inicio de sesión se hace en un terminal, con la orden que Trama te da para copiar.
 - Las tareas son de GitHub.com y de Azure DevOps Services. Ni GitLab, ni Azure DevOps Server, ni tablero Kanban todavía. Las PR de Azure Repos se encuentran y se asocian, pero no se crean.
-- Solo resuelve conflictos de texto en UTF-8 de una fusión normal, de una reversión o de un stash. Una serie de reversiones empezada en un terminal se termina allí. Borrado contra modificado, binarios, enlaces, rebase y cherry-pick se explican y se terminan con Git.
-- Los submódulos se ven, pero no se administran. Con uno preparado no deja confirmar.
+- Solo resuelve conflictos de texto en UTF-8. Borrado contra modificado, binarios y enlaces se explican y se terminan con Git.
+- Los submódulos se traen uno a uno, sin cambiar a qué commit apuntan. Con uno preparado no deja confirmar.
 - No opera con remotos mirror, con varias direcciones de push ni con flujos triangulares. Lo explica en cada caso.
 - Cambiar de rama exige el árbol limpio, también sin archivos nuevos.
 - Los diffs de más de 2 MiB o 20 000 líneas no se muestran; se pueden preparar igual.
@@ -135,7 +145,8 @@ Prepara cambios y pulsa las estrellas junto al mensaje. Trama propone un asunto 
 
 **El modelo va dentro del instalador.** Funciona sin conexión, sin cuenta, sin clave y sin tarjeta gráfica. Es pequeño y se equivoca: por eso Trama compara lo que escribe con lo que ha leído y quita lo que no se sostiene. Si no queda nada, ofrece un resumen de los archivos y dice que lo ha hecho sin modelo. Cómo se eligió, qué acierta y en qué falla: [docs/IA-LOCAL.md](docs/IA-LOCAL.md).
 
-- **Qué lee:** en un commit, la diferencia entre HEAD y lo preparado. En una PR, lo que aporta la rama desde la base común. Nunca lo que solo está en disco.
+- **Todo lo demás funciona sin él.** Las explicaciones, las notas, los grupos y las propuestas para un conflicto salen de reglas. El modelo solo añade, aparte y marcado como suyo. Esa parte todavía no se ha evaluado con el modelo de verdad.
+- **Qué lee:** en un commit, la diferencia entre HEAD y lo preparado. En una PR, lo que aporta la rama desde la base común. Y cuando se lo pides: un error de Git, los asuntos de tus commits o un tramo en conflicto. Nunca lo que solo está en disco.
 - **Qué lo bloquea:** archivos como `.env` o `.pem` y texto que parezca una credencial, también en líneas borradas o de contexto. Los detectores pueden fallar.
 - **Dónde vive:** en un proceso aparte, sin puertos ni red, que se carga al usarlo y se cierra al minuto. Nada de lo que lee se guarda ni se registra.
 
@@ -170,6 +181,7 @@ Personas y agentes trabajan con ramas y pull requests. Las normas, la arquitectu
 | `npm run test:packaging` | Configuración de los paquetes y permisos de los workflows |
 | `npm run bench` | Mediciones sobre la compilación de producción |
 | `npm run demo` | Repositorio de demostración: imprime la carpeta que abrir |
+| `npm run demo:pruebas` | Los repositorios de la [batería de pruebas manuales](docs/PRUEBAS-MANUALES.md) |
 | `TRAMA_FUSIONES=1-400 npm run test:integration -- merge` | Fusiones al azar de Trama contra `git merge` |
 | `node scripts/smoke-packaged.mjs <ejecutable>` | Prueba de humo sobre la aplicación instalada. Con `--papelera` prueba también la papelera de verdad |
 | `node scripts/probar-ia.mjs <ejecutable>` | El modelo dentro de la aplicación instalada. Con `--sin-red` exige que no haya conexión |

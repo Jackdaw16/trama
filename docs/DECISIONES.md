@@ -491,3 +491,65 @@ Los avisos se ven por encima de los diálogos, para que un error no pase desaper
 
 - Un `git push` a una dirección suelta, o cortado en un terminal, no deja rastro en el clon. Trama no lo puede saber, y corregir ese commit dejaría dos versiones. Nada se pierde: la anterior está en su punto.
 - En un clon de una sola rama no se puede corregir ni deshacer. Preguntar al remoto lo resolvería, y es otra acción.
+
+# Iteración 2.0
+
+De `1.3.0-rc.1` a `2.0.0-rc.1`: el resto de la guía de Git avanzado, de A6 a H3, en una sola entrega. La versión salta porque cambia casi todo lo que puede hacer quien prueba. Qué hay y qué no, punto por punto: [HOJA-DE-RUTA.md](HOJA-DE-RUTA.md).
+
+## La CI al fusionar
+
+Una PR que solo tocaba documentación entró en `main` entre la prueba y la fusión de otra. El resultado ya no era idéntico al probado, así que la CI repitió Linux entero. Ahora compara con la punta que se probó en la PR, y si la diferencia es solo documentación no repite nada. Si no puede saber qué se probó, prueba.
+
+## Lo que se queda en diagnóstico
+
+Tres arreglos chocan con garantías del proyecto, así que Trama explica y da la orden, pero no la ejecuta:
+
+- **Una referencia remota rota.** Arreglarla es escribir en `refs/remotes/*`. Retirar copias obsoletas sí se hace, con `git branch -d -r` y `git remote prune`, que son órdenes de Git para eso.
+- **Un bloqueo abandonado.** Trama no puede saber que nadie lo usa. Dice de quién parece y desde cuándo.
+- **Publicar a la fuerza.** La única excepción a «nunca fuerza» es eliminar **un** tag remoto, con `--force-with-lease` y el objeto que se enseñó: si alguien lo ha cambiado, el servidor lo rechaza. No toca ramas.
+
+## Reescribir commits propios
+
+- **Rebase de Git, con la lista hecha.** `git rebase -i` con un editor que solo copia la lista. Las paradas, los hooks, la firma y el abortar son los de siempre, y quien abra un terminal a mitad reconoce dónde está.
+- **Se calcula entero antes, con `git merge-tree`.** Lo que va detrás de un conflicto no se puede saber, y se dice.
+- **Dividir construye los commits desde el árbol del padre**, por partes acumuladas. El último tiene el mismo árbol que el original: dividir no puede cambiar el contenido.
+- **Las ramas protegidas por patrón** viven en `trama.protect`, en la configuración del clon. Se suman a las de siempre; no las sustituyen.
+
+## Stash por partes
+
+`git stash push -- archivo` guarda también lo preparado de los demás archivos, y al recuperarlo lo mezcla. La entrada se construye a mano con la misma forma que las de Git: cualquier otro programa la puede usar.
+
+## Buscar dónde se rompió
+
+- **En un worktree propio**, dentro de los datos de Trama. Lo abierto no se mueve. Se borra con `git worktree remove --force`, que solo se usa ahí: esa carpeta es de Trama, y si hay algo editado a mano pregunta.
+- **Ejecutar pruebas es ejecutar código del repositorio.** Se enseña la orden exacta y la carpeta, y hace falta marcar una casilla. Cambiar cualquier cosa retira el permiso. El filtro solo admite nombres, y en Windows `mvn.cmd` pasa por `cmd.exe` con la línea ya construida.
+- **Tres respuestas, no dos.** Una prueba que falla marca el commit. Una versión que no compila se salta. Un problema del equipo, como la red o el SDK, no decide nada y se para.
+
+## Carpetas en el disco
+
+`git sparse-checkout set` borra sin avisar lo que Git ignora en las carpetas que salen: un `.env` que solo existe ahí se pierde. Trama lo busca antes, lo enseña y exige confirmarlo aparte. Si entre medias aparece otro, se vuelve a preguntar.
+
+## Descartar guarda una copia
+
+Extiende A1, y cambia algo que se decía antes: descartar ya se puede deshacer. La copia tiene la forma de un stash, pero vive en un punto de recuperación, así que no ensucia la lista. **Es contenido que se queda en el repositorio**, como cualquier objeto de Git, hasta que se quita el punto. Si no se puede guardar, no se descarta nada; seguir sin copia es otra pregunta. A partir de 200 MiB se pregunta siempre.
+
+## Historial de operaciones
+
+No hay un registro nuevo. Se juntan el de Git y los puntos de recuperación, y cada fila ofrece una sola salida, la que hoy se sostiene: deshacer lo que nadie más tiene, revertir lo publicado o recuperar una copia. Lo que solo recuerda el registro de Git caduca, y se dice.
+
+## Una simulación para todas
+
+Fusionar, revertir, llevar commits, ordenar, deshacer y corregir contestan a las mismas preguntas en el mismo orden. «Comprobado» es lo que Git ha calculado sobre esos commits o consta en el clon. «Estimado» es lo que depende de otra cosa: resolver un conflicto, un hook o lo que haya pasado en el servidor desde el último Fetch.
+
+## La IA local, al lado de las reglas
+
+- **Todo funciona sin modelo.** Las explicaciones, las notas, los grupos y las propuestas salen de reglas, y las salidas que se ofrecen también. Un modelo de este tamaño no es de fiar para decidir, y sin él no se pierde nada.
+- **Lo que escribe se comprueba.** De un fallo se quita cada frase que nombre algo que no ha leído, y cualquier consejo u orden. Una propuesta para un conflicto solo puede llevar palabras que ya estén en los dos lados, y algo de cada uno.
+- **Separar cambios es cosa de reglas.** El modelo solo escribe después el mensaje de cada grupo, como siempre.
+- **Lee más cosas que antes, pero solo si se piden:** el error que se quiere entender, los asuntos de los commits de unos días o un tramo en conflicto. Los mismos filtros de credenciales valen para todo.
+
+## Lo que queda abierto
+
+- El modelo de verdad no se ha evaluado con estas peticiones. Los casos están en `tests/modelo/evaluar.test.ts`; falta ejecutarlos y apuntar el resultado en [IA-LOCAL.md](IA-LOCAL.md).
+- Maven y .NET se prueban con programas de mentira que contestan como los de verdad.
+- El fallo intermitente de foco en macOS (`integrate.spec.ts`) no tiene causa conocida. El diálogo ahora pide el foco de forma más firme y la prueba deja más datos si vuelve a pasar.
