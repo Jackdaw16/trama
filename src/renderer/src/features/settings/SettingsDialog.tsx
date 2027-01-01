@@ -5,7 +5,7 @@ import { Dialog } from '@/components/ui/overlays'
 import { call, toInfo } from '@/lib/api'
 import { DEFAULT_COLUMNS } from '@/features/history/HistoryView'
 import { setPreferences } from '@/state/app'
-import { activeTab, closeShell, notify, openShell, report, useShell } from '@/state/store'
+import { activeTab, closeShell, notify, openDialog, openShell, report, useShell } from '@/state/store'
 import type { AiState } from '../../../../shared/types'
 
 export const DEFAULT_LAYOUT = { sidebar: 220, details: 340 }
@@ -22,6 +22,7 @@ export function SettingsDialog() {
         <Row label="Tema"><Segmented label="Tema" value={theme} onChange={(v) => setPreferences({ theme: v })} options={[{ value: 'dark', label: 'Oscuro' }, { value: 'light', label: 'Claro' }]} /></Row>
         <Row label="Diferencias"><Segmented label="Diferencias" value={diffStyle} onChange={(v) => setPreferences({ diffStyle: v })} options={[{ value: 'unified', label: 'Unificado' }, { value: 'split', label: 'Lado a lado' }]} /></Row>
         <Row label="Ramas"><Segmented label="Ver las ramas" value={refsView} onChange={(v) => setPreferences({ refsView: v })} options={[{ value: 'tree', label: 'Por carpetas' }, { value: 'list', label: 'En una lista' }]} /></Row>
+        {tab && <Row label="Identidad"><Button size="sm" onClick={() => { closeShell(); openDialog(tab, { kind: 'identity' }) }}>Nombre, correo y firma de {tab.state.snapshot.name}…</Button></Row>}
         <Row label="Paneles"><Button size="sm" onClick={() => { setPreferences({ layout: DEFAULT_LAYOUT, columns: DEFAULT_COLUMNS }); window.dispatchEvent(new Event('trama:reset-layout')) }}>Restaurar proporciones</Button></Row>
         <Row label="Git">{boot.git.available ? <span className="min-w-0 text-right"><span className="block">{boot.git.info.version}{!boot.git.info.tested && <span className="text-warn"> · versión sin validar con Trama</span>}</span><span className="code selectable block truncate text-fg-3" title={boot.git.info.path}>{boot.git.info.path}</span></span> : <span className="text-warn">No encontrado</span>}</Row>
       </div>

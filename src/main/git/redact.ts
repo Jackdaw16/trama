@@ -6,6 +6,10 @@ export function redactSecrets(text: string): string {
     .replace(/((?:authorization|token|password|passwd|secret)\s*[:=]\s*)\S+/gi, '$1•••')
 }
 
+/** ¿Lleva una clave dentro? Un nombre de usuario solo, como el `git@` de SSH o la organización de Azure, no lo es. */
+export const carriesSecret = (url: string): boolean =>
+  /^[a-z][a-z0-9+.-]*:\/\/[^\s/@]*:[^\s/@]+@/i.test(url) || /\b(?:gh[pousr]_|github_pat_|glpat-)[A-Za-z0-9_-]{8,}/.test(url) || /^https?:\/\/[A-Za-z0-9_-]{32,}@/i.test(url)
+
 /** Argumentos cuyo valor es contenido del usuario y no debe aparecer en el registro. */
 const PRIVATE_VALUES = new Set(['-m', '--message', '-F'])
 

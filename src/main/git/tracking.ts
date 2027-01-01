@@ -4,7 +4,7 @@ import { validateBranchName } from './branches'
 import { classifyFailure } from './classify'
 import type { GitRunner } from './exec'
 import type { Repo } from './repo'
-import { protectedNames } from './rewrite'
+import { guardsOf } from './guards'
 import { blockedReason, upstreamOf, type RepoState } from './state'
 
 /**
@@ -39,7 +39,7 @@ export async function planTracking(runner: GitRunner, repo: Repo, state: RepoSta
     const shared = r.code !== 0 ? null : await runner.run({ cwd: repo.root, quiet: true, args: ['merge-base', own.oid, target.oid] })
     plan.next = { ref: target.ref, name: `${target.remote}/${target.name}`, ahead: ahead ?? null, behind: behind ?? null }
     if (shared?.code === 1) plan.notes.push(`No comparten ningún commit: seguramente ${plan.next.name} no es la rama que buscas.`)
-    if (target.name !== branch) plan.notes.push(protectedNames(state).has(target.name.toLowerCase())
+    if (target.name !== branch) plan.notes.push(guardsOf(state).has(target.name)
       ? `Push enviaría tus commits directamente a ${target.name}, la rama principal de ${target.remote}. Si lo que quieres es una PR, publica ${branch} con su nombre.`
       : `Push enviaría a ${target.name}, que no se llama como tu rama.`)
   }
@@ -64,8 +64,9 @@ export function planRename(state: RepoState, ref: string, planId: string): Renam
   const own = local(state, ref)
   const branch = ref.slice(11)
   const now = followed(state, ref)
+  const guard = guardsOf(state).why(branch)
   const stop = blockedReason(state)
-    ?? (protectedNames(state).has(branch.toLowerCase()) ? `${branch} está protegida: otras personas, los remotos y la CI cuentan con ese nombre.` : null)
+    ?? (guard ? `${branch} ${guard}: otras personas, los remotos y la CI cuentan con ese nombre.` : null)
     ?? (state.branches.find((b) => b.ref === ref)?.busyWorktree ? 'Está abierta en otro worktree. Renómbrala desde allí o ciérralo antes.' : null)
   return {
     plan: { planId: stop ? null : planId, ref, branch, oid: own.oid, active: state.head.kind === 'branch' && state.head.ref === ref, follows: now && now.ref.startsWith('refs/remotes/') ? now : null, stop },

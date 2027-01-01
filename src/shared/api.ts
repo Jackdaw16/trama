@@ -49,6 +49,14 @@ const oids = z.array(oid).min(1).max(500)
 const path = z.string().min(1).max(32_768)
 const day = z.string().regex(/^(?:\d{4}-\d{2}-\d{2})?$/)
 const query = z.strictObject({ message: text(500), author: text(200), since: day, until: day, path: text(4096), content: text(1000), by: z.enum(['text', 'pattern']), exact: z.boolean(), from: end.nullable() })
+const remoteName = text(200)
+const url = text(4096)
+const remoteAction = z.discriminatedUnion('do', [
+  z.strictObject({ do: z.literal('add'), name: remoteName, url }), z.strictObject({ do: z.literal('edit'), name: remoteName, url, pushUrl: url.nullable() }),
+  z.strictObject({ do: z.literal('rename'), name: remoteName, to: remoteName }), z.strictObject({ do: z.literal('remove'), name: remoteName }), z.strictObject({ do: z.literal('prune'), name: remoteName })
+])
+const identityFields = { name: text(200), email: text(320), sign: z.boolean().nullable(), format: z.enum(['openpgp', 'ssh', 'x509']), key: text(1000).nullable() }
+const worktreeStart = z.discriminatedUnion('kind', [z.strictObject({ kind: z.literal('branch'), ref }), z.strictObject({ kind: z.literal('new'), name: text(250), start: end }), z.strictObject({ kind: z.literal('detached'), start: end })])
 const line = z.number().int().min(1).max(10_000_000)
 
 export const requestSchemas = {
@@ -159,6 +167,23 @@ export const requestSchemas = {
   confirmPatch: z.tuple([id, id]),
   planCopy: z.tuple([context, oids, copyTarget, z.boolean()]),
   readCopyDiff: z.tuple([context, text(32_768)]),
+  setProtect: z.tuple([context, text(250), z.boolean()]),
+  identity: z.tuple([context]),
+  applyIdentity: z.tuple([context, z.strictObject(identityFields).nullable()]),
+  identityProfiles: z.tuple([]),
+  saveIdentityProfile: z.tuple([z.strictObject({ id: text(200), label: z.string().trim().min(1).max(80), ...identityFields })]),
+  removeIdentityProfile: z.tuple([id]),
+  remotes: z.tuple([context]),
+  planRemote: z.tuple([context, remoteAction, id]),
+  confirmRemote: z.tuple([id, id]),
+  worktrees: z.tuple([context]),
+  worktreeHome: z.tuple([context]),
+  chooseWorktreeParent: z.tuple([]),
+  createWorktree: z.tuple([context, id, text(200), worktreeStart]),
+  openWorktree: z.tuple([context, path]),
+  revealWorktree: z.tuple([context, path]),
+  planWorktreeRemoval: z.tuple([context, path]),
+  confirmWorktreeRemoval: z.tuple([id, id]),
   trackedFiles: z.tuple([context]),
   fileLog: z.tuple([context, oid, path, z.number().int().min(1).max(5000)]),
   blame: z.tuple([context, oid, path]),
@@ -325,6 +350,23 @@ export interface MethodResults {
   confirmPatch: { count: number }
   planCopy: T.CopyPlan
   readCopyDiff: T.DiffDoc
+  setProtect: null
+  identity: T.IdentityReport
+  applyIdentity: T.IdentityReport
+  identityProfiles: T.IdentityProfile[]
+  saveIdentityProfile: T.IdentityProfile[]
+  removeIdentityProfile: T.IdentityProfile[]
+  remotes: T.RemoteDetails[]
+  planRemote: T.RemotePlan
+  confirmRemote: T.RemoteOutcome
+  worktrees: T.WorktreeInfo[]
+  worktreeHome: { token: string; path: string }
+  chooseWorktreeParent: { token: string; path: string } | null
+  createWorktree: { path: string }
+  openWorktree: T.OpenOutcome
+  revealWorktree: null
+  planWorktreeRemoval: T.WorktreeRemoval
+  confirmWorktreeRemoval: { path: string; saved: string | null }
   trackedFiles: string[]
   fileLog: T.FileLog
   blame: T.Blame

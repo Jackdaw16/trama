@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { statSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import type { AppEvent, CloneRequest, GitStatus, OpenOutcome, OperationRecord } from '../shared/types'
+import type { AppEvent, CloneRequest, Context, GitStatus, OpenOutcome, OperationRecord } from '../shared/types'
 import { Assistant } from './ai/assistant'
 import type { LocalModel } from './ai/local/draft'
 import { DEFAULT_MODEL, type AiTransport } from './ai/request'
@@ -160,7 +160,7 @@ export class Workspace {
     return [...this.#sessions.values()].find((s) => s.repo.root === root && s.repo.identity === identity)
   }
 
-  async #open(root: string, identity: string): Promise<OpenOutcome> {
+  async #open(root: string, identity: string, commonDir: string | null = null): Promise<OpenOutcome> {
     const runner = this.#requireRunner()
     // Misma raíz física, misma pestaña: da igual si se llega por recientes, una subcarpeta o un alias.
     const existing = this.#find(root, identity)
@@ -168,6 +168,7 @@ export class Workspace {
     const repo = await openRepo(runner, root)
     if (repo.root === root && repo.identity !== identity)
       throw new AppError('STALE_STATE', 'La carpeta ha cambiado mientras se abría. Vuelve a elegirla.')
+    if (commonDir !== null && (repo.root !== root || repo.commonDir !== commonDir)) throw new AppError('STALE_STATE', 'En esa carpeta ya no está este repositorio.')
     if (repo.root !== root) {
       // La raíz que dice Git no es la que se confirmó: hay que volver a preguntar.
       const requestId = randomUUID()
@@ -231,9 +232,24 @@ export class Workspace {
     return { token, path: real }
   }
 
+  cloneParent(token: string): string {
+    const parent = this.#parents.get(token)
+    if (!parent) throw new AppError('INVALID_FOLDER', 'Elige la carpeta donde crearla.')
+    return parent
+  }
+  /** Carpetas abiertas en alguna pestaña. */
+  get roots(): ReadonlySet<string> { return new Set([...this.#sessions.values()].map((s) => s.repo.root)) }
+  /**
+   * Otra carpeta del mismo repositorio. No se vuelve a pedir confianza: comparte configuración y hooks con el que ya está abierto,
+   * y Git es quien dice que es suya.
+   */
+  async openWorktree(session: RepoSession, ctx: Context, path: string): Promise<OpenOutcome> {
+    const root = await session.worktreeFolder(ctx, path)
+    return this.#open(root, pathIdentity(root), session.repo.commonDir)
+  }
+
   async clone(request: CloneRequest): Promise<OpenOutcome> {
-    const parent = this.#parents.get(request.parentToken)
-    if (!parent) throw new AppError('INVALID_FOLDER', 'Elige la carpeta donde clonar.')
+    const parent = this.cloneParent(request.parentToken)
     const target = await this.operation(request.operationId, (options) =>
       cloneRepository(this.#requireRunner(), this.#options.policy, { url: request.url, parent, folder: request.folder }, options))
     if (target !== join(parent, request.folder) && target !== realPath(join(parent, request.folder)))

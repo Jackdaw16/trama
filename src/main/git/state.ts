@@ -6,6 +6,7 @@ import type { BranchRef, BrokenRef, FileRow, Head, OperationKind, PendingKind, R
 import { AppError } from './app-error'
 import { classifyFailure } from './classify'
 import type { GitRunner } from './exec'
+import { guardsOf, readProtect } from './guards'
 import { STASH_FORMAT, parseStashes, parseWorktrees, type RawRef } from './parse-refs'
 import { parseStatus, type StatusEntry, type StatusResult } from './parse-status'
 import { redactSecrets } from './redact'
@@ -29,6 +30,8 @@ export interface RepoState {
   tags: TagRef[]
   stashes: StashEntry[]
   remotes: RemoteInfo[]
+  /** Patrones de ramas protegidas elegidos en este clon. */
+  protect: string[]
   shallow: string[]
   /** Rama + OID + operación en curso. */
   headKey: string
@@ -126,13 +129,14 @@ const indexPart = (e: StatusEntry): string => `${e.x} ${e.modeHead} ${e.modeInde
 export async function readState(runner: GitRunner, repo: Repo, signal?: AbortSignal): Promise<RepoState> {
   if (!existsSync(repo.root)) throw new AppError('ACCESS_LOST', 'La carpeta del repositorio ya no está disponible.')
   const opts = { cwd: repo.root, quiet: true, ...(signal ? { signal } : {}) }
-  const [statusOut, { refs, broken }, stashOut, worktreeOut, remoteOut, operation] = await Promise.all([
+  const [statusOut, { refs, broken }, stashOut, worktreeOut, remoteOut, operation, protect] = await Promise.all([
     runner.run({ ...opts, args: ['status', '--porcelain=v2', '--branch', '-z', '-uall', '--renames'] }),
     readRefs(runner, opts),
     runner.run({ ...opts, args: ['stash', 'list', '-z', STASH_FORMAT] }),
     runner.run({ ...opts, args: ['worktree', 'list', '--porcelain', '-z'] }),
     runner.run({ ...opts, args: ['remote', '-v'] }),
-    readOperation(runner, repo)
+    readOperation(runner, repo),
+    readProtect(runner, repo)
   ])
   if (statusOut.code !== 0) throw classifyFailure(statusOut, 'Git no ha podido leer el estado del repositorio.')
 
@@ -152,6 +156,7 @@ export async function readState(runner: GitRunner, repo: Repo, signal?: AbortSig
         ? { kind: 'unborn', branch: status.branch, ref: `refs/heads/${status.branch}` }
         : { kind: 'branch', branch: status.branch, ref: `refs/heads/${status.branch}`, oid: status.oid }
 
+  const guards = guardsOf({ refs, remotes, protect })
   const byRef = new Map(refs.map((r) => [r.ref, r] as const))
   const entries = new Map(status.entries.map((e) => [entryKey(e), e] as const))
   const fingerprints = await fingerprintAll(repo.root, status.entries)
@@ -166,15 +171,16 @@ export async function readState(runner: GitRunner, repo: Repo, signal?: AbortSig
   // Orden de las filas, no el de llegada de cada lstat: la clave debe ser determinista.
   const statusKey = hash(statusOut.stdout, status.entries.map((e) => fingerprints.get(entryKey(e)) ?? '').join('|'))
   const refsKey = hash(status.oid ?? '', refs.filter((r) => !r.symref).map((r) => `${r.ref} ${r.oid}`).join('\n'), shallow.join(), broken.map((b) => `${b.ref} ${b.oid}`).join('\n'))
-  const digest = hash(headKey, statusKey, refsKey, stashOut.stdout, remoteOut.stdout, [...busy].join('\n'),
+  const digest = hash(headKey, statusKey, refsKey, stashOut.stdout, remoteOut.stdout, [...busy].join('\n'), protect.join('\n'),
     refs.map((r) => `${r.ref} ${r.upstream}`).join('\n'))
 
   return {
-    status, head, upstream: readUpstream(status, head, byRef), operation, entries, fingerprints, refs, broken, stashes, remotes, shallow,
+    status, head, upstream: readUpstream(status, head, byRef), operation, entries, fingerprints, refs, broken, stashes, remotes, protect, shallow,
     branches: refs.filter((r) => r.ref.startsWith('refs/heads/')).map((r) => ({
       ref: r.ref, name: r.ref.slice(11), oid: r.oid, time: r.time,
       ...(r.upstream ? { upstream: shortRemote(r.upstream), upstreamGone: !byRef.has(r.upstream) } : {}),
-      ...(busy.has(r.ref) ? { busyWorktree: true } : {})
+      ...(busy.has(r.ref) ? { busyWorktree: true } : {}),
+      ...(guards.has(r.ref.slice(11)) ? { guard: guards.why(r.ref.slice(11))! } : {})
     })),
     remoteBranches: refs.filter((r) => r.ref.startsWith('refs/remotes/') && !r.symref).map((r) => {
       const name = r.ref.slice(13)
@@ -296,7 +302,7 @@ export function toSnapshot(
     repoId, generation, name: repo.name, path: repo.root, head: state.head, upstream: state.upstream, operation: state.operation,
     files, counts: { paths, staged, unstaged, untracked, conflicts },
     branches: state.branches, remoteBranches: state.remoteBranches, tags: state.tags, stashes: state.stashes, remotes: state.remotes,
-    broken: state.broken, refsKey: state.refsKey, shallow: state.shallow.length > 0, partialClone: repo.partialClone, linkedWorktree: repo.linkedWorktree,
+    protect: state.protect, broken: state.broken, refsKey: state.refsKey, shallow: state.shallow.length > 0, partialClone: repo.partialClone, linkedWorktree: repo.linkedWorktree,
     lastFetch, blocked: blockedReason(state)
   }
 }

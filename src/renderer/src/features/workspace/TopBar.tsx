@@ -73,6 +73,7 @@ function Sync({ compact }: { compact: boolean }) {
       {item('fetch', 'Fetch', 'solo consulta')}
       {item('pull', 'Pull', upstream?.behind ? `${formatNumber(upstream.behind)} por traer` : 'si no ha divergido')}
       {item('push', 'Push…', upstream?.ahead ? `${formatNumber(upstream.ahead)} por publicar` : 'con revisión')}
+      <MenuItem disabled={upstream === null} onSelect={() => openDialog(tab, { kind: 'sync' })}><Split size={14} className="shrink-0" />Qué llega y qué sale…</MenuItem>
       <MenuSeparator />
       <MenuItem onSelect={() => void refresh(tab)}><RefreshCw size={14} className="shrink-0" />Releer la carpeta<Keys className="ml-auto pl-5">Ctrl R</Keys></MenuItem>
     </MenuContent>

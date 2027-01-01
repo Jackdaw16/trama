@@ -2,10 +2,10 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type {
   AbortOutcome, AbortPlan, AmendContent, AmendOutcome, AmendPlan, Blame, CleanOutcome, CleanPlan, CommitDetails, CommitOutcome, CompareFiles, Comparison, ConflictDoc, ConnectionCheck, Context, CopyOutcome,
-  CopyPlan, CopyTarget, DiffDoc, FetchOutcome, FileKey, FileLog, FileOutcome, FileRow, HealthReport, HistoryPage, IgnoreOutcome, IgnorePlan, IgnoreRequest, IndexChange, Integrity, LineLog, LinePick, LineRange, MergeForecast,
-  MergeOutcome, MergePlan, MovesPage, PatchPlan, PatchScope, PendingInfo, PreflightReport, PullOutcome, PushCheck, PushOutcome, PushPlan, RecoveryPoint, RemoteTag, RenameOutcome, RenamePlan,
+  CopyPlan, CopyTarget, DiffDoc, FetchOutcome, FileKey, FileLog, FileOutcome, FileRow, HealthReport, HistoryPage, IdentityChange, IdentityReport, IgnoreOutcome, IgnorePlan, IgnoreRequest, IndexChange, Integrity, LineLog, LinePick, LineRange, MergeForecast,
+  MergeOutcome, MergePlan, MovesPage, PatchPlan, PatchScope, PendingInfo, PreflightReport, PullOutcome, PushCheck, PushOutcome, PushPlan, RecoveryPoint, RemoteAction, RemoteDetails, RemoteOutcome, RemotePlan, RemoteTag, RenameOutcome, RenamePlan,
   RepoSnapshot, RestorePlan, RevertOutcome, RevertPlan, SearchQuery, SequenceInfo, SequenceOutcome, SequencePlan, SeriesDiff, StashPlan, StashScope, StashUse, StashView, TagAction, TagDetails, TagOutcome, TagPlan, TrackingOutcome,
-  TrackingPlan, UncommitKeep, UncommitOutcome, UncommitPlan
+  TrackingPlan, UncommitKeep, UncommitOutcome, UncommitPlan, WorktreeInfo, WorktreeRemoval, WorktreeStart
 } from '../../shared/types'
 import { amendDiff, planAmend, runAmend, type AmendRecord } from './amend'
 import { AppError } from './app-error'
@@ -22,6 +22,10 @@ import type { GitRunner } from './exec'
 import { checkIntegrity } from './fsck'
 import { lockPath, readHealth } from './health'
 import { HistoryReader } from './history'
+import { setProtect } from './guards'
+import { applyIdentity, readIdentity } from './identity'
+import { listRemotes, planRemote, runRemote, type RemoteRecord } from './remote-admin'
+import { createWorktree, listWorktrees, mainFolder, planRemoval, runRemoval, type WorktreeRecord } from './worktrees'
 import { compareSeries } from './series'
 import { SEARCH_BUDGET, SEARCH_PAGE, searchArgs } from './search'
 import { blameFile, fileLog, findFunction, lineLog, trackedFiles } from './trace'
@@ -354,6 +358,55 @@ export class RepoSession {
     this.#traceAbort = new AbortController()
     return this.#traceAbort.signal
   }
+  // ── Espacio de trabajo ───────────────────────────────────────────────────
+
+  async setProtect(ctx: Context, pattern: string, on: boolean): Promise<null> {
+    await this.#mutate(ctx, { detached: true }, (state) => setProtect(this.runner, this.repo, state, pattern, on))
+    return null
+  }
+  identity(ctx: Context): Promise<IdentityReport> {
+    this.#seen(ctx)
+    return readIdentity(this.runner, this.repo)
+  }
+  async applyIdentity(ctx: Context, change: IdentityChange | null): Promise<IdentityReport> {
+    await this.#mutate(ctx, { detached: true }, () => applyIdentity(this.runner, this.repo, change))
+    return readIdentity(this.runner, this.repo)
+  }
+  remotes(ctx: Context): Promise<RemoteDetails[]> {
+    return listRemotes(this.runner, this.repo, this.policy, this.#seen(ctx))
+  }
+  planRemote(ctx: Context, action: RemoteAction, options?: TransportOptions): Promise<RemotePlan> {
+    return this.#review(ctx, 'remote', (state, id) => planRemote(this.runner, this.repo, this.policy, state, action, id, options))
+  }
+  async confirmRemote(planId: string): Promise<RemoteOutcome> {
+    const record = this.#reviewed<RemoteRecord>('remote', planId)
+    return this.#exclusive(() => runRemote(this.runner, this.repo, this.journal, record))
+  }
+  worktrees(ctx: Context): Promise<WorktreeInfo[]> {
+    this.#seen(ctx)
+    return listWorktrees(this.runner, this.repo)
+  }
+  mainFolder(ctx: Context): Promise<string> {
+    this.#seen(ctx)
+    return mainFolder(this.runner, this.repo)
+  }
+  /** Solo carpetas que Git reconoce como suyas: la interfaz no puede pedir otra cualquiera. */
+  async worktreeFolder(ctx: Context, path: string): Promise<string> {
+    const found = (await this.worktrees(ctx)).find((w) => w.path === path)
+    if (!found || found.missing) throw new AppError('NOT_FOUND', 'Esa carpeta ya no está, o ya no es de este repositorio.')
+    return found.path
+  }
+  async createWorktree(ctx: Context, parent: string, folder: string, start: WorktreeStart): Promise<string> {
+    return this.#mutate(ctx, { detached: true, reread: true }, (state) => createWorktree(this.runner, this.repo, state, parent, folder, start))
+  }
+  planWorktreeRemoval(ctx: Context, path: string, open: ReadonlySet<string>): Promise<WorktreeRemoval> {
+    return this.#review(ctx, 'worktree', (state, id) => planRemoval(this.runner, this.repo, state, path, open, id))
+  }
+  async confirmWorktreeRemoval(planId: string, open: ReadonlySet<string>): Promise<{ path: string; saved: string | null }> {
+    const record = this.#reviewed<WorktreeRecord>('worktree', planId)
+    return this.#exclusive(() => runRemoval(this.runner, this.repo, this.journal, record, open))
+  }
+
   trackedFiles(ctx: Context): Promise<string[]> {
     const state = this.#seen(ctx)
     return state.status.oid === null ? Promise.resolve([]) : trackedFiles(this.runner, this.repo, state.status.oid)

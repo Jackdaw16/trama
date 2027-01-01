@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import type { RewriteStop } from '../../shared/types'
 import { readParents } from './commits'
 import type { GitRunner } from './exec'
+import { guardsOf } from './guards'
 import type { Repo } from './repo'
 import { blockedReason, type RepoState } from './state'
 
@@ -17,17 +18,6 @@ export interface TipReview {
   parents: string[]
   /** Última vez que consta que se consultó un remoto, en milisegundos. */
   lastFetch: number | null
-}
-
-/** Nunca se reescriben, tampoco sin remotos. Además, la predeterminada de cada remoto. */
-const PROTECTED = ['main', 'master', 'trunk']
-export function protectedNames(state: Pick<RepoState, 'refs' | 'remotes'>): Set<string> {
-  const names = new Set(PROTECTED)
-  for (const { name } of state.remotes) {
-    const target = state.refs.find((r) => r.ref === `refs/remotes/${name}/HEAD`)?.symref
-    if (target?.startsWith(`refs/remotes/${name}/`)) names.add(target.slice(`refs/remotes/${name}/`.length).toLowerCase())
-  }
-  return names
 }
 
 const lines = (b: Buffer): string[] => b.toString('utf8').split('\n').filter(Boolean)
@@ -55,7 +45,8 @@ export async function reviewTip(runner: GitRunner, repo: Repo, state: RepoState,
   if (state.head.kind === 'unborn') { stop('nothing', 'La rama todavía no tiene ningún commit.'); return out }
   if (state.head.kind === 'detached') { stop('nothing', 'HEAD está separado de cualquier rama. Crea una rama aquí antes.'); return out }
   const { oid, branch, ref } = state.head
-  if (protectedNames(state).has(branch.toLowerCase())) stop('protected', `${branch} está protegida: Trama no cambia lo que ya está en ella. ${words.again}`)
+  const guard = guardsOf(state).why(branch)
+  if (guard) stop('protected', `${branch} ${guard}: Trama no cambia lo que ya está en ella. ${words.again}`)
 
   const { parents, missing } = await readParents(runner, repo, oid)
   out.parents = parents
@@ -88,7 +79,8 @@ export async function reviewSeries(runner: GitRunner, repo: Repo, state: RepoSta
   const out = { stops: [] as RewriteStop[], notes: [] as string[] }
   const stop = (code: RewriteStop['code'], text: string): void => { out.stops.push({ code, text }) }
   const instead = 'Reviértelos con commits nuevos, o trabaja en una rama creada desde aquí.'
-  if (protectedNames(state).has(branch.toLowerCase())) { stop('protected', `${branch} está protegida: Trama no cambia lo que ya está en ella.`); return out }
+  const guard = guardsOf(state).why(branch)
+  if (guard) { stop('protected', `${branch} ${guard}: Trama no cambia lo que ya está en ella.`); return out }
   const list = await runner.run({ cwd: repo.root, quiet: true, args: ['rev-list', '--no-walk=unsorted', '--parents', '--stdin'], stdin: `${oids.join('\n')}\n` })
   if (list.code !== 0) { stop('shallow', 'Falta alguno de esos commits en este clon.'); return out }
   if (lines(list.stdout).some((l) => l.split(' ').length > 2)) stop('merge', 'Entre ellos hay un commit de fusión, y Trama no reescribe historias con fusiones.')

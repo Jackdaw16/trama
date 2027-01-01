@@ -55,6 +55,8 @@ export interface BranchRef {
   upstreamGone?: boolean
   /** Otro worktree enlazado la tiene extraída. */
   busyWorktree?: boolean
+  /** Por qué está protegida, para leerlo detrás de su nombre. */
+  guard?: string
 }
 export interface RemoteBranchRef { ref: string; name: string; remote: string; oid: string; time: number }
 export interface TagRef { ref: string; name: string; oid: string; annotated: boolean }
@@ -92,6 +94,8 @@ export interface RepoSnapshot {
   tags: TagRef[]
   stashes: StashEntry[]
   remotes: RemoteInfo[]
+  /** Patrones de ramas protegidas propios de este clon. */
+  protect: string[]
   /** El historial se lee sin ellas. */
   broken: BrokenRef[]
   /** Identidad de las puntas visibles. Si cambia, el historial se invalida. */
@@ -462,6 +466,60 @@ export interface SearchQuery {
 export interface SeriesPair { kind: 'same' | 'changed' | 'removed' | 'added'; before: { n: number; oid: string } | null; after: { n: number; oid: string } | null; subject: string; /** La diferencia entre los dos parches. */ diff: string | null }
 export interface SeriesDiff { before: CompareEnd; after: CompareEnd; /** Rama desde la que se cuenta cada serie. null: desde lo que comparten. */ base: string | null; counts: [number, number]; pairs: SeriesPair[]; stop: string | null }
 
+// ── Espacio de trabajo: worktrees, remotos, protección e identidad ─────────
+export interface WorktreeInfo {
+  path: string
+  name: string
+  /** Referencia completa, o null con HEAD separado. */
+  branch: string | null
+  oid: string | null
+  /** `current`: el de esta pestaña. `main`: la carpeta original, que Git no deja retirar. */
+  current: boolean
+  main: boolean
+  /** Motivo, o vacío si se bloqueó sin darlo. null: no está bloqueado. */
+  locked: string | null
+  /** La carpeta ya no está donde Git la apuntó. */
+  missing: boolean
+  /** Archivos con cambios. null: no se ha podido leer. */
+  changes: number | null
+  operation: OperationKind | null
+}
+export interface WorktreeRemoval { planId: string | null; path: string; branch: string | null; missing: boolean; stop: string | null; notes: string[]; /** Archivos ignorados que se borrarían con la carpeta. */ ignored: string[]; /** Commits que solo están en su HEAD. */ alone: string | null }
+export type WorktreeStart = { kind: 'branch'; ref: string } | { kind: 'new'; name: string; start: string } | { kind: 'detached'; start: string }
+export interface RemoteDetails {
+  name: string; fetchUrl: string
+  /** Vacío si publica en la misma dirección. */
+  pushUrls: string[]
+  /** Alguna dirección guarda una clave dentro. No se enseña. */
+  secret: boolean
+  /** Por qué Trama no opera con él. */
+  trouble: string | null
+  branches: number; followers: string[]
+}
+export type RemoteAction = { do: 'add'; name: string; url: string } | { do: 'edit'; name: string; url: string; pushUrl: string | null } | { do: 'rename'; name: string; to: string } | { do: 'remove'; name: string } | { do: 'prune'; name: string }
+export interface RemotePlan {
+  planId: string | null; action: RemoteAction['do']; name: string; stop: string | null
+  /** Campo al que se refiere `stop`. */
+  field: 'name' | 'url' | 'push' | null
+  notes: string[]
+  /** Copias locales de ramas remotas a las que afecta. `only`: guarda commits que no están en ningún otro sitio de este clon. */
+  branches: { name: string; oid: string; only: boolean }[]
+  /** Ramas locales que se quedan sin seguimiento o que cambian de nombre de seguimiento. */
+  followers: string[]
+}
+export interface RemoteOutcome { name: string; removed: number; saved: number }
+export interface IdentityValue { value: string; scope: 'system' | 'global' | 'local' | 'worktree' | 'command'; origin: string }
+export interface IdentityReport {
+  name: IdentityValue | null; email: IdentityValue | null
+  /** Claves que este clon tiene puestas por su cuenta. */
+  own: string[]
+  signing: { on: boolean; from: IdentityValue | null; format: string; key: IdentityValue | null }
+}
+export type SigningFormat = 'openpgp' | 'ssh' | 'x509'
+/** `sign: null`: lo que diga la configuración global. */
+export interface IdentityChange { name: string; email: string; sign: boolean | null; format: SigningFormat; key: string | null }
+export interface IdentityProfile extends IdentityChange { id: string; label: string }
+
 // ── Seguimiento, nombres y tags ────────────────────────────────────────────
 export interface TrackingPlan {
   planId: string | null
@@ -674,6 +732,8 @@ export interface CleanBranch {
   same: boolean
   /** Pista aparte, que no decide nada: seguía a una rama remota que este clon ya no ve. */
   gone: boolean
+  /** Sus cambios ya están en la referencia, pero en otros commits: se integró con rebase o con squash. */
+  equal: 'rebase' | 'squash' | null
   /** Por qué se queda. null si se puede borrar. */
   keep: { code: 'reference' | 'protected' | 'active' | 'worktree' | 'own'; text: string } | null
 }

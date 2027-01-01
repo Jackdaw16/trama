@@ -3,12 +3,12 @@ import { join } from 'node:path'
 import type { CleanBranch, CleanOutcome, CleanPlan } from '../../shared/types'
 import { AppError } from './app-error'
 import { classifyFailure } from './classify'
-import { resolveEnd } from './compare'
+import { mergeTrees, resolveEnd, withScratch } from './compare'
 import type { GitRunner } from './exec'
 import { splitNul } from './nul-split'
 import { dropUnused, savePoints, type RecoveryJournal } from './recovery'
 import type { Repo } from './repo'
-import { protectedNames } from './rewrite'
+import { guardsOf } from './guards'
 import { blockedReason, type RepoState } from './state'
 
 /**
@@ -41,7 +41,7 @@ export async function planClean(runner: GitRunner, repo: Repo, state: RepoState,
     unfinished(repo)
   ])
   if (listing.code !== 0) throw classifyFailure(listing, 'Git no ha podido comparar las ramas.')
-  const guarded = protectedNames(state)
+  const guarded = guardsOf(state)
   const current = state.head.kind === 'detached' ? null : state.head.ref
   plan.branches = listing.stdout.toString('utf8').split('\n').filter(Boolean).flatMap((line): CleanBranch[] => {
     const [at, tip, time, counts, subject] = line.split('\0')
@@ -52,15 +52,38 @@ export async function planClean(runner: GitRunner, repo: Repo, state: RepoState,
     const keep = ((): CleanBranch['keep'] => {
       if (at === ref) return { code: 'reference', text: 'Es la referencia' }
       if (at === current) return { code: 'active', text: 'Es la rama activa' }
-      if (guarded.has(branch.name.toLowerCase())) return { code: 'protected', text: 'Protegida' }
+      if (guarded.has(branch.name)) return { code: 'protected', text: 'Protegida' }
       if (branch.busyWorktree) return { code: 'worktree', text: 'Abierta en otro worktree' }
       if (elsewhere.has(at!)) return { code: 'worktree', text: 'Tiene un rebase o un bisect a medias' }
       return own > 0 ? { code: 'own', text: `Tiene ${own === 1 ? 'un commit que no está' : `${own} commits que no están`} en ${label}` } : null
     })()
-    return [{ ref: at!, name: branch.name, oid: tip, subject: subject ?? '', time: Number(time) || 0, own, same: tip === oid, gone: branch.upstreamGone === true, keep }]
+    return [{ ref: at!, name: branch.name, oid: tip, subject: subject ?? '', time: Number(time) || 0, own, same: tip === oid, gone: branch.upstreamGone === true, equal: null, keep }]
   })
+  await sameWork(runner, repo, plan.branches.filter((b) => b.keep?.code === 'own' && b.own <= MAX_OWN).sort((a, b) => Number(b.gone) - Number(a.gone) || b.time - a.time).slice(0, MAX_LOOKED), oid)
   if (plan.stop === null && plan.branches.some((b) => b.keep === null)) plan.planId = planId
   return record
+}
+
+const MAX_OWN = 200
+const MAX_LOOKED = 40
+/**
+ * Ramas cuyo trabajo ya está en la referencia, pero en otros commits: las que una PR integró con squash o con rebase. Se pueden
+ * borrar sin perder el cambio, aunque sí se pierde la historia con la que se hizo: por eso se dicen aparte y nunca van elegidas.
+ */
+async function sameWork(runner: GitRunner, repo: Repo, list: CleanBranch[], oid: string): Promise<void> {
+  if (list.length === 0) return
+  const quiet = { cwd: repo.root, quiet: true }
+  const wanted = (await runner.run({ ...quiet, args: ['rev-parse', `${oid}^{tree}`] })).stdout.toString('latin1').trim()
+  await withScratch(repo, async (env) => {
+    for (const b of list) {
+      const picks = await runner.run({ ...quiet, args: ['cherry', oid, b.oid] })
+      const rows = picks.stdout.toString('latin1').split('\n').filter(Boolean)
+      if (picks.code === 0 && rows.length > 0 && rows.every((l) => l.startsWith('- '))) b.equal = 'rebase'
+      // Si fusionarla ahora no cambiara ni un archivo, todo lo que hace ya está. Salvo que no haga nada: un commit vacío también dice algo.
+      else if ((await mergeTrees(runner, repo, env, oid, b.oid).catch(() => null))?.tree === wanted && (await runner.run({ ...quiet, args: ['diff', '--quiet', '--no-ext-diff', `${oid}...${b.oid}`, '--'] })).code === 1) b.equal = 'squash'
+      if (b.equal) b.keep = null
+    }
+  })
 }
 
 /**
@@ -95,6 +118,7 @@ export async function runClean(runner: GitRunner, repo: Repo, journal: RecoveryJ
     if (!same) throw changed(`${b.name} ya no existe.`)
     if (same.oid !== b.oid) throw changed(`${b.name} se ha movido.`)
     if (same.keep) throw changed(`${b.name}: ${same.keep.text.toLowerCase()}.`)
+    if (same.equal !== b.equal) throw changed(`${b.name} ya no está igual respecto a ${reference.label}.`)
   }
 
   const points = await savePoints(runner, repo, journal, list.map((b) => ({ operation: 'clean', branch: b.name, before: b.oid })))

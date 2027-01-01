@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
+import { dirname } from 'node:path'
 import type { MethodArgs, MethodName, MethodResults } from '../../shared/api'
 import type { Context } from '../../shared/types'
 import type { RepoSession } from '../git/session'
@@ -203,6 +205,38 @@ export function createHandlers(workspace: Workspace, store: PreferenceStore, des
     confirmPatch: (repoId, planId) => workspace.session(repoId).confirmPatch(planId),
     planCopy: (ctx, oids, target, move) => at(ctx).planCopy(ctx, oids, target, move),
     readCopyDiff: (ctx, path) => at(ctx).readCopyDiff(ctx, path),
+    setProtect: (ctx, pattern, on) => at(ctx).setProtect(ctx, pattern, on),
+    identity: (ctx) => at(ctx).identity(ctx),
+    applyIdentity: (ctx, change) => at(ctx).applyIdentity(ctx, change),
+    identityProfiles: () => store.get().identities,
+    saveIdentityProfile: (profile) => {
+      store.update((d) => {
+        const own = { ...profile, id: d.identities.some((p) => p.id === profile.id) ? profile.id : randomUUID() }
+        return { ...d, identities: [...d.identities.filter((p) => p.id !== own.id), own].slice(-20) }
+      })
+      return store.get().identities
+    },
+    removeIdentityProfile: (id) => {
+      store.update((d) => ({ ...d, identities: d.identities.filter((p) => p.id !== id) }))
+      return store.get().identities
+    },
+    remotes: (ctx) => at(ctx).remotes(ctx),
+    planRemote: (ctx, action, operationId) => action.do === 'prune' ? workspace.operation(operationId, (options) => at(ctx).planRemote(ctx, action, options)) : at(ctx).planRemote(ctx, action),
+    confirmRemote: (repoId, planId) => workspace.session(repoId).confirmRemote(planId),
+    worktrees: (ctx) => at(ctx).worktrees(ctx),
+    worktreeHome: async (ctx) => workspace.registerCloneParent(dirname(await at(ctx).mainFolder(ctx))),
+    chooseWorktreeParent: async () => {
+      const folder = await desktop.chooseFolder('Elegir dónde crear la carpeta', 'Elegir carpeta')
+      return folder === null ? null : workspace.registerCloneParent(folder)
+    },
+    createWorktree: async (ctx, token, folder, start) => ({ path: await at(ctx).createWorktree(ctx, workspace.cloneParent(token), folder, start) }),
+    openWorktree: (ctx, path) => workspace.openWorktree(at(ctx), ctx, path),
+    revealWorktree: async (ctx, path) => {
+      desktop.reveal(await at(ctx).worktreeFolder(ctx, path))
+      return null
+    },
+    planWorktreeRemoval: (ctx, path) => at(ctx).planWorktreeRemoval(ctx, path, workspace.roots),
+    confirmWorktreeRemoval: (repoId, planId) => workspace.session(repoId).confirmWorktreeRemoval(planId, workspace.roots),
     trackedFiles: (ctx) => at(ctx).trackedFiles(ctx),
     fileLog: (ctx, rev, path, limit) => at(ctx).fileLog(ctx, rev, path, limit),
     blame: (ctx, rev, path) => at(ctx).blame(ctx, rev, path),

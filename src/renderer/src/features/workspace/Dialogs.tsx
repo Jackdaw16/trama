@@ -34,11 +34,16 @@ import { StartDialog } from '../tasks/StartDialog'
 import { TaskDialog } from '../tasks/TaskDialog'
 import { RenameDialog, TrackingDialog } from './BranchDialogs'
 import { CleanDialog } from './CleanDialog'
+import { GuardsDialog } from './GuardsDialog'
 import { HealthDialog } from './HealthDialog'
+import { IdentityDialog } from './IdentityDialog'
 import { MovesDialog } from './MovesDialog'
 import { Palette } from './Palette'
+import { RemotesDialog } from './RemotesDialog'
+import { SyncDialog } from './SyncDialog'
 import { NewTagDialog, TagsDialog } from './TagsDialog'
 import { ThreadProgress } from './ThreadProgress'
+import { NewWorktreeDialog, RemoveWorktreeDialog, WorktreesDialog } from './WorktreesDialog'
 
 type Of<K extends string> = Extract<ShellDialog | TabDialog, { kind: K }>
 /** Los de la ventana y los de un proyecto comparten aspecto, pero no dueño: cada uno sabe cerrarse. */
@@ -78,6 +83,13 @@ function TabDialogs() {
     case 'patch': return <PatchDialog key={dialog.plan.planId} plan={dialog.plan} />
     case 'file': return <FileDialog key={`${dialog.rev}:${dialog.path}`} path={dialog.path} rev={dialog.rev} now={dialog.now} />
     case 'pick-file': return <PickFileDialog />
+    case 'worktrees': return <WorktreesDialog />
+    case 'worktree-new': return <NewWorktreeDialog start={dialog.start} label={dialog.label} />
+    case 'worktree-remove': return <RemoveWorktreeDialog key={dialog.path} path={dialog.path} />
+    case 'remotes': return <RemotesDialog pick={dialog.pick} />
+    case 'guards': return <GuardsDialog name={dialog.name} />
+    case 'identity': return <IdentityDialog />
+    case 'sync': return <SyncDialog />
     case 'search': return <SearchDialog />
     case 'series': return <SeriesDialog before={dialog.before} after={dialog.after} />
     case 'copy': return <CopyDialog key={dialog.oids.join()} oids={dialog.oids} />
