@@ -1,4 +1,4 @@
-import { ChevronDown, CircleAlert, CircleCheck, CircleDashed, GitBranch, Info, LifeBuoy, Pencil, Sparkles, TriangleAlert, Undo, Wrench, X } from 'lucide-react'
+import { ChevronDown, CircleAlert, CircleCheck, CircleDashed, GitBranch, Group, Info, LifeBuoy, Pencil, Sparkles, TriangleAlert, Undo, Wrench, X } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { Menu, MenuContent, MenuItem, MenuTrigger, Tip } from '@/components/ui/overlays'
@@ -76,6 +76,7 @@ export function Composer({ staged, hiddenStaged }: { staged: FileRow[]; hiddenSt
             <MenuItem disabled={snapshot.blocked !== null || snapshot.head.kind !== 'branch'} onSelect={() => openDialog(tab, { kind: 'amend' })}><Pencil size={14} />Corregir el último commit…</MenuItem>
             <MenuItem disabled={block !== null || staged.length === 0 || snapshot.head.kind !== 'branch'} onSelect={() => openDialog(tab, { kind: 'fixup' })}><Wrench size={14} />Confirmar como corrección de otro…</MenuItem>
             <MenuItem disabled={snapshot.blocked !== null || snapshot.head.kind !== 'branch'} onSelect={() => openDialog(tab, { kind: 'uncommit' })}><Undo size={14} />Deshacer el último commit…</MenuItem>
+            <MenuItem disabled={snapshot.counts.paths === 0} onSelect={() => openDialog(tab, { kind: 'groups' })}><Group size={14} />¿Es un solo cambio?…</MenuItem>
             <MenuItem onSelect={() => openDialog(tab, { kind: 'operations' })}><LifeBuoy size={14} />Historial de operaciones…</MenuItem>
           </MenuContent>
         </Menu>

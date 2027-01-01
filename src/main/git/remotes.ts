@@ -304,7 +304,9 @@ export async function push(
     throw new AppError('PUSH_REJECTED',
       /non-fast-forward|fetch first|stale info/i.test(why)
         ? 'El remoto tiene commits que tú no tienes. Haz Fetch y revisa la divergencia; Trama nunca fuerza un envío.'
-        : 'El remoto ha rechazado el envío: una regla o un hook del servidor no lo admite. Debajo está lo que ha contestado.', { ...(detail ? { detail } : {}) })
+        : 'El remoto ha rechazado el envío: una regla o un hook del servidor no lo admite. Debajo está lo que ha contestado.',
+      // El motivo viaja por la salida, no por los errores: se pone delante para que conste.
+      { detail: safeDetail(`! [rejected] ${plan.destinationRef.replace('refs/heads/', '')} (${why.replace(/^\[[^\]]*\]\s*\(?|\)$/g, '')})\n${detail ?? ''}`) })
   }
   const failure = classifyFailure(result, 'El envío no se ha completado.')
   if (failure.code === 'NETWORK' && !NEVER_CONNECTED.test(result.stderr))

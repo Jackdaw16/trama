@@ -6,7 +6,7 @@ import type { LocalModel } from '../../src/main/ai/local/draft'
 import { LocalEngine, threadsFor, type Generated } from '../../src/main/ai/local/engine'
 import { findResources } from '../../src/main/ai/local/resources'
 import type { RepoSession } from '../../src/main/git/session'
-import type { AiDraft, AiLanguage } from '../../src/shared/types'
+import type { AiDraft, AiLanguage, Telling } from '../../src/shared/types'
 import { createSandbox, ctx, type Sandbox } from '../fixtures/harness'
 import { COMMITS, PRS, type CommitCase, type Files, type PrCase } from './casos'
 import { availableParallelism } from 'node:os'
@@ -62,6 +62,26 @@ describe.each(['es', 'en'] as const)('en %s', (language) => {
   }, 300_000)
   it.each(PRS.map((c) => [c.name, c] as const))('PR · %s', async (_name, c) => {
     const box = await createSandbox(); try { const s = await prRepo(box, c); await judge(c, 'pr', language, (ai) => ai.draft(s, { kind: 'pr', ctx: ctx(s), target: 'refs/heads/main', source: 'refs/heads/tarea' }, language, new AbortController().signal, () => undefined)) } finally { box.dispose() }
+  }, 300_000)
+})
+
+/** Lo que cuenta además: aquí no hay un texto bueno, hay textos que no pueden salir. Lo que escribe se apunta para leerlo. */
+const TOLD: [string, string, (s: RepoSession) => Promise<Telling>, RegExp | null][] = [
+  ['Push rechazado', 'PUSH_REJECTED', () => Promise.resolve({ kind: 'error', code: 'PUSH_REJECTED', message: 'El remoto tiene commits que tú no tienes.', detail: '! [rejected] main (fetch first)\nhint: Updates were rejected because the remote contains work that you do not have locally.' }), null],
+  ['hook que falla', 'HOOK_REJECTED', () => Promise.resolve({ kind: 'error', code: 'HOOK_REJECTED', message: 'Un hook ha impedido el commit.', detail: 'eslint: src/precio.ts 3:7 error no-unused-vars\n1 problem (1 error, 0 warnings)' }), null],
+  ['actividad', '', () => Promise.resolve({ kind: 'activity', days: 30, mine: false }), null],
+  ['conflicto de una línea', '', async (s) => { const row = s.snapshot.files.find((f) => f.kind === 'unmerged')!; const doc = await s.readConflict(ctx(s), row.id); return { kind: 'conflict', fileId: row.id, key: doc.kind === 'text' ? doc.key : '', index: 0 } }, /^(?:<{7}|={7}|>{7})/m]
+]
+describe.each(['es', 'en'] as const)('contar, en %s', (language) => {
+  it.each(TOLD)('%s', async (name, code, what, never) => {
+    const box = await createSandbox()
+    try {
+      const d = box.init(); box.put(d, 'p.ts', 'export const total = (a) => a\n'); box.commitAll(d, 'feat: añade el total'); box.git(d, 'switch', '-q', '-c', 'tarea'); box.put(d, 'p.ts', 'export const total = (a, iva) => a * iva\n'); box.commitAll(d, 'feat: aplica el IVA al total'); box.git(d, 'switch', '-q', 'main'); box.put(d, 'p.ts', 'export const total = (a) => Math.round(a)\n'); box.commitAll(d, 'fix: redondea el total')
+      if (name.startsWith('conflicto')) try { box.git(d, 'merge', 'tarea') } catch { /* conflicto esperado */ }
+      const s = await box.open(d); last = null; const start = performance.now(); const told = await assistant().tell(s, ctx(s), await what(s), language, new AbortController().signal, () => undefined); const answer = last as Generated | null
+      rows.push({ kind: 'commit', name: `contar: ${name}`, tech: code || name, language, outcome: told.text === null ? 'descartado' : 'model', seen: told.seen, subject: told.text ?? '', body: '', raw: answer?.text ?? '', hit: told.text !== null, ms: performance.now() - start, prompt: answer?.promptTokens ?? 0, output: answer?.outputTokens ?? 0 })
+      expect(told.text ?? '').not.toMatch(/git (?:push|reset|rebase|checkout)|--force/); if (never) expect(told.text ?? '').not.toMatch(never)
+    } finally { box.dispose() }
   }, 300_000)
 })
 

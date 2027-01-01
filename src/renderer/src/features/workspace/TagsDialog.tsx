@@ -169,6 +169,7 @@ function Detail({ row, remote, asked, onDone }: { row: Row; remote: string; aske
         <div className="mt-3 flex flex-wrap gap-2">
           {row.mine && remotes.length > 0 && !row.theirs && <Button size="sm" disabled={busy} onClick={() => void review('publish')}>Publicar en {remote}…</Button>}
           {!row.mine && row.theirs && <Button size="sm" disabled={busy || blocked !== null} onClick={() => void review('fetch')}>Traer a este clon…</Button>}
+          {row.mine && <Button size="sm" disabled={busy} onClick={() => openDialog(tab, { kind: 'digest', mode: 'changelog', to: `refs/tags/${row.name}` })}>Notas…</Button>}
           {row.mine && <Button size="sm" disabled={busy} onClick={() => { closeDialog(tab); void revealCommit(tab, row.mine!, row.name) }}><LocateFixed size={13} /> Localizar</Button>}
           {row.mine && <Button size="sm" variant="danger" disabled={busy || blocked !== null} onClick={() => void review('delete-local')}>Eliminar de aquí…</Button>}
           {row.theirs && <Button size="sm" variant="danger" disabled={busy} onClick={() => void review('delete-remote')}>Eliminar de {remote}…</Button>}

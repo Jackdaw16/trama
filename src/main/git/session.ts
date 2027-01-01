@@ -4,7 +4,7 @@ import type {
   AbortOutcome, AbortPlan, AmendContent, AmendOutcome, AmendPlan, BisectPlan, BisectState, Blame, CleanOutcome, CleanPlan, CommitDetails, CommitOutcome, CompareFiles, Comparison, ConflictDoc, ConnectionCheck, Context, CopyOutcome,
   CopyPlan, CopyTarget, DiffDoc, FetchOutcome, FileKey, FileLog, FileOutcome, FileRow, HealthReport, HistoryPage, IdentityChange, IdentityReport, IgnoreOutcome, IgnorePlan, IgnoreRequest, IndexChange, Integrity, LfsReport, LineLog, LinePick, LineRange, MergeForecast,
   MergeOutcome, MergePlan, MovesPage, PatchPlan, PatchScope, PendingInfo, PreflightReport, PullOutcome, PushCheck, PushOutcome, PushPlan, RebaseOutcome, RebasePlan, RebaseStep, RecoveryPoint, RemoteAction, RemoteDetails, RemoteOutcome, RemotePlan, RemoteTag, RenameOutcome, RenamePlan,
-  OperationsPage, RepoSnapshot, RestorePlan, RevertOutcome, RevertPlan, SearchQuery, SequenceInfo, SequenceOutcome, SequencePlan, Series, SeriesDiff, SparsePlan, SparseState, StashPlan, StashScope, StashUse, StashView, SubmoduleInfo, TagAction, TagDetails, TagOutcome, TagPlan, TrackingOutcome,
+  AiLanguage, ChangeGroup, Digest, DigestQuery, OperationsPage, RepoSnapshot, RestorePlan, RevertOutcome, RevertPlan, SearchQuery, SequenceInfo, SequenceOutcome, SequencePlan, Series, SeriesDiff, SparsePlan, SparseState, StashPlan, StashScope, StashUse, StashView, SubmoduleInfo, TagAction, TagDetails, TagOutcome, TagPlan, TrackingOutcome,
   TrackingPlan, UncommitKeep, UncommitOutcome, UncommitPlan, WorktreeInfo, WorktreeRemoval, WorktreeStart
 } from '../../shared/types'
 import { amendDiff, planAmend, runAmend, type AmendRecord } from './amend'
@@ -49,6 +49,8 @@ import { exportChanges, exportCommits, patchDiff, planPatch, runPatch, type Patc
 import { copyDiff, planCopy, runCopy, type CopyRecord } from './picks'
 import type { StatusEntry } from './parse-status'
 import { preflight } from './preflight'
+import { readDigest } from './digest'
+import { readGroups } from './groups'
 import { readOperations } from './operations'
 import { MemoryJournal, dropUnused, forgetPoints, listPoints, type RecoveryEntry, type RecoveryJournal } from './recovery'
 import { checkPush, countUpdated, fetchRemote, inspectRemote, planPush, pullFF, push, type PushPlanRecord, type PushTarget, transportRequest, type TransportOptions, type TransportPolicy } from './remotes'
@@ -921,6 +923,16 @@ export class RepoSession {
     return outcome
   }
 
+  /** Los hechos de un tramo de historia o de unos días, para contarlos. Solo lee. */
+  digest(ctx: Context, query: DigestQuery): Promise<Digest> {
+    this.#seen(ctx)
+    return readDigest(this.runner, this.repo, this.#state!, query)
+  }
+  /** Qué cambios parecen ir juntos. Solo lee. */
+  groups(ctx: Context, from: string, language: AiLanguage): Promise<ChangeGroup[]> {
+    this.#seen(ctx)
+    return readGroups(this.runner, this.repo, this.#state!, from, language)
+  }
   /** Lo hecho en este clon y cómo volver atrás. Solo lee. */
   operations(ctx: Context): Promise<OperationsPage> {
     this.#seen(ctx)

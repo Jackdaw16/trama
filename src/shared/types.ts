@@ -1164,6 +1164,38 @@ export interface AiState {
   model: string
 }
 /** Propuesta del modelo local. No cambia nada hasta que se aplica, y para aplicarla hay que comprobar que sigue valiendo. */
+/** Qué se le pide que cuente, además de un commit o una PR. */
+export type Telling =
+  | { kind: 'error'; code: string; message: string; detail: string | null }
+  | { kind: 'activity'; days: number; mine: boolean }
+  | { kind: 'conflict'; fileId: string; key: string; index: number }
+export interface Told {
+  /** null: nada de lo que ha escrito se sostiene con lo que ha leído. */
+  text: string | null
+  seen: string
+  notes: string[]
+}
+/** Cambios que parecen ir juntos. `origins`: nombres anteriores de los renombrados. */
+export interface ChangeGroup { title: string; paths: string[]; origins: string[]; why: string[]; lines: number }
+
+export type DigestQuery = { kind: 'range'; /** null: desde el tag anterior. */ from: string | null; to: string } | { kind: 'activity'; days: number; mine: boolean }
+/** `text`: el asunto sin su tipo. `breaking`: qué deja de ser compatible. */
+export interface DigestCommit { oid: string; author: string; time: number; subject: string; type: string | null; scope: string | null; text: string; breaking: string | null; refs: string[] }
+export interface Digest {
+  from: CompareEnd | null
+  to: CompareEnd | null
+  commits: DigestCommit[]
+  total: number
+  merges: number
+  /** Commits que tiene el otro lado y este no. */
+  missing: number
+  files: number
+  additions: number
+  deletions: number
+  areas: { path: string; files: number; lines: number }[]
+  authors: { name: string; count: number }[]
+  stop: string | null
+}
 export interface AiDraft {
   draftId: string
   kind: 'commit' | 'pr'

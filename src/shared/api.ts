@@ -264,6 +264,13 @@ export const requestSchemas = {
   aiClearKey: z.tuple([id.nullable()]),
   draftCommit: z.tuple([context, language, id]),
   draftPr: z.tuple([context, end, end, language, id]),
+  digest: z.tuple([context, z.discriminatedUnion('kind', [z.strictObject({ kind: z.literal('range'), from: end.nullable(), to: end }), z.strictObject({ kind: z.literal('activity'), days: z.number().int().min(1).max(366), mine: z.boolean() })])]),
+  groups: z.tuple([context, z.union([z.enum(['index', 'all']), oid]), language]),
+  tell: z.tuple([context, z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('error'), code: text(60), message: text(2000), detail: text(20_000).nullable() }),
+    z.strictObject({ kind: z.literal('activity'), days: z.number().int().min(1).max(366), mine: z.boolean() }),
+    z.strictObject({ kind: z.literal('conflict'), fileId: id, key: text(200), index: z.number().int().min(0).max(10_000) })
+  ]), language, id]),
   confirmDraft: z.tuple([id, id]),
   previewMessage: z.tuple([context, language]),
   generateMessage: z.tuple([id]),
@@ -463,6 +470,9 @@ export interface MethodResults {
   aiClearKey: T.AiState
   draftCommit: T.AiDraft
   draftPr: T.AiDraft
+  digest: T.Digest
+  groups: T.ChangeGroup[]
+  tell: T.Told
   confirmDraft: null
   previewMessage: T.AiPreview
   generateMessage: T.AiSuggestion

@@ -1,4 +1,4 @@
-import { ArrowRight, ArrowRightLeft, Check, Cloud, CornerDownRight, GitBranch, GitCommitHorizontal, GitMerge, RefreshCw, Tag, TriangleAlert, X } from 'lucide-react'
+import { ArrowRight, ArrowRightLeft, Check, Cloud, CornerDownRight, GitBranch, GitCommitHorizontal, GitMerge, NotebookText, RefreshCw, Tag, TriangleAlert, X } from 'lucide-react'
 import { useMemo, useRef, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Tip } from '@/components/ui/overlays'
@@ -67,6 +67,7 @@ function Summary({ compare }: { compare: CompareState }) {
           <span className="flex shrink-0 items-center text-fg-3" aria-hidden><ArrowRight size={16} /></span>
           <EndCard role="Recibe" end={compare.target} other={compare.source} oid={data?.target.oid} subject={data?.target.subject} />
           <div className="flex shrink-0 flex-col justify-center gap-0.5">
+            <Tip content="Resumir lo que aporta"><Button variant="ghost" size="icon-sm" aria-label="Resumir lo que aporta" onClick={() => openDialog(tab, { kind: 'digest', mode: 'compare', from: compare.target.end, to: compare.source.end })}><NotebookText size={14} /></Button></Tip>
             <Tip content="Invertir los extremos"><Button variant="ghost" size="icon-sm" aria-label="Invertir los extremos" onClick={() => swapCompare(tab)}><ArrowRightLeft size={14} /></Button></Tip>
             <Tip content="Cerrar la comparación"><Button variant="ghost" size="icon-sm" aria-label="Cerrar la comparación" onClick={() => closeCompare(tab)}><X size={14} /></Button></Tip>
           </div>

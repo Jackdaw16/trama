@@ -43,7 +43,7 @@ const api = {
   taskDetail: call('taskDetail'), taskTypes: call('taskTypes'), createTask: call('createTask'), commentTask: call('commentTask'), changeTask: call('changeTask'), openTask: call('openTask'), openTaskGuide: call('openTaskGuide'), suggestBranch: call('suggestBranch'),
   planStart: call('planStart'), confirmStart: call('confirmStart'), unlinkTask: call('unlinkTask'), checkTaskLink: call('checkTaskLink'), attachTaskPull: call('attachTaskPull'), openTaskPull: call('openTaskPull'), taskReferences: call('taskReferences'),
   aiState: call('aiState'), aiConfigure: call('aiConfigure'), aiSetKey: call('aiSetKey'), aiClearKey: call('aiClearKey'),
-  draftCommit: call('draftCommit'), draftPr: call('draftPr'), confirmDraft: call('confirmDraft'), previewMessage: call('previewMessage'), generateMessage: call('generateMessage'), copyMessageRequest: call('copyMessageRequest'),
+  draftCommit: call('draftCommit'), draftPr: call('draftPr'), digest: call('digest'), groups: call('groups'), tell: call('tell'), confirmDraft: call('confirmDraft'), previewMessage: call('previewMessage'), generateMessage: call('generateMessage'), copyMessageRequest: call('copyMessageRequest'),
   cancelMessage: call('cancelMessage'),
   onEvent: (listener: (event: unknown) => void): (() => void) => {
     const forward = (_event: unknown, payload: unknown): void => listener(payload)

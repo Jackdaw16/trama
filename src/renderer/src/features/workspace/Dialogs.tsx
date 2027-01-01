@@ -16,6 +16,10 @@ import { FixupDialog } from '@/features/series/FixupDialog'
 import { RebaseDialog } from '@/features/series/RebaseDialog'
 import { SettingsDialog } from '@/features/settings/SettingsDialog'
 import { SaveStashDialog, StashBranchDialog, StashPartDialog, StashViewDialog } from '@/features/stash/StashDialogs'
+import { Failure } from '@/features/commit/parts'
+import { GroupsDialog } from '@/features/commit/GroupsDialog'
+import { DigestDialog } from '@/features/digest/DigestDialog'
+import { ExplainDialog } from './ExplainDialog'
 import { OperationsDialog } from '@/features/history/OperationsDialog'
 import { InsideDialog } from '@/features/inside/InsideDialog'
 import { BisectDialog } from '@/features/trace/BisectDialog'
@@ -97,6 +101,9 @@ function TabDialogs() {
     case 'sync': return <SyncDialog />
     case 'rebase': return <RebaseDialog dialog={dialog} />
     case 'fixup': return <FixupDialog />
+    case 'explain': return <ExplainDialog error={dialog.error} back={dialog.back} />
+    case 'digest': return <DigestDialog mode={dialog.mode} from={dialog.from} to={dialog.to} />
+    case 'groups': return <GroupsDialog />
     case 'operations': return <OperationsDialog />
     case 'bisect': return <BisectDialog good={dialog.good} />
     case 'inside': return <InsideDialog view={dialog.view} />
@@ -132,9 +139,7 @@ function TabDialogs() {
 }
 
 const Cancel = ({ onClose, children = 'Cancelar' }: { onClose: (open: boolean) => void; children?: ReactNode }) => <Button onClick={() => onClose(false)}>{children}</Button>
-const Problem = ({ error }: { error: ErrorInfo | null }) => error && (
-  <div role="alert" className="mt-3 rounded-md border border-danger/40 bg-del-bg px-3 py-2"><p className="text-pretty">{error.message}</p>{error.detail && <pre className="code selectable mt-1.5 max-h-32 overflow-auto whitespace-pre-wrap text-fg-2">{error.detail}</pre>}</div>
-)
+const Problem = ({ error }: { error: ErrorInfo | null }) => error && <Failure error={error} />
 function PathList({ paths, label }: { paths: string[]; label?: string }) {
   if (paths.length === 0) return null
   return (

@@ -6,7 +6,7 @@ import { call } from '@/lib/api'
 import { useKept } from '@/lib/hooks'
 import { hunkRows } from '@/lib/patch'
 import { cn, plural, visibleName } from '@/lib/utils'
-import { useRepoTab } from '@/state/store'
+import { notify, report, useRepoTab } from '@/state/store'
 import type { CommitDetails, CommitFile, DiffDoc, RebasePart, RebaseStep, SeriesCommit } from '../../../../shared/types'
 
 /** En qué parte va cada archivo, o cada bloque suyo. Lo que no se dice va en la última. */
@@ -35,6 +35,13 @@ export function SplitPane({ commit, step, disabled, onChange, onCancel }: { comm
     }) }))
     onChange({ parts, message: nextTitles[end]! })
   }
+  /** Por lo que comparten los archivos, sin modelo. Lo más grande se queda en la última parte, con el mensaje que ya había. */
+  const propose = async (): Promise<void> => {
+    const groups = await call('groups', tab.context, commit.oid, 'es').catch((e: unknown) => { report(tab, e); return [] })
+    if (groups.length < 2) { if (groups.length === 1) notify(tab, { tone: 'ok', title: 'Parece un solo cambio: no se ve cómo dividirlo.' }); return }
+    const small = groups.slice(1, MAX)
+    publish([...small.map((g) => g.title), titles[last]!], Object.fromEntries(small.flatMap((g, i) => g.paths.map((path) => [path, i]))))
+  }
   const ends = (w: Where[string] | undefined): number | 'mixed' => (w === undefined ? last : typeof w === 'number' ? w : 'mixed')
   const name = (i: number): string => (i === last ? `${i + 1}. El resto` : `${i + 1}. ${titles[i]!.trim().split('\n')[0] || 'Sin mensaje'}`)
   const options = titles.map((_, i) => <option key={i} value={i}>{name(i)}</option>)
@@ -42,7 +49,7 @@ export function SplitPane({ commit, step, disabled, onChange, onCancel }: { comm
     <section aria-label="Dividir el commit" className="flex min-h-0 flex-1 flex-col gap-3">
       <p className="shrink-0 text-pretty text-fg-2">Se convierte en {titles.length} commits seguidos, del 1 al {titles.length}. Juntos hacen lo mismo que ahora.</p>
       <ol aria-label="Partes" className="shrink-0 space-y-1.5">{titles.map((t, i) => <li key={i} className="flex items-center gap-2"><span className="w-4 shrink-0 text-right text-fg-3">{i + 1}</span><Input aria-label={`Mensaje del commit ${i + 1}`} value={t} disabled={disabled} onChange={(e) => publish(titles.map((x, j) => (j === i ? e.target.value : x)), where)} placeholder={i === last ? 'Lo que quede' : 'Qué hace esta parte'} />{i !== last && titles.length > 2 && <Button size="sm" variant="ghost" disabled={disabled} onClick={() => publish(titles.filter((_, j) => j !== i), shift(where, i))}>Quitar</Button>}</li>)}</ol>
-      <div className="flex shrink-0 gap-2"><Button size="sm" disabled={disabled || titles.length >= MAX} onClick={() => publish([...titles.slice(0, last), '', titles[last]!], grow(where, last))}>Añadir otra parte</Button><Button size="sm" variant="ghost" disabled={disabled} onClick={onCancel}>No dividirlo</Button></div>
+      <div className="flex shrink-0 gap-2"><Button size="sm" disabled={disabled || titles.length >= MAX} onClick={() => publish([...titles.slice(0, last), '', titles[last]!], grow(where, last))}>Añadir otra parte</Button><Button size="sm" disabled={disabled || files.length < 2} onClick={() => void propose()}>Proponer un reparto</Button><Button size="sm" variant="ghost" disabled={disabled} onClick={onCancel}>No dividirlo</Button></div>
       <h3 className="-mb-1.5 shrink-0 font-medium">Qué lleva cada una</h3>
       <ul aria-label="Archivos que se reparten" className="min-h-0 flex-1 divide-y overflow-y-auto rounded-md border bg-base">{files.map((f) => <FileRow key={f.path} file={f} oid={commit.oid} value={ends(where[f.path])} where={where[f.path]} options={options} last={last} disabled={disabled} onPick={(to) => { const next = { ...where }; if (to === undefined) delete next[f.path]; else next[f.path] = to; publish(titles, next) }} />)}</ul>
     </section>
