@@ -119,7 +119,7 @@ export function createHandlers(workspace: Workspace, store: PreferenceStore, des
     preflight: (ctx) => at(ctx).preflight(ctx),
     commit: (ctx, message) => at(ctx).commit(ctx, message),
 
-    discardFiles: (ctx, ids) => at(ctx).discard(ctx, ids),
+    discardFiles: (ctx, ids, copy) => at(ctx).discard(ctx, ids, copy),
     trashFiles: (ctx, ids) => at(ctx).trash(ctx, ids, (path) => desktop.trash(path)),
     planIgnore: (ctx, ids, request) => at(ctx).planIgnore(ctx, ids, request),
     confirmIgnore: (repoId, planId) => workspace.session(repoId).confirmIgnore(planId),
@@ -153,6 +153,7 @@ export function createHandlers(workspace: Workspace, store: PreferenceStore, des
     planUncommit: (ctx) => at(ctx).planUncommit(ctx),
     confirmUncommit: (repoId, planId, keep) => workspace.session(repoId).confirmUncommit(planId, keep),
     recoveryPoints: (ctx) => at(ctx).recoveryPoints(ctx),
+    operations: (ctx) => at(ctx).operations(ctx),
     forgetRecovery: (ctx, points) => at(ctx).forgetRecovery(ctx, points),
 
     createBranch: (ctx, name, start, switchTo) => at(ctx).createBranch(ctx, name, start, switchTo),

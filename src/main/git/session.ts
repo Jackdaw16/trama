@@ -4,7 +4,7 @@ import type {
   AbortOutcome, AbortPlan, AmendContent, AmendOutcome, AmendPlan, BisectPlan, BisectState, Blame, CleanOutcome, CleanPlan, CommitDetails, CommitOutcome, CompareFiles, Comparison, ConflictDoc, ConnectionCheck, Context, CopyOutcome,
   CopyPlan, CopyTarget, DiffDoc, FetchOutcome, FileKey, FileLog, FileOutcome, FileRow, HealthReport, HistoryPage, IdentityChange, IdentityReport, IgnoreOutcome, IgnorePlan, IgnoreRequest, IndexChange, Integrity, LfsReport, LineLog, LinePick, LineRange, MergeForecast,
   MergeOutcome, MergePlan, MovesPage, PatchPlan, PatchScope, PendingInfo, PreflightReport, PullOutcome, PushCheck, PushOutcome, PushPlan, RebaseOutcome, RebasePlan, RebaseStep, RecoveryPoint, RemoteAction, RemoteDetails, RemoteOutcome, RemotePlan, RemoteTag, RenameOutcome, RenamePlan,
-  RepoSnapshot, RestorePlan, RevertOutcome, RevertPlan, SearchQuery, SequenceInfo, SequenceOutcome, SequencePlan, Series, SeriesDiff, SparsePlan, SparseState, StashPlan, StashScope, StashUse, StashView, SubmoduleInfo, TagAction, TagDetails, TagOutcome, TagPlan, TrackingOutcome,
+  OperationsPage, RepoSnapshot, RestorePlan, RevertOutcome, RevertPlan, SearchQuery, SequenceInfo, SequenceOutcome, SequencePlan, Series, SeriesDiff, SparsePlan, SparseState, StashPlan, StashScope, StashUse, StashView, SubmoduleInfo, TagAction, TagDetails, TagOutcome, TagPlan, TrackingOutcome,
   TrackingPlan, UncommitKeep, UncommitOutcome, UncommitPlan, WorktreeInfo, WorktreeRemoval, WorktreeStart
 } from '../../shared/types'
 import { amendDiff, planAmend, runAmend, type AmendRecord } from './amend'
@@ -49,13 +49,14 @@ import { exportChanges, exportCommits, patchDiff, planPatch, runPatch, type Patc
 import { copyDiff, planCopy, runCopy, type CopyRecord } from './picks'
 import type { StatusEntry } from './parse-status'
 import { preflight } from './preflight'
-import { MemoryJournal, forgetPoints, listPoints, type RecoveryJournal } from './recovery'
+import { readOperations } from './operations'
+import { MemoryJournal, dropUnused, forgetPoints, listPoints, type RecoveryEntry, type RecoveryJournal } from './recovery'
 import { checkPush, countUpdated, fetchRemote, inspectRemote, planPush, pullFF, push, type PushPlanRecord, type PushTarget, transportRequest, type TransportOptions, type TransportPolicy } from './remotes'
 import { pathIdentity, type Repo } from './repo'
 import { planRevert, revertDiff, runRevert, type RevertRecord } from './revert'
 import { continueSequence, planSequence, readSequence, runSequence, type SequenceRecord } from './sequence'
 import { applyStash, planStash, saveStash } from './stash'
-import { applyStashFiles, branchStash, dropStash, restoreStash, saveStashFiles, saveStashHunks, viewStash, type StashRecord } from './stash-parts'
+import { applyStashFiles, branchStash, dropStash, restoreStash, saveDiscarded, saveStashFiles, saveStashHunks, viewStash, type StashRecord } from './stash-parts'
 import { blockedReason, entryKey, fingerprintAll, readState, toSnapshot, twinKey, type RepoState } from './state'
 import { createTag, planTag, readRemoteTags, readTag, restoreTag, runTag, type TagRecord } from './tags'
 import { planRename, planTracking, runRename, runTracking, type RenameRecord, type TrackingRecord } from './tracking'
@@ -920,6 +921,11 @@ export class RepoSession {
     return outcome
   }
 
+  /** Lo hecho en este clon y cómo volver atrás. Solo lee. */
+  operations(ctx: Context): Promise<OperationsPage> {
+    this.#seen(ctx)
+    return readOperations(this.runner, this.repo, this.#state!, this.journal)
+  }
   recoveryPoints(ctx: Context): Promise<RecoveryPoint[]> {
     this.#seen(ctx)
     return listPoints(this.runner, this.repo, this.journal, this.#state!.broken)
@@ -973,9 +979,19 @@ export class RepoSession {
   // ── Archivos sueltos ─────────────────────────────────────────────────────
 
   /** `ctx` es la vista que se enseñó al pedir confirmación: si el archivo, su índice o su ruta son otros, no se toca. */
-  discard(ctx: Context, fileIds: string[]): Promise<FileOutcome> {
+  discard(ctx: Context, fileIds: string[], copy = true): Promise<FileOutcome> {
     const keys = this.#keysOf(ctx, fileIds)
-    return this.#mutate(ctx, { keys, reread: true }, (state) => discardChanges(this.runner, this.repo, state, this.#entries(state, keys)))
+    return this.#mutate(ctx, { keys, reread: true }, async (state) => {
+      let point: RecoveryEntry | null = null
+      try {
+        const out = await discardChanges(this.runner, this.repo, state, this.#entries(state, keys), copy ? async (ready) => { point = await saveDiscarded(this.runner, this.repo, this.journal, state, ready) } : undefined)
+        return { ...out, ...(point ? { pointId: (point as RecoveryEntry).id } : {}) }
+      } catch (error) {
+        // Un editor ha guardado justo ahora y no se ha tocado nada: la copia sobra. Con la duda, se queda.
+        if (point && error instanceof AppError && error.code === 'STALE_STATE') await dropUnused(this.runner, this.repo, this.journal, point).catch(() => undefined)
+        throw error
+      }
+    })
   }
   trash(ctx: Context, fileIds: string[], move: (path: string) => Promise<void>): Promise<FileOutcome> {
     const keys = this.#keysOf(ctx, fileIds)

@@ -16,6 +16,7 @@ import { FixupDialog } from '@/features/series/FixupDialog'
 import { RebaseDialog } from '@/features/series/RebaseDialog'
 import { SettingsDialog } from '@/features/settings/SettingsDialog'
 import { SaveStashDialog, StashBranchDialog, StashPartDialog, StashViewDialog } from '@/features/stash/StashDialogs'
+import { OperationsDialog } from '@/features/history/OperationsDialog'
 import { InsideDialog } from '@/features/inside/InsideDialog'
 import { BisectDialog } from '@/features/trace/BisectDialog'
 import { FileDialog, PickFileDialog } from '@/features/trace/FileDialog'
@@ -96,6 +97,7 @@ function TabDialogs() {
     case 'sync': return <SyncDialog />
     case 'rebase': return <RebaseDialog dialog={dialog} />
     case 'fixup': return <FixupDialog />
+    case 'operations': return <OperationsDialog />
     case 'bisect': return <BisectDialog good={dialog.good} />
     case 'inside': return <InsideDialog view={dialog.view} />
     case 'search': return <SearchDialog />

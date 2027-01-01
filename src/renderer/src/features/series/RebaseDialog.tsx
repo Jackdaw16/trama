@@ -8,7 +8,9 @@ import { Stop, Warn } from '@/features/compare/MergeDialog'
 import { FilesPane } from '@/features/diff/FilesPane'
 import { useReview } from '@/features/workspace/BranchDialogs'
 import { ThreadProgress } from '@/features/workspace/ThreadProgress'
+import { Outlook } from '@/features/compare/Outlook'
 import { call, toInfo } from '@/lib/api'
+import { rebaseOutlook } from '@/lib/outlook'
 import { useDelayed, useKept } from '@/lib/hooks'
 import { cn, formatWhen, plural, shortOid, visibleName } from '@/lib/utils'
 import { REBASING, canJoin, confirmRebase, drop, join, joinAll, layoutOf, loose, messageOf, move, part, patch, place, restore, type Layout } from '@/state/series'
@@ -53,7 +55,7 @@ export function RebaseDialog({ dialog }: { dialog: Dialogue }) {
 /** La lista: el más reciente arriba, como en el historial. Lo que se cambia se calcula entero antes de tocar la rama. */
 function Editor({ dialog, series, onto, onOnto }: { dialog: Dialogue; series: Series; onto: string; onOnto: (next: string) => void }) {
   const tab = useRepoTab()
-  const { branches, remoteBranches, head } = useSnapshot()
+  const { branches, remoteBranches, head, counts } = useSnapshot()
   const busy = useTab((s) => s.busy)
   const running = busy === REBASING
   const { commits } = series
@@ -135,6 +137,7 @@ function Editor({ dialog, series, onto, onOnto }: { dialog: Dialogue; series: Se
             {stale && <div role="alert"><Warn>{stale}</Warn></div>}
             {error && <Failure error={error} />}
           </div>
+          {fresh && !fresh.unchanged && <div className="max-h-[45%] shrink-0 overflow-y-auto"><Outlook of={rebaseOutlook(fresh, counts)}><p className="code selectable mt-1">git rebase -i {fresh.onto ? `--onto ${fresh.onto.label} ` : ''}{shortOid(series.base!)}</p></Outlook></div>}
         </div>
         <div className="flex min-h-0 min-w-0 flex-col">
           <div className="mb-2 flex h-7.5 shrink-0 items-center gap-2">

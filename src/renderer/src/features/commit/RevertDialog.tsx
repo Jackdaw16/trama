@@ -5,7 +5,9 @@ import { Dialog } from '@/components/ui/overlays'
 import { Stop, Warn } from '@/features/compare/MergeDialog'
 import { DiffBody } from '@/features/diff/DiffPane'
 import { FileList } from '@/features/diff/FileList'
+import { Outlook } from '@/features/compare/Outlook'
 import { call, toInfo } from '@/lib/api'
+import { revertOutlook } from '@/lib/outlook'
 import { useDelayed, useKept } from '@/lib/hooks'
 import { cn, formatWhen, plural, shortOid, visibleName } from '@/lib/utils'
 import { REVERTING, confirmRevert } from '@/state/undo'
@@ -19,7 +21,7 @@ const TITLE = 'Revertir un commit'
 /** Un commit nuevo que deshace otro: en qué rama, cómo queda cada archivo y con qué mensaje, antes de crearlo. */
 export function RevertDialog({ oid }: { oid: string }) {
   const tab = useRepoTab()
-  const { generation } = useSnapshot()
+  const { generation, counts } = useSnapshot()
   const busy = useTab((s) => s.busy)
   const [plan, setPlan] = useState<RevertPlan | null>(null)
   const [error, setError] = useState<ErrorInfo | null>(null)
@@ -99,11 +101,11 @@ export function RevertDialog({ oid }: { oid: string }) {
           {!late && plan.message !== null && <label className="mt-3 block"><span className="mb-1 block font-medium">Mensaje del commit</span>
             <textarea value={text} onChange={(e) => setMessage(e.target.value)} rows={4} maxLength={50_000} spellCheck={false} className="block max-h-52 w-full resize-none rounded-md border border-line-strong bg-base px-2.5 py-1.5 outline-none [field-sizing:content] focus-visible:border-accent" /></label>}
           {!late && plan.notes.map((n) => <Warn key={n}>{n}</Warn>)}
-          <details className="mt-3 text-[12px] text-fg-2"><summary className="cursor-pointer text-fg-3 hover:text-fg">Qué hará Git</summary>
+          <Outlook of={late ? null : revertOutlook(plan, counts)}>
             <p className="code selectable mt-1.5 break-all">git revert --no-commit {plan.mainline !== null && `-m ${plan.mainline} `}{shortOid(commit.oid)}</p>
             {conflicts.length === 0 && <p className="code selectable break-all">git commit -F -</p>}
             <p className="mt-1 text-pretty">No reescribe nada, así que vale también para lo ya publicado. Se ejecutan los hooks de commit del repositorio.</p>
-          </details>
+          </Outlook>
         </div>
         <section aria-label="Cómo quedará la rama" className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-md border">
           {shown ? <>

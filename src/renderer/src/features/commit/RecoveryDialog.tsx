@@ -8,7 +8,7 @@ import { call, toInfo } from '@/lib/api'
 import { formatFull, formatWhen, plural, shortOid } from '@/lib/utils'
 import { askForget, openInBranch } from '@/state/amend'
 import { commitEnd, startCompare } from '@/state/compare'
-import { restoreStash } from '@/state/parts'
+import { recoverFiles, restoreStash } from '@/state/parts'
 import { restoreTag } from '@/state/refs'
 import { closeDialog, openDialog, useRepoTab, useSnapshot, useTab } from '@/state/store'
 import type { ErrorInfo } from '../../../../shared/errors'
@@ -25,6 +25,7 @@ const OPERATION: Record<string, { name: string; after: string; unknown: string }
   worktree: { name: 'Se retiró la carpeta', after: '', unknown: '' },
   move: { name: 'Se movieron commits a otra rama desde', after: 'Pasó a', unknown: 'No consta cómo acabó.' },
   stash: { name: 'Se eliminó de la lista el stash', after: '', unknown: '' },
+  discard: { name: 'Copia de lo que no estaba preparado.', after: '', unknown: '' },
   'rebase-abort': { name: 'Lo que llevaba hecho un rebase abortado en', after: '', unknown: '' },
   'pick-abort': { name: 'Lo que llevaba hecho una serie abortada en', after: '', unknown: '' }
 }
@@ -53,7 +54,7 @@ export function RecoveryDialog() {
   const toggle = (id: string): void => setPicked((s) => { const next = new Set(s); if (!next.delete(id)) next.add(id); return next })
   return (
     <Dialog open onOpenChange={(o) => { if (!o) closeDialog(tab) }} className="w-[min(720px,calc(100vw-48px))]" title="Puntos de recuperación"
-      description="Antes de sustituir o deshacer un commit, o de borrar una rama, un tag o un stash, Trama guarda dónde estaba. Solo guarda commits: ni lo que estaba preparado ni lo que solo estaba en el disco."
+      description="Antes de sustituir o deshacer un commit, o de borrar una rama, un tag o un stash, Trama guarda dónde estaba. Al descartar cambios de un archivo, guarda una copia de lo que había."
       footer={<>
         {old.length > 0 && <Button variant="ghost" onClick={() => setPicked(new Set(old.map((p) => p.id)))}>Elegir los de más de 30 días ({old.length})</Button>}
         <Button variant="ghost" onClick={() => openDialog(tab, { kind: 'moves' })}>Movimientos…</Button>
@@ -77,7 +78,8 @@ export function RecoveryDialog() {
             {p.after && (p.operation === 'amend' || p.operation === 'rebase') && <Tip content="Comparar las dos series, commit a commit"><Button variant="ghost" size="icon-sm" aria-label={`Comparar las series de ${shortOid(p.oid)} y ${shortOid(p.after)}`} onClick={() => openDialog(tab, { kind: 'series', before: commitEnd(p.oid), after: commitEnd(p.after!) })}><ListOrdered size={14} /></Button></Tip>}
             {p.operation === 'tag' && p.branch && !tags.some((t) => t.name === p.branch) && <Button size="sm" aria-disabled={blocked !== null} title={blocked ?? undefined} onClick={() => { if (!blocked) void restoreTag(tab, p.branch!, p.oid) }}><Tag size={14} /> Volver a crearlo</Button>}
             {p.operation === 'stash' && !stashes.some((s) => s.oid === p.oid) && <Button size="sm" aria-disabled={blocked !== null} title={blocked ?? undefined} onClick={() => { if (!blocked) void restoreStash(tab, p.oid, p.branch ?? 'Stash recuperado') }}><Archive size={14} /> Devolver a la lista</Button>}
-            {p.operation !== 'tag' && p.operation !== 'stash' && <Button size="sm" aria-disabled={blocked !== null} title={blocked ?? undefined} onClick={() => { if (!blocked) openInBranch(tab, p) }}><GitBranchPlus size={14} /> {p.operation === 'clean' ? 'Recuperar la rama…' : 'Abrir en otra rama…'}</Button>}
+            {p.operation === 'discard' && !stashes.some((s) => s.oid === p.oid) && <Button size="sm" aria-disabled={blocked !== null} title={blocked ?? undefined} onClick={() => { if (!blocked) void recoverFiles(tab, p.oid, p.branch ?? 'Cambios descartados') }}><Archive size={14} /> Recuperar archivos…</Button>}
+            {p.operation !== 'tag' && p.operation !== 'stash' && p.operation !== 'discard' && <Button size="sm" aria-disabled={blocked !== null} title={blocked ?? undefined} onClick={() => { if (!blocked) openInBranch(tab, p) }}><GitBranchPlus size={14} /> {p.operation === 'clean' ? 'Recuperar la rama…' : 'Abrir en otra rama…'}</Button>}
           </li>
         ) })}
       </ul>

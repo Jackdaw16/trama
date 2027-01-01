@@ -103,7 +103,7 @@ export const requestSchemas = {
   preflight: z.tuple([context]),
   commit: z.tuple([context, text(100_000)]),
 
-  discardFiles: z.tuple([context, fileIds]),
+  discardFiles: z.tuple([context, fileIds, z.boolean()]),
   trashFiles: z.tuple([context, fileIds]),
   planIgnore: z.tuple([context, fileIds, z.union([z.strictObject({ scope: z.enum(['file', 'folder', 'extension']) }), z.strictObject({ rules: text(20_000) })])]),
   confirmIgnore: z.tuple([id, id]),
@@ -129,6 +129,7 @@ export const requestSchemas = {
   planUncommit: z.tuple([context]),
   confirmUncommit: z.tuple([id, id, z.enum(['index', 'disk'])]),
   recoveryPoints: z.tuple([context]),
+  operations: z.tuple([context]),
   forgetRecovery: z.tuple([context, z.array(z.strictObject({ id: text(80), oid })).min(1).max(500)]),
 
   createBranch: z.tuple([context, text(250), oid.nullable(), z.boolean()]),
@@ -333,6 +334,7 @@ export interface MethodResults {
   planUncommit: T.UncommitPlan
   confirmUncommit: T.UncommitOutcome
   recoveryPoints: T.RecoveryPoint[]
+  operations: T.OperationsPage
   forgetRecovery: { count: number }
   createBranch: { name: string }
   switchBranch: { name: string }

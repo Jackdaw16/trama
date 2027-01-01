@@ -859,10 +859,32 @@ export interface RecoveryPoint {
   only: boolean
 }
 
+/** Una fila del historial de operaciones: qué se hizo y qué se puede hacer hoy con ello. */
+export type DeedKind = MoveKind | 'uncommit' | 'clean' | 'tag' | 'prune' | 'worktree' | 'move' | 'stash' | 'discard' | 'abort'
+/** `undo`: quitarlo de la rama, que nadie más lo tiene. `revert`: con un commit nuevo. Los demás recuperan una copia. */
+export type OperationWay = 'undo' | 'revert' | 'branch' | 'tag' | 'stash' | 'files'
+export interface Operation {
+  id: string
+  kind: DeedKind
+  at: number
+  /** Rama, tag, stash o carpeta. */
+  name: string
+  subject: string
+  before: string | null
+  after: string | null
+  way: OperationWay | null
+  target: string | null
+  /** Punto que guarda lo de antes. Sin él, solo consta en el registro de Git. */
+  point: string | null
+  published: boolean
+  note: string | null
+}
+export interface OperationsPage { items: Operation[]; truncated: boolean }
+
 // ── Archivos sueltos ───────────────────────────────────────────────────────
 export interface FileFailure { path: string; reason: string }
 /** Resultado de un lote. `failed` nombra los que no se han tocado y dice por qué. */
-export interface FileOutcome { done: number; failed: FileFailure[] }
+export interface FileOutcome { done: number; failed: FileFailure[]; /** Copia de lo descartado. */ pointId?: string }
 export type IgnoreScope = 'file' | 'folder' | 'extension'
 export type IgnoreRequest = { scope: IgnoreScope } | { rules: string }
 export interface IgnorePlan {

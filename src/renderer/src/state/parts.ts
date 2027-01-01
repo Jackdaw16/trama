@@ -66,6 +66,12 @@ export const askDropStash = (tab: RepoTab, oid: string, title: string): void => 
 })
 export const restoreStash = (tab: RepoTab, oid: string, title: string): Promise<unknown> => act(tab, 'Recuperando', async () => { await call('restoreStash', tab.context, oid, title); notify(tab, { tone: 'ok', title: 'El stash vuelve a estar en la lista' }) })
 
+/** Lo descartado vuelve como un stash, y de ahí se eligen los archivos viendo antes qué cambia. */
+export const recoverFiles = async (tab: RepoTab, oid: string, title: string): Promise<void> => {
+  const done = await act(tab, 'Recuperando', async () => { await call('restoreStash', tab.context, oid, title); return true })
+  if (done) openDialog(tab, { kind: 'apply-stash', oid, title })
+}
+
 // ── Parches ────────────────────────────────────────────────────────────────
 const saved = (tab: RepoTab, name: string | null): void => { if (name) notify(tab, { tone: 'ok', title: `Parche guardado en ${name}` }) }
 export const exportCommits = (tab: RepoTab, oids: string[]): Promise<void> => call('exportCommits', tab.context, oids).then((n) => saved(tab, n), (e: unknown) => { report(tab, e) })

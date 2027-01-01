@@ -55,8 +55,8 @@ function settle(done: number, failed: FileFailure[], verb: string): FileOutcome 
 
 const PENDING_ADD = 'Es un alta pendiente: en el índice todavía no hay contenido que recuperar.'
 
-/** Devuelve al disco la versión del índice. Lo preparado no cambia: HEAD 1, índice 2 y disco 3 pasan a ser 1, 2 y 2. */
-export async function discardChanges(runner: GitRunner, repo: Repo, state: RepoState, entries: StatusEntry[]): Promise<FileOutcome> {
+/** Devuelve al disco la versión del índice. Lo preparado no cambia: HEAD 1, índice 2 y disco 3 pasan a ser 1, 2 y 2. `copy` guarda antes lo que se va. */
+export async function discardChanges(runner: GitRunner, repo: Repo, state: RepoState, entries: StatusEntry[], copy?: (ready: StatusEntry[]) => Promise<void>): Promise<FileOutcome> {
   if (entries.length === 0) throw new AppError('NOTHING_SELECTED', 'No hay archivos seleccionados.')
   const { ready, failed } = await split(entries, async (e) => {
     if (e.type === 'untracked' || e.type === 'ignored') return 'Es nuevo: no hay otra versión que recuperar.'
@@ -73,6 +73,8 @@ export async function discardChanges(runner: GitRunner, repo: Repo, state: RepoS
     if (e.y === 'D' ? kind !== 'missing' : kind === 'missing') return 'Ha cambiado en el disco mientras tanto.'
     return null
   })
+  // Con lo que de verdad se va a tocar, y antes de tocarlo. Si falla, no se descarta nada.
+  await copy?.(ready)
   let written = true
   for (const restoring of [true, false]) {
     const group = ready.filter((e) => (e.y === 'D') === restoring)

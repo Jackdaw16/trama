@@ -1,11 +1,11 @@
 import type { Context, FileOutcome, FileRow, MergeOutcome, MergePlan, RepoSnapshot } from '../../../shared/types'
 import { call, toInfo } from '@/lib/api'
 import { commitRemarks } from '@/lib/resolution'
-import { plural, shortOid, shortcut } from '@/lib/utils'
+import { plural, shortOid } from '@/lib/utils'
 import { act, explain, openFile } from './app'
 import { headEnd, refEnd, startCompare } from './compare'
 import { revealCommit } from './history'
-import { closeDialog, notify, openDialog, useShell, type End, type Goal, type RepoTab, type Route } from './store'
+import { closeDialog, notify, openDialog, type End, type Goal, type RepoTab, type Route } from './store'
 
 /** Llevar una rama a otra: qué se puede hacer con dos ramas y cómo se cuenta lo que ha pasado. */
 export const isBranch = (e: End): boolean => e.kind === 'branch' || e.kind === 'remote'
@@ -88,9 +88,9 @@ export async function confirmMerge(tab: RepoTab, plan: MergePlan, message: strin
 }
 
 /** Cuenta un lote de archivos: cuántos sí y, por su nombre, cuáles no. */
-export function tellFiles(tab: RepoTab, { done, failed }: FileOutcome, one: string, many: string): void {
+export function tellFiles(tab: RepoTab, { done, failed }: FileOutcome, one: string, many: string, action?: { label: string; run: () => void }): void {
   const title = done === 1 ? one : many.replace('%', String(done))
-  if (failed.length === 0) { notify(tab, { tone: 'ok', title }); return }
+  if (failed.length === 0) { notify(tab, { tone: 'ok', title, ...(action ? { action } : {}) }); return }
   notify(tab, { tone: 'warn', sticky: true, title: `${title}. ${failed.length === 1 ? 'Uno no se ha tocado' : `${failed.length} no se han tocado`}`, text: `${failed[0]!.path}: ${failed[0]!.reason}${failed.length > 1 ? ` Y ${failed.length - 1} más.` : ''}`, detail: failed.map((f) => `${f.path}\n  ${f.reason}`).join('\n') })
 }
 
@@ -103,15 +103,28 @@ export function askDiscard(tab: RepoTab, rows: FileRow[]): void {
   const kept = rows.filter((r) => r.index !== '.').length
   const [only] = rows
   const body = [
-    gone ? 'Vuelve al disco la versión del índice.' : 'El disco vuelve a la versión del índice y lo que no está preparado se pierde.',
+    gone ? 'Vuelve al disco la versión del índice.' : 'El disco vuelve a la versión del índice y lo que no está preparado se va.',
     kept > 0 && (rows.length === 1 ? 'Se conservará lo preparado.' : `Se conservará lo preparado${kept < rows.length ? ` en ${plural(kept, 'archivo', 'archivos')}` : ''}.`),
-    !gone && `${shortcut('Ctrl+Z', useShell.getState().boot?.platform)} no lo recupera.`
+    !gone && 'Trama guarda antes una copia, que se recupera desde Historial de operaciones.'
   ].filter(Boolean).join(' ')
   openDialog(tab, {
     kind: 'confirm', danger: !gone, body, files: list(rows),
     title: gone ? (rows.length === 1 ? '¿Restaurar el archivo?' : `¿Restaurar ${rows.length} archivos?`) : rows.length === 1 && only ? '¿Descartar los cambios sin preparar?' : `¿Descartar los cambios sin preparar de ${rows.length} archivos?`,
     confirm: gone ? 'Restaurar' : 'Descartar cambios',
-    run: () => void act(tab, gone ? 'Restaurando' : 'Descartando', async () => tellFiles(tab, await call('discardFiles', context, ids), gone ? 'Archivo restaurado' : 'Cambios sin preparar descartados', gone ? '% archivos restaurados' : 'Cambios sin preparar descartados en % archivos'))
+    run: () => discard(tab, context, ids, gone, true)
+  })
+}
+function discard(tab: RepoTab, context: Context, ids: string[], gone: boolean, copy: boolean): void {
+  void act(tab, gone ? 'Restaurando' : 'Descartando', async () => {
+    try {
+      const out = await call('discardFiles', context, ids, copy)
+      tellFiles(tab, out, gone ? 'Archivo restaurado' : 'Cambios sin preparar descartados', gone ? '% archivos restaurados' : 'Cambios sin preparar descartados en % archivos', out.pointId ? { label: 'Recuperar…', run: () => openDialog(tab, { kind: 'operations' }) } : undefined)
+    } catch (error) {
+      const info = toInfo(error)
+      if (info.code !== 'NO_BACKUP') throw error
+      // Seguir sin copia es otra decisión, y se pregunta aparte.
+      openDialog(tab, { kind: 'confirm', danger: true, title: '¿Descartar sin guardar una copia?', body: `${info.message} Si sigues, lo que no está preparado no se podrá recuperar.`, confirm: 'Descartar sin copia', run: () => discard(tab, context, ids, gone, false) })
+    }
   })
 }
 export function askTrash(tab: RepoTab, rows: FileRow[]): void {

@@ -76,7 +76,7 @@ export function Composer({ staged, hiddenStaged }: { staged: FileRow[]; hiddenSt
             <MenuItem disabled={snapshot.blocked !== null || snapshot.head.kind !== 'branch'} onSelect={() => openDialog(tab, { kind: 'amend' })}><Pencil size={14} />Corregir el último commit…</MenuItem>
             <MenuItem disabled={block !== null || staged.length === 0 || snapshot.head.kind !== 'branch'} onSelect={() => openDialog(tab, { kind: 'fixup' })}><Wrench size={14} />Confirmar como corrección de otro…</MenuItem>
             <MenuItem disabled={snapshot.blocked !== null || snapshot.head.kind !== 'branch'} onSelect={() => openDialog(tab, { kind: 'uncommit' })}><Undo size={14} />Deshacer el último commit…</MenuItem>
-            <MenuItem onSelect={() => openDialog(tab, { kind: 'recovery' })}><LifeBuoy size={14} />Puntos de recuperación…</MenuItem>
+            <MenuItem onSelect={() => openDialog(tab, { kind: 'operations' })}><LifeBuoy size={14} />Historial de operaciones…</MenuItem>
           </MenuContent>
         </Menu>
       </div>

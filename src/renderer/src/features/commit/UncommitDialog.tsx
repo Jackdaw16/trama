@@ -3,7 +3,9 @@ import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/overlays'
 import { Warn } from '@/features/compare/MergeDialog'
+import { Outlook } from '@/features/compare/Outlook'
 import { call, toInfo } from '@/lib/api'
+import { uncommitOutlook } from '@/lib/outlook'
 import { useDelayed, useKept } from '@/lib/hooks'
 import { formatWhen, plural, shortOid, visibleName } from '@/lib/utils'
 import { UNDOING, confirmUncommit } from '@/state/undo'
@@ -82,10 +84,10 @@ export function UncommitDialog() {
       <Files name="Archivos del commit que se deshace" files={files} />
       {plan.notes.map((x) => <Warn key={x}>{x}</Warn>)}
       <p className="mt-3 text-[12px] text-pretty text-fg-3">Ningún archivo del disco cambia. El commit se guarda antes en Puntos de recuperación. {remotes.length === 0 ? 'Este clon no tiene remotos: el commit solo está aquí.' : `No consta publicado en ningún remoto que conozca este clon. ${plan.lastFetch ? `Último Fetch, ${formatWhen(plan.lastFetch / 1000)}.` : 'No consta ningún Fetch.'}`}</p>
-      <details className="mt-2 text-[12px] text-fg-2"><summary className="cursor-pointer text-fg-3 hover:text-fg">Qué hará Git</summary>
+      <Outlook of={uncommitOutlook(plan, keep, remotes.length > 0)}>
         <p className="code selectable mt-1.5 break-all">git reset {keep === 'index' ? '--soft' : '--mixed'} {shortOid(parent.oid)}</p>
         <p className="mt-1 text-pretty">El efecto es ese, pero la rama solo se mueve si sigue en {shortOid(commit.oid)}{keep === 'disk' ? ' y lo preparado no ha cambiado' : ''}. Si otro programa confirma a la vez, no se hace nada.</p>
-      </details>
+      </Outlook>
     </Dialog>
   )
 }

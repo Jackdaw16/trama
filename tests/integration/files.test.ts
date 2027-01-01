@@ -23,7 +23,7 @@ describe('descartar lo que falta por preparar', () => {
   it('HEAD 1, índice 2 y disco 3 pasan a ser 1, 2 y 2', async () => {
     const d = layered(); const s = await box.open(d); const before = index(d)
     expect(three(d, 'f.txt')).toEqual(['1', '2', '3'])
-    expect(await s.discard(ctx(s), ids(s, 'f.txt'))).toEqual({ done: 1, failed: [] })
+    expect(await s.discard(ctx(s), ids(s, 'f.txt'))).toMatchObject({ done: 1, failed: [] })
     expect(three(d, 'f.txt')).toEqual(['1', '2', '2']); expect(index(d)).toBe(before)
     expect(row(s, 'f.txt')).toMatchObject({ index: 'M', worktree: '.' })
   })
@@ -47,7 +47,7 @@ describe('descartar lo que falta por preparar', () => {
     const d = box.init(); for (const n of ['a', 'b', 'c']) box.put(d, n, '1\n')
     box.commitAll(d, 'base'); for (const n of ['a', 'b', 'c']) box.put(d, n, '2\n')
     box.put(d, 'nuevo', 'x\n'); const s = await box.open(d)
-    expect(await s.discard(ctx(s), ids(s, 'a', 'c'))).toEqual({ done: 2, failed: [] })
+    expect(await s.discard(ctx(s), ids(s, 'a', 'c'))).toMatchObject({ done: 2, failed: [] })
     expect(['a', 'b', 'c', 'nuevo'].map((n) => box.read(d, n).trim())).toEqual(['1', '2', '1', 'x'])
   })
   it('si el archivo, su índice o su ruta ya no son los revisados, no hace nada', async () => {
@@ -68,7 +68,7 @@ describe('descartar lo que falta por preparar', () => {
   })
   it('si falla parte del lote, lo demás se hace y se dice cuáles no', async () => {
     const d = layered(); box.put(d, 'n', 'x\n'); box.git(d, 'add', '-N', 'n'); const s = await box.open(d)
-    expect(await s.discard(ctx(s), ids(s, 'f.txt', 'n'))).toEqual({ done: 1, failed: [{ path: 'n', reason: expect.stringContaining('alta pendiente') as string }] })
+    expect(await s.discard(ctx(s), ids(s, 'f.txt', 'n'))).toMatchObject({ done: 1, failed: [{ path: 'n', reason: expect.stringContaining('alta pendiente') as string }] })
     expect(box.read(d, 'f.txt')).toBe('2\n'); expect(box.read(d, 'n')).toBe('x\n')
   })
   it.skipIf(windows || process.getuid?.() === 0)('una carpeta sin permiso no se cuenta como descartada', async () => {

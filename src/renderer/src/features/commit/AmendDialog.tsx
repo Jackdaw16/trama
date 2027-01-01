@@ -5,7 +5,9 @@ import { Dialog } from '@/components/ui/overlays'
 import { Warn } from '@/features/compare/MergeDialog'
 import { DiffBody } from '@/features/diff/DiffPane'
 import { FileList } from '@/features/diff/FileList'
+import { Outlook } from '@/features/compare/Outlook'
 import { call, toInfo } from '@/lib/api'
+import { amendOutlook } from '@/lib/outlook'
 import { useDelayed, useKept } from '@/lib/hooks'
 import { cn, formatFull, formatWhen, plural, shortOid } from '@/lib/utils'
 import { confirmAmend } from '@/state/amend'
@@ -109,11 +111,11 @@ export function AmendDialog() {
           </div>
           {plan.notes.map((n) => <Warn key={n}>{n}</Warn>)}
           <p className="mt-3 text-[12px] text-pretty text-fg-3">{remotes.length === 0 ? 'Este clon no tiene remotos: el commit solo está aquí.' : `No consta publicado en ningún remoto que conozca este clon. ${plan.lastFetch ? `Último Fetch, ${formatWhen(plan.lastFetch / 1000)}.` : 'No consta ningún Fetch.'} Si lo enviaste y el envío se cortó, haz Fetch antes.`}</p>
-          <details className="mt-3 text-[12px] text-fg-2"><summary className="cursor-pointer text-fg-3 hover:text-fg">Qué hará Git</summary>
+          <Outlook of={amendOutlook(plan, content, remotes.length > 0)}>
             <p className="code selectable mt-1.5 break-all">{content === 'message' ? 'git commit --amend --allow-empty -F -' : 'git commit --amend -F -'}</p>
             <p className="mt-1 text-pretty">{content === 'message' ? 'Sobre un índice aparte con lo que ya lleva el commit: lo preparado no participa.' : 'Sobre una copia de lo preparado que acabas de revisar.'} {plan.hooks.length > 0 ? `Se ejecutará${plan.hooks.length === 1 ? ' el hook' : 'n los hooks'} ${plan.hooks.join(', ')}.` : 'El repositorio no tiene hooks de commit.'}</p>
             <p className="mt-1 text-pretty">Antes se guarda una referencia local a la versión actual. Recupera ese commit, no lo preparado ni lo que solo está en el disco.</p>
-          </details>
+          </Outlook>
         </div>
         <section aria-label="Cómo quedará el commit" className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-md border">
           <div className="flex h-[38%] min-h-24 shrink-0 flex-col border-b"><FileList name="Archivos del commit corregido" kept={`dialog:amend:list:${content}`} files={shown.files} open={file} truncated={shown.truncated} empty="Este commit no cambia archivos." {...(content === 'staged' ? { tagged: { paths: added, label: 'preparado' } } : {})} onOpen={(path) => { if (path) setOpen(path) }} /></div>

@@ -20,7 +20,7 @@ const api = {
   discardFiles: call('discardFiles'), trashFiles: call('trashFiles'), planIgnore: call('planIgnore'), confirmIgnore: call('confirmIgnore'), revealFile: call('revealFile'), copyFilePath: call('copyFilePath'),
   readConflict: call('readConflict'), saveConflict: call('saveConflict'), resolveConflict: call('resolveConflict'), pendingInfo: call('pendingInfo'), finishPending: call('finishPending'),
   planMerge: call('planMerge'), confirmMerge: call('confirmMerge'), planRevert: call('planRevert'), readRevertDiff: call('readRevertDiff'), confirmRevert: call('confirmRevert'), planAbort: call('planAbort'), confirmAbort: call('confirmAbort'),
-  planAmend: call('planAmend'), readAmendDiff: call('readAmendDiff'), confirmAmend: call('confirmAmend'), planUncommit: call('planUncommit'), confirmUncommit: call('confirmUncommit'), recoveryPoints: call('recoveryPoints'), forgetRecovery: call('forgetRecovery'),
+  operations: call('operations'), planAmend: call('planAmend'), readAmendDiff: call('readAmendDiff'), confirmAmend: call('confirmAmend'), planUncommit: call('planUncommit'), confirmUncommit: call('confirmUncommit'), recoveryPoints: call('recoveryPoints'), forgetRecovery: call('forgetRecovery'),
   createBranch: call('createBranch'), switchBranch: call('switchBranch'), planClean: call('planClean'), confirmClean: call('confirmClean'), forecastMerge: call('forecastMerge'),
   planTracking: call('planTracking'), confirmTracking: call('confirmTracking'), planRename: call('planRename'), confirmRename: call('confirmRename'),
   createTag: call('createTag'), readTag: call('readTag'), remoteTags: call('remoteTags'), planTag: call('planTag'), confirmTag: call('confirmTag'), restoreTag: call('restoreTag'),

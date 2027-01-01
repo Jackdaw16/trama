@@ -14,7 +14,7 @@ import { applySelectedHunks, blobOid, touchedPaths } from './index-ops'
 import { collisions, ignoredStop, treeChanges } from './merge'
 import { applyHunks, buildPartialPatch, type PatchFile } from './parse-patch'
 import type { StatusEntry } from './parse-status'
-import { savePoint, type RecoveryJournal } from './recovery'
+import { savePoint, type RecoveryEntry, type RecoveryJournal } from './recovery'
 import type { Repo } from './repo'
 import { entryKey, fingerprint, lockReason, readState, type RepoState } from './state'
 
@@ -28,13 +28,15 @@ const joined = (paths: Buffer[]): Buffer => Buffer.concat(paths.flatMap((p) => [
 const line = (b: Buffer): string => b.toString('utf8').trim()
 const where = (state: RepoState): string => state.status.branch ?? '(sin rama)'
 
+interface Fill { index: (d: IndexDraft) => Promise<void>; disk: (d: IndexDraft) => Promise<void>; fresh: StatusEntry[] }
+
 async function identity(runner: GitRunner, repo: Repo): Promise<Record<string, string>> {
   const known = await runner.run({ cwd: repo.root, quiet: true, args: ['var', 'GIT_COMMITTER_IDENT'] })
   return known.code === 0 ? {} : { GIT_AUTHOR_NAME: 'git', GIT_AUTHOR_EMAIL: 'git@stash', GIT_COMMITTER_NAME: 'git', GIT_COMMITTER_EMAIL: 'git@stash' }
 }
 
-/** Arma los commits de la entrada sobre un índice privado y la guarda. `fill` pone en él cada versión. */
-async function store(runner: GitRunner, repo: Repo, state: RepoState, title: string, fill: { index: (d: IndexDraft) => Promise<void>; disk: (d: IndexDraft) => Promise<void>; fresh: StatusEntry[] }): Promise<string> {
+/** Arma los commits de la entrada sobre un índice privado, sin guardarla en ningún sitio. `fill` pone en él cada versión. */
+async function build(runner: GitRunner, repo: Repo, state: RepoState, title: string, fill: Fill): Promise<string> {
   const head = state.status.oid!
   const draft = await IndexDraft.ofCommit(runner, repo, await readBase(repo), head)
   const who = await identity(runner, repo)
@@ -58,12 +60,17 @@ async function store(runner: GitRunner, repo: Repo, state: RepoState, title: str
     const oid = await run(['commit-tree', '-p', head, '-p', index, ...(extra ? ['-p', extra] : []), '-m', message, tree])
     // Un editor puede haber guardado mientras tanto: entonces lo del disco no es lo que se ha metido.
     await unmoved(repo, state, fill.fresh)
-    await run(['stash', 'store', '--quiet', '-m', message, oid], undefined, {})
-    if (!(await readState(runner, repo)).stashes.some((s) => s.oid === oid)) throw new AppError('RESULT_UNKNOWN', 'Git no ha guardado la entrada de stash. No se ha tocado ningún archivo.')
     return oid
   } finally {
     await draft.dispose()
   }
+}
+async function store(runner: GitRunner, repo: Repo, state: RepoState, title: string, fill: Fill): Promise<string> {
+  const oid = await build(runner, repo, state, title, fill)
+  const r = await runner.run({ cwd: repo.root, kind: 'write', args: ['stash', 'store', '--quiet', '-m', `On ${where(state)}: ${title}`, oid] })
+  if (r.code !== 0) throw classifyFailure(r, 'Git no ha podido guardar el stash. No se ha tocado ningún archivo.')
+  if (!(await readState(runner, repo)).stashes.some((s) => s.oid === oid)) throw new AppError('RESULT_UNKNOWN', 'Git no ha guardado la entrada de stash. No se ha tocado ningún archivo.')
+  return oid
 }
 async function unmoved(repo: Repo, state: RepoState, entries: StatusEntry[]): Promise<void> {
   for (const e of entries) if (e.y !== '.' && (await fingerprint(repo.root, e.pathBytes)) !== state.fingerprints.get(entryKey(e))) throw new AppError('STALE_STATE', `${e.path} ha cambiado en el disco justo ahora. No se ha guardado ni retirado nada: revísalo y repite.`)
@@ -73,6 +80,40 @@ const named = (title: string): string => {
   // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f\u007f]/.test(title)) throw new AppError('BAD_REQUEST', 'El título tiene que caber en una línea.')
   return title.trim() || 'cambios apartados'
+}
+
+/** Más que esto no se copia sin preguntar: la base de objetos del repositorio crecería de golpe. */
+const MAX_COPY = 200 * 1024 * 1024
+/**
+ * Copia de lo que se va a descartar, con la forma de un stash para que se recupere igual, pero guardada solo en un punto de
+ * recuperación: no ensucia la lista. null si no hay nada que copiar, porque lo que falta del disco ya está en el índice.
+ */
+export async function saveDiscarded(runner: GitRunner, repo: Repo, journal: RecoveryJournal, state: RepoState, entries: StatusEntry[]): Promise<RecoveryEntry | null> {
+  const loose = entries.filter((e) => e.type !== 'untracked' && e.type !== 'ignored' && e.y !== '.' && e.y !== 'D' && !(e.x === '.' && e.y === 'A') && !lockReason(e))
+  if (loose.length === 0) return null
+  const fail = (why: string, cause?: unknown): AppError => new AppError('NO_BACKUP', `No se ha podido guardar una copia, así que no se ha descartado nada. ${why}`, cause === undefined ? {} : { cause, ...(cause instanceof AppError && cause.detail ? { detail: cause.detail } : {}) })
+  if (state.status.oid === null) throw fail('El repositorio todavía no tiene ningún commit del que colgarla.')
+  const sizes = await Promise.all(loose.map((e) => lstat(join(repo.root, e.path)).then((s) => s.size, () => 0)))
+  const total = sizes.reduce((a, b) => a + b, 0)
+  if (total > MAX_COPY) throw fail(`Ocupan ${Math.round(total / 1048576)} MiB.`)
+  const title = `Descartado: ${loose[0]!.path.split('/').at(-1)!.replace(/\p{Cc}/gu, '?')}${loose.length > 1 ? ` y ${loose.length - 1} más` : ''}`
+  try {
+    const real = await IndexDraft.open(runner, repo, await readBase(repo))
+    const staged = await real.entries(touchedPaths(loose)).finally(() => real.dispose())
+    const oid = await build(runner, repo, state, title, {
+      index: (d) => (staged.length > 0 ? writeIndexEntries(runner, repo, d, staged) : Promise.resolve()),
+      disk: async (d) => {
+        const r = await runner.run({ cwd: repo.root, kind: 'write', env: d.env, args: ['update-index', '-z', '--add', '--remove', '--stdin'], stdin: joined(loose.map((e) => e.pathBytes)) })
+        if (r.code !== 0) throw classifyFailure(r, 'Git no ha podido leer los archivos.')
+      },
+      fresh: []
+    })
+    await unmoved(repo, state, loose)
+    return await savePoint(runner, repo, journal, { operation: 'discard', branch: title, before: oid })
+  } catch (error) {
+    if (error instanceof AppError && error.code === 'STALE_STATE') throw error
+    throw fail(error instanceof Error ? error.message : '', error)
+  }
 }
 
 /** `all`: lo preparado y lo que no. `disk`: solo lo que falta por preparar, y el índice se queda como está. */

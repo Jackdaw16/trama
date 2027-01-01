@@ -7,7 +7,9 @@ import { Choice, Failure } from '@/features/commit/parts'
 import { Stop, Warn } from '@/features/compare/MergeDialog'
 import { FilesPane } from '@/features/diff/FilesPane'
 import { useReview } from '@/features/workspace/BranchDialogs'
+import { Outlook } from '@/features/compare/Outlook'
 import { call, toInfo } from '@/lib/api'
+import { copyOutlook } from '@/lib/outlook'
 import { useDelayed, useKept } from '@/lib/hooks'
 import { cn, plural, shortOid, visibleName } from '@/lib/utils'
 import { COPYING, confirmCopy } from '@/state/parts'
@@ -21,7 +23,7 @@ const STATUS: Record<CopyCommit['status'], [text: string, tone: string]> = { cle
 /** Copiar commits a otra rama, o moverlos si son los últimos de esta y nadie más los tiene. */
 export function CopyDialog({ oids }: { oids: string[] }) {
   const tab = useRepoTab()
-  const { branches, remoteBranches, head } = useSnapshot()
+  const { branches, remoteBranches, head, counts } = useSnapshot()
   const busy = useTab((s) => s.busy)
   const running = busy === COPYING
   const here = head.kind === 'branch' ? head.ref : null
@@ -83,6 +85,7 @@ export function CopyDialog({ oids }: { oids: string[] }) {
           ))}</ol>
           {slow && <p role="status" className="mt-3 flex items-center gap-2 text-fg-2"><ThreadProgress percent={null} /> Revisando…</p>}
           {plan && plan.stops.length === 0 && <div role="status" className="mt-3 flex gap-2.5">{conflicts.length > 0 ? <GitMerge size={17} className="mt-0.5 shrink-0 text-warn" aria-hidden /> : <Check size={17} className="mt-0.5 shrink-0 text-add" aria-hidden />}<p className="min-w-0 text-pretty text-fg-2">{plan.same ? `Son los mismos commits: ${where} nace en el último, con todo lo anterior. No se copia nada${move ? ', y lo que tengas sin confirmar viene contigo' : ''}.` : conflicts.length > 0 ? 'Se detendrá en el que choca. Lo resuelves en Cambios, y ahí mismo continúas, lo omites o abortas.' : 'Encajan sin conflictos.'}</p></div>}
+          {plan && <Outlook of={copyOutlook(plan, move, where, counts)}><p className="code selectable mt-1 break-all">{plan.same ? `git branch ${fresh ? where : target.slice(11)} ${shortOid(last)}` : `git cherry-pick${note ? ' -x' : ''} ${order.slice(0, 4).map(shortOid).join(' ')}${order.length > 4 ? ' …' : ''}`}</p></Outlook>}
           {plan?.stops.filter((s) => s.code !== 'move').map((s) => <Stop key={s.code} stop={s} back={{ kind: 'copy', oids }} />)}
           {plan?.notes.map((n) => <Warn key={n}>{n}</Warn>)}
           {stale && <div role="alert"><Warn>{stale}</Warn></div>}

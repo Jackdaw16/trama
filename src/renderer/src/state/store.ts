@@ -70,7 +70,7 @@ export type TabDialog =
   /** `via`: se soltó sobre esta rama remota y se fusiona en la local que la sigue. */
   | { kind: 'merge'; route: Route; via?: End }
   | { kind: 'abort' }
-  | { kind: 'amend' } | { kind: 'uncommit' } | { kind: 'recovery' }
+  | { kind: 'amend' } | { kind: 'uncommit' } | { kind: 'recovery' } | { kind: 'operations' }
   | { kind: 'revert'; oid: string }
   /** `pick`: la rama desde la que se ha pedido. */
   | { kind: 'clean'; pick?: string }
