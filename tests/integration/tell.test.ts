@@ -40,7 +40,7 @@ describe('qué cambios van juntos', () => {
 
 describe('lo que cuenta el modelo local', () => {
   const ask = (answer: string, guion = ''): { tell: (s: RepoSession, what: Telling) => Promise<Told>; log: () => string } => {
-    const file = join(box.base, `ia-${engines.length}.log`); const engine = new LocalEngine({ weight: 0, launch: () => Promise.resolve({ file: process.execPath, args: [resolve(import.meta.dirname, '../fixtures/ia-falsa.mjs')], env: { ...process.env, TRAMA_IA_GUION: guion, TRAMA_IA_REGISTRO: file, TRAMA_IA_RESPUESTA: answer } }) }, { threads: 1 }); engines.push(engine)
+    const file = join(box.base, `ia-${engines.length}.log`); const engine = new LocalEngine({ weight: 0, launch: () => Promise.resolve({ file: process.execPath, args: [resolve(import.meta.dirname, '../fixtures/ia-falsa.mjs')], env: { ...process.env, TRAMA_IA_GUION: guion, TRAMA_IA_REGISTRO: file, TRAMA_IA_RESPUESTA: answer } }) }, { threads: 1, freeMemory: () => 8e9 }); engines.push(engine)
     const ai = new Assistant({ usesAnthropic: () => true, model: () => 'x', language: () => 'es' }, () => Promise.reject(new Error('no se llama a nadie')), { engine, template: 'chatml', name: 'prueba' })
     return { tell: (s, what) => ai.tell(s, ctx(s), what, 'es', new AbortController().signal, () => undefined), log: () => (existsSync(file) ? readFileSync(file, 'utf8') : '') }
   }
