@@ -46,6 +46,10 @@ const linePicks = z.array(z.strictObject({ hunk: z.number().int().nonnegative(),
 const copyTarget = z.discriminatedUnion('kind', [z.strictObject({ kind: z.literal('branch'), ref }), z.strictObject({ kind: z.literal('new'), name: text(250), start: end })])
 /** Commits en el orden en que se usan. */
 const oids = z.array(oid).min(1).max(500)
+const path = z.string().min(1).max(32_768)
+const day = z.string().regex(/^(?:\d{4}-\d{2}-\d{2})?$/)
+const query = z.strictObject({ message: text(500), author: text(200), since: day, until: day, path: text(4096), content: text(1000), by: z.enum(['text', 'pattern']), exact: z.boolean(), from: end.nullable() })
+const line = z.number().int().min(1).max(10_000_000)
 
 export const requestSchemas = {
   bootstrap: z.tuple([]),
@@ -155,6 +159,17 @@ export const requestSchemas = {
   confirmPatch: z.tuple([id, id]),
   planCopy: z.tuple([context, oids, copyTarget, z.boolean()]),
   readCopyDiff: z.tuple([context, text(32_768)]),
+  trackedFiles: z.tuple([context]),
+  fileLog: z.tuple([context, oid, path, z.number().int().min(1).max(5000)]),
+  blame: z.tuple([context, oid, path]),
+  lineLog: z.tuple([context, oid, path, z.union([z.strictObject({ start: line, end: line }), z.strictObject({ name: z.string().min(1).max(200) })])]),
+  planRestore: z.tuple([context, oid, path, path]),
+  readRestoreDiff: z.tuple([context]),
+  confirmRestore: z.tuple([id, id]),
+  searchStart: z.tuple([context, query]),
+  searchNext: z.tuple([id, id]),
+  searchCancel: z.tuple([id]),
+  compareSeries: z.tuple([context, end, end]),
   confirmCopy: z.tuple([id, id, z.boolean()]),
 
   fetchRemote: z.tuple([context, id, id]),
@@ -310,6 +325,17 @@ export interface MethodResults {
   confirmPatch: { count: number }
   planCopy: T.CopyPlan
   readCopyDiff: T.DiffDoc
+  trackedFiles: string[]
+  fileLog: T.FileLog
+  blame: T.Blame
+  lineLog: T.LineLog
+  planRestore: T.RestorePlan
+  readRestoreDiff: T.DiffDoc
+  confirmRestore: { path: string; saved: { oid: string; title: string } | null }
+  searchStart: T.HistoryPage
+  searchNext: T.HistoryPage
+  searchCancel: null
+  compareSeries: T.SeriesDiff
   confirmCopy: T.CopyOutcome
   fetchRemote: T.FetchOutcome
   pullFF: T.PullOutcome

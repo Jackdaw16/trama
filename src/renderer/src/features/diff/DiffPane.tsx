@@ -1,4 +1,4 @@
-import { ArrowLeft, Copy, Ellipsis } from 'lucide-react'
+import { ArrowLeft, Copy, Ellipsis, FileClock } from 'lucide-react'
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { FileIcon } from '@/components/FileIcon'
@@ -14,6 +14,7 @@ import { copyText, moveHunks, setPreferences, show, writeBlock } from '@/state/a
 import { openCompareFile, readCompareDiff } from '@/state/compare'
 import { openCommitFile, readCommitDiff } from '@/state/history'
 import { openDialog, useHistory, useRepoTab, useShell, useSnapshot, useTab } from '@/state/store'
+import { traceFile } from '@/state/trace'
 import type { DiffDoc, FileRow, ImageVersion } from '../../../../shared/types'
 import type { ErrorInfo } from '../../../../shared/errors'
 import { PatchBoundary } from './PatchBoundary'
@@ -78,7 +79,7 @@ export function WorktreeDiff() {
     toggle: (hunk) => tab.set({ picked: { key: visible!.key, hunks: picked.includes(hunk) ? picked.filter((h) => h !== hunk) : [...picked, hunk].sort((a, b) => a - b) } })
   } : null
   const pane = (
-    <Pane path={row.path} origPath={side === 'index' ? row.origPath : undefined} doc={visible} rail={<StateRail row={row} side={side} />} note={outdated ? 'El archivo ha cambiado. Actualizando la comparación…' : null}
+    <Pane path={row.path} origPath={side === 'index' ? row.origPath : undefined} trace={row.kind === 'untracked' || row.index === 'A' ? null : { path: row.origPath ?? row.path, now: row.path }} doc={visible} rail={<StateRail row={row} side={side} />} note={outdated ? 'El archivo ha cambiado. Actualizando la comparación…' : null}
       bar={picked.length > 0 && action && (
         <div className="fade flex h-9 shrink-0 items-center gap-2 border-b bg-accent/8 px-3">
           <span role="status">{plural(picked.length, 'bloque elegido', 'bloques elegidos')}</span>
@@ -113,26 +114,26 @@ export function CommitDiff({ path }: { path: string }) {
   const selected = useHistory((s) => s.selected)
   const parentIndex = useHistory((s) => s.parentIndex)
   const { doc, error, loading } = useDiff(`c:${selected}:${parentIndex}:${path}`, () => readCommitDiff(tab, path))
-  return <ReadOnlyDiff path={path} doc={doc?.path === path && !loading ? doc : null} error={error} loading={loading} scroll={`c:${selected}:${path}`} back="Volver al historial" onBack={() => openCommitFile(tab, null)} />
+  return <ReadOnlyDiff path={path} doc={doc?.path === path && !loading ? doc : null} error={error} loading={loading} scroll={`c:${selected}:${path}`} rev={selected!} back="Volver al historial" onBack={() => openCommitFile(tab, null)} />
 }
 
 export function CompareDiff({ path }: { path: string }) {
   const tab = useRepoTab()
   const list = useTab((s) => s.compare?.files[s.compare.mode])
   const { doc, error, loading } = useDiff(list ? `x:${list.from}:${list.to}:${path}` : null, () => readCompareDiff(tab, path))
-  return <ReadOnlyDiff path={path} doc={doc?.path === path && !loading ? doc : null} error={error} loading={loading} scroll={`x:${path}`} back="Volver al resumen" onBack={() => openCompareFile(tab, null)} />
+  return <ReadOnlyDiff path={path} doc={doc?.path === path && !loading ? doc : null} error={error} loading={loading} scroll={`x:${path}`} rev={list?.to} back="Volver al resumen" onBack={() => openCompareFile(tab, null)} />
 }
 
-function ReadOnlyDiff({ path, doc, error, loading, scroll, back, onBack }: { path: string; doc: DiffDoc | null; error: ErrorInfo | null; loading: boolean; scroll: string; back: string; onBack: () => void }) {
+function ReadOnlyDiff({ path, doc, error, loading, scroll, back, rev, onBack }: { path: string; doc: DiffDoc | null; error: ErrorInfo | null; loading: boolean; scroll: string; back: string; rev: string | undefined; onBack: () => void }) {
   return (
-    <Pane path={path} origPath={doc?.origPath} doc={doc} lead={<Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft size={14} /> {back}</Button>}
+    <Pane path={path} origPath={doc?.origPath} trace={rev ? { path, rev } : null} doc={doc} lead={<Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft size={14} /> {back}</Button>}
       rail={doc && <span className="text-[12px] text-fg-3">De <span className="code text-fg-2">{doc.from}</span> a <span className="code text-fg-2">{doc.to}</span></span>}>
       <DiffBody doc={doc} error={error} loading={loading} action={null} scroll={scroll} />
     </Pane>
   )
 }
 
-function Pane({ path, origPath, doc, rail, lead, bar, note = null, children }: { path: string; origPath?: string | undefined; doc: DiffDoc | null; rail: ReactNode; lead?: ReactNode; bar?: ReactNode; note?: string | null; children: ReactNode }) {
+function Pane({ path, origPath, doc, rail, lead, bar, note = null, trace = null, children }: { path: string; origPath?: string | undefined; doc: DiffDoc | null; rail: ReactNode; lead?: ReactNode; bar?: ReactNode; note?: string | null; /** El archivo y la versión desde los que se ofrece su historial. */ trace?: { path: string; rev?: string; now?: string } | null; children: ReactNode }) {
   const tab = useRepoTab()
   const { diffStyle, wrapLines } = useShell((s) => s.boot!.preferences)
   const { dir, name } = splitPath(path)
@@ -158,6 +159,7 @@ function Pane({ path, origPath, doc, rail, lead, bar, note = null, children }: {
               <MenuCheckbox checked={wrapLines} onCheckedChange={(on) => setPreferences({ wrapLines: on === true })}>Ajustar líneas largas</MenuCheckbox>
               <MenuSeparator />
               <MenuItem className="pl-7" onSelect={() => void copyText(tab, path, 'Ruta')}><Copy size={14} className="-ml-5" />Copiar ruta relativa</MenuItem>
+              {trace && <MenuItem className="pl-7" onSelect={() => traceFile(tab, trace.path, trace.rev, trace.now)}><FileClock size={14} className="-ml-5" />Historial de este archivo…</MenuItem>}
             </MenuContent>
           </Menu>
         </div>

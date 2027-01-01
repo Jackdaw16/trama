@@ -95,7 +95,7 @@ export async function preserve(runner: GitRunner, repo: Repo, state: RepoState, 
   const draft = await IndexDraft.open(runner, repo, base)
   const run = async (args: string[], stdin?: Buffer, extra: Record<string, string> = {}): Promise<string> => {
     const r = await runner.run({ cwd: repo.root, kind: 'write', args, env: { ...draft.env, ...extra }, ...(stdin ? { stdin } : {}) })
-    if (r.code !== 0) throw classifyFailure(r, 'No se han podido guardar tus ediciones, así que no se ha abortado nada.')
+    if (r.code !== 0) throw classifyFailure(r, 'No se han podido guardar tus ediciones, así que no se ha hecho nada.')
     return line(r.stdout)
   }
   const head = state.status.oid!
@@ -110,7 +110,7 @@ export async function preserve(runner: GitRunner, repo: Repo, state: RepoState, 
     const oid = await run(['commit-tree', '-p', head, '-p', index, '-m', `On ${where}: ${title}`, await run(['write-tree'])], undefined, who)
     await run(['stash', 'store', '--quiet', '-m', `On ${where}: ${title}`, oid])
     const now = (await readState(runner, repo)).stashes.find((s) => s.oid === oid)
-    if (!now) throw new AppError('RESULT_UNKNOWN', 'Git no ha guardado tus ediciones en el stash. No se ha abortado nada.')
+    if (!now) throw new AppError('RESULT_UNKNOWN', 'Git no ha guardado tus ediciones en el stash. No se ha hecho nada.')
     return { oid, title }
   } finally {
     await draft.dispose()

@@ -12,6 +12,7 @@ import { call } from '@/lib/api'
 import { copyText, moveFiles, openFile, setPreferences, stagedRows, unstagedRows, writeBlock } from '@/state/app'
 import { askDiscard, askTrash } from '@/state/integrate'
 import { exportChanges } from '@/state/parts'
+import { traceFile } from '@/state/trace'
 import { notify, openDialog, report, shell, useRepoTab, useShell, useSnapshot, useTab } from '@/state/store'
 import type { ChangesLayout, DiffSide, FileRow } from '../../../../shared/types'
 import { Composer } from '@/features/commit/Composer'
@@ -245,6 +246,7 @@ const Item = memo(function Item({ row, side, top, open, marked, locked, frozen, 
         <ContextItem disabled={locked || row.locked !== undefined} onSelect={onMove}>{verb}{markedCount > 1 ? ` (${markedCount})` : ''}</ContextItem>
         <FileActions row={row} side={side} group={group()} disabled={locked} />
         <ContextMore>
+          {row.kind !== 'untracked' && row.index !== 'A' && <ContextItem disabled={markedCount > 1} onSelect={() => traceFile(tab, row.origPath ?? row.path, undefined, row.path)}>Historial de este archivo…</ContextItem>}
           {side === 'worktree' && <ContextItem disabled={locked || group().every((r) => r.locked !== undefined)} onSelect={() => openDialog(tab, { kind: 'stash', pick: group().map((r) => r.id) })}>Guardar en un stash{markedCount > 1 ? ` (${markedCount})` : ''}…</ContextItem>}
           <ContextItem disabled={group().every((r) => r.locked !== undefined)} onSelect={() => void exportChanges(tab, group().filter((r) => !r.locked).map((r) => r.id), side)}>Exportar como parche{markedCount > 1 ? ` (${markedCount})` : ''}…</ContextItem>
         </ContextMore>

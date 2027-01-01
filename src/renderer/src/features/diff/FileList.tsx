@@ -2,16 +2,20 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import { GitMerge } from 'lucide-react'
 import { useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { FileIcon } from '@/components/FileIcon'
+import { ContextContent, ContextItem, ContextLabel, ContextMenu, ContextTrigger } from '@/components/ui/overlays'
 import { STATUS_LABEL, StatusBadge } from '@/features/changes/StatusBadge'
 import { useKept, useKeptScroll } from '@/lib/hooks'
-import { cn, formatNumber, plural, splitPath, visibleName } from '@/lib/utils'
+import { cn, formatNumber, openRowMenu, plural, splitPath, visibleName } from '@/lib/utils'
+import { copyText } from '@/state/app'
+import { useRepoTab } from '@/state/store'
+import { traceFile } from '@/state/trace'
 import type { CommitFile } from '../../../../shared/types'
 
 const HEIGHT = 28
 
 /** Lista de archivos de un commit o de una comparación. Virtual, con teclado y con la posición conservada. */
-export function FileList({ name, kept, files, open, truncated, empty, onOpen, clashes, tagged, header }: {
-  name: string; kept: string; files: CommitFile[]; open: string | null; truncated: boolean; empty: string; onOpen: (path: string | null) => void; clashes?: ReadonlySet<string>; /** Archivos que llevan una etiqueta, y cuál. */ tagged?: { paths: ReadonlySet<string>; label: string }; header?: ReactNode
+export function FileList({ name, kept, files, open, truncated, empty, onOpen, clashes, tagged, header, rev }: {
+  name: string; kept: string; files: CommitFile[]; open: string | null; truncated: boolean; empty: string; onOpen: (path: string | null) => void; clashes?: ReadonlySet<string>; /** Archivos que llevan una etiqueta, y cuál. */ tagged?: { paths: ReadonlySet<string>; label: string }; header?: ReactNode; /** Versión a la que pertenecen. Con ella, cada archivo ofrece su historial. */ rev?: string
 }) {
   const [cursor, setCursor] = useKept(`${kept}:cursor`, 0)
   const scroller = useRef<HTMLDivElement>(null)
@@ -31,6 +35,7 @@ export function FileList({ name, kept, files, open, truncated, empty, onOpen, cl
       if (open) onOpen(files[next]!.path)
     } else if (event.key === 'Enter' && files[at]) { event.preventDefault(); onOpen(files[at].path) }
     else if (event.key === 'Escape' && open) { event.preventDefault(); onOpen(null) }
+    else if (rev) openRowMenu(event, files[at] ? id(at) : undefined)
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -42,16 +47,17 @@ export function FileList({ name, kept, files, open, truncated, empty, onOpen, cl
         <div style={{ height: virtual.getTotalSize() }} className="relative">
           {virtual.getVirtualItems().map((v) => {
             const file = files[v.index]!
-            return <FileItem key={v.key} id={id(v.index)} file={file} top={v.start} open={file.path === open} active={v.index === at && open === null} clash={clashes?.has(file.path) ?? false} tag={tagged?.paths.has(file.path) ? tagged.label : null} onOpen={() => { setCursor(v.index); onOpen(file.path) }} />
+            return <FileItem key={v.key} id={id(v.index)} file={file} top={v.start} open={file.path === open} active={v.index === at && open === null} clash={clashes?.has(file.path) ?? false} tag={tagged?.paths.has(file.path) ? tagged.label : null} onOpen={() => { setCursor(v.index); onOpen(file.path) }} rev={rev} />
           })}
         </div>
       </div>
     </div>
   )
 }
-function FileItem({ id, file, top, open, active, clash, tag, onOpen }: { id: string; file: CommitFile; top: number; open: boolean; active: boolean; clash: boolean; tag: string | null; onOpen: () => void }) {
+function FileItem({ id, file, top, open, active, clash, tag, onOpen, rev }: { id: string; file: CommitFile; top: number; open: boolean; active: boolean; clash: boolean; tag: string | null; onOpen: () => void; rev: string | undefined }) {
+  const tab = useRepoTab()
   const { dir, name } = splitPath(file.path)
-  return (
+  const item = (
     <div id={id} role="option" aria-selected={open} title={file.origPath ? `${file.origPath} → ${file.path}` : file.path} onClick={onOpen}
       style={{ height: HEIGHT, transform: `translateY(${top}px)` }} className={cn('row-item absolute inset-x-0 top-0 gap-2 px-2', active && 'group-focus:bg-hover')}>
       <StatusBadge code={file.status} /><FileIcon path={file.path} />
@@ -61,5 +67,16 @@ function FileItem({ id, file, top, open, active, clash, tag, onOpen }: { id: str
       {tag && <span className="shrink-0 rounded-sm border border-accent/60 px-1 text-[11px] leading-4 text-accent">{tag}</span>}
       <span className="shrink-0 text-[12px]">{file.additions === null ? <span className="text-fg-3">binario</span> : <><span className={file.additions ? 'text-add' : 'text-fg-3'}>+{file.additions}</span> <span className={file.deletions ? 'text-del' : 'text-fg-3'}>−{file.deletions}</span></>}</span>
     </div>
+  )
+  if (!rev) return item
+  return (
+    <ContextMenu>
+      <ContextTrigger asChild>{item}</ContextTrigger>
+      <ContextContent>
+        <ContextLabel>{visibleName(name)}</ContextLabel>
+        <ContextItem onSelect={() => traceFile(tab, file.path, rev)}>Historial de este archivo…</ContextItem>
+        <ContextItem onSelect={() => void copyText(tab, file.path, 'Ruta')}>Copiar ruta relativa</ContextItem>
+      </ContextContent>
+    </ContextMenu>
   )
 }

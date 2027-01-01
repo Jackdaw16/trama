@@ -418,6 +418,50 @@ export interface PatchPlan {
   stop: string | null
 }
 
+// ── De dónde viene cada cosa ───────────────────────────────────────────────
+export interface FileVersion { oid: string; parent: string | null; author: string; time: number; subject: string; /** Cómo se llamaba entonces. */ path: string; origPath?: string; status: StatusCode }
+export interface FileLog { rows: FileVersion[]; done: boolean }
+export interface LineRange { start: number; end: number }
+export interface Blame {
+  rev: string
+  path: string
+  commits: { oid: string; author: string; time: number; subject: string; path: string; /** El clon no llega más atrás, o es el primero de todos. */ boundary: boolean }[]
+  /** `commit`: posición en `commits`. */
+  lines: { commit: number; text: string }[]
+  encoding: 'utf-8' | 'windows-1252'
+  stop: string | null
+}
+export interface LineStep { oid: string; parent: string | null; author: string; time: number; subject: string; path: string; /** Solo lo que le hizo a esas líneas. */ doc: DiffDoc | null }
+export interface LineLog extends LineRange { rows: LineStep[]; done: boolean }
+export interface RestorePlan {
+  planId: string | null
+  oid: string
+  from: string
+  to: string
+  /** Ya hay algo en el disco con ese nombre. */
+  exists: boolean
+  same: boolean
+  /** Título del stash donde se guardará antes lo que hay, si no está en ningún otro sitio. */
+  backup: string | null
+  stop: string | null
+}
+export interface SearchQuery {
+  message: string
+  author: string
+  /** AAAA-MM-DD, los dos incluidos. */
+  since: string
+  until: string
+  path: string
+  content: string
+  /** `text`: cambia cuántas veces aparece (-S). `pattern`: una línea cambiada encaja con la expresión (-G). */
+  by: 'text' | 'pattern'
+  exact: boolean
+  /** null: en todas las ramas, tags y copias remotas. */
+  from: string | null
+}
+export interface SeriesPair { kind: 'same' | 'changed' | 'removed' | 'added'; before: { n: number; oid: string } | null; after: { n: number; oid: string } | null; subject: string; /** La diferencia entre los dos parches. */ diff: string | null }
+export interface SeriesDiff { before: CompareEnd; after: CompareEnd; /** Rama desde la que se cuenta cada serie. null: desde lo que comparten. */ base: string | null; counts: [number, number]; pairs: SeriesPair[]; stop: string | null }
+
 // ── Seguimiento, nombres y tags ────────────────────────────────────────────
 export interface TrackingPlan {
   planId: string | null

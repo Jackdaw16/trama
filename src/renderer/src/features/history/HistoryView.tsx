@@ -1,5 +1,5 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { Cloud, Columns3, GitBranch, LocateFixed, Search, Spline, Tag, X } from 'lucide-react'
+import { Cloud, Columns3, GitBranch, LocateFixed, Search, Spline, Tag, TextSearch, X } from 'lucide-react'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { ContextContent, ContextItem, ContextLabel, ContextMenu, ContextMore, ContextSeparator, ContextTrigger, Menu, MenuCheckbox, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Tip } from '@/components/ui/overlays'
@@ -9,6 +9,7 @@ import { copyText, setPreferences } from '@/state/app'
 import { commitEnd, refEnd } from '@/state/compare'
 import { cancelSeek, loadMore, pickCommit, pickedCommits, revealCommit, selectCommit } from '@/state/history'
 import { exportCommits } from '@/state/parts'
+import { openSearch } from '@/state/trace'
 import { openDialog, useHistory, useRepoTab, useShell, useSnapshot, type RepoTab } from '@/state/store'
 import type { ColumnId, CommitRow, HistoryColumns, RepoSnapshot } from '../../../../shared/types'
 import { useRefDrag, useRefDrop } from '../compare/drag'
@@ -168,6 +169,7 @@ export function HistoryView({ wide }: { wide: boolean }) {
           className="min-w-0 flex-1 bg-transparent outline-none" />
         {matches && <span className="shrink-0 text-[12px] text-fg-3" role="status">{plural(matches.length, 'resultado', 'resultados')} en {formatNumber(rows.length)} cargados</span>}
         {query && <Button variant="ghost" size="icon-sm" aria-label="Quitar búsqueda" onClick={() => tab.history.setState({ query: '' })}><X size={14} /></Button>}
+        <Tip content="Busca por mensaje, autor, fecha, archivo o contenido en todo el historial"><Button variant="ghost" size="sm" aria-label="Buscar en todo el historial" onClick={() => openSearch(tab, { message: query.trim() })}><TextSearch size={14} /> {width > 720 && 'Buscar en todo…'}</Button></Tip>
         <Tip content="Resalta los antepasados y descendientes del commit elegido">
           <Button variant="ghost" size="sm" aria-label="Seguir el hilo" aria-pressed={follow} onClick={() => tab.history.setState({ follow: !follow })} className={cn(follow && 'bg-accent/14 text-accent hover:bg-accent/20 hover:text-accent')}><Spline size={14} /> {width > 620 && 'Seguir el hilo'}</Button>
         </Tip>

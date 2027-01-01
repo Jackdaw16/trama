@@ -14,6 +14,9 @@ import { UncommitDialog } from '@/features/commit/UncommitDialog'
 import { LinesDialog } from '@/features/diff/LinesDialog'
 import { SettingsDialog } from '@/features/settings/SettingsDialog'
 import { SaveStashDialog, StashBranchDialog, StashPartDialog, StashViewDialog } from '@/features/stash/StashDialogs'
+import { FileDialog, PickFileDialog } from '@/features/trace/FileDialog'
+import { SearchDialog } from '@/features/trace/SearchDialog'
+import { SeriesDialog } from '@/features/trace/SeriesDialog'
 import { call, toInfo } from '@/lib/api'
 import { cn, formatClock, formatNumber, plural, shortOid, shortcut, visibleName } from '@/lib/utils'
 import { useKept } from '@/lib/hooks'
@@ -73,6 +76,10 @@ function TabDialogs() {
     case 'stash-branch': return <StashBranchDialog oid={dialog.oid} title={dialog.title} />
     case 'lines': return <LinesDialog key={`${dialog.patchId}:${dialog.hunk}`} path={dialog.path} side={dialog.side} patchId={dialog.patchId} hunk={dialog.hunk} rows={dialog.rows} />
     case 'patch': return <PatchDialog key={dialog.plan.planId} plan={dialog.plan} />
+    case 'file': return <FileDialog key={`${dialog.rev}:${dialog.path}`} path={dialog.path} rev={dialog.rev} now={dialog.now} />
+    case 'pick-file': return <PickFileDialog />
+    case 'search': return <SearchDialog />
+    case 'series': return <SeriesDialog before={dialog.before} after={dialog.after} />
     case 'copy': return <CopyDialog key={dialog.oids.join()} oids={dialog.oids} />
     case 'push': return <PushDialog dialog={dialog} />
     case 'pick': return <PickDialog key={dialog.other?.end} other={dialog.other} goal={dialog.goal} />

@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type {
-  AbortOutcome, AbortPlan, AmendContent, AmendOutcome, AmendPlan, CleanOutcome, CleanPlan, CommitDetails, CommitOutcome, CompareFiles, Comparison, ConflictDoc, ConnectionCheck, Context, CopyOutcome,
-  CopyPlan, CopyTarget, DiffDoc, FetchOutcome, FileKey, FileOutcome, FileRow, HealthReport, HistoryPage, IgnoreOutcome, IgnorePlan, IgnoreRequest, IndexChange, Integrity, LinePick, MergeForecast,
+  AbortOutcome, AbortPlan, AmendContent, AmendOutcome, AmendPlan, Blame, CleanOutcome, CleanPlan, CommitDetails, CommitOutcome, CompareFiles, Comparison, ConflictDoc, ConnectionCheck, Context, CopyOutcome,
+  CopyPlan, CopyTarget, DiffDoc, FetchOutcome, FileKey, FileLog, FileOutcome, FileRow, HealthReport, HistoryPage, IgnoreOutcome, IgnorePlan, IgnoreRequest, IndexChange, Integrity, LineLog, LinePick, LineRange, MergeForecast,
   MergeOutcome, MergePlan, MovesPage, PatchPlan, PatchScope, PendingInfo, PreflightReport, PullOutcome, PushCheck, PushOutcome, PushPlan, RecoveryPoint, RemoteTag, RenameOutcome, RenamePlan,
-  RepoSnapshot, RevertOutcome, RevertPlan, SequenceInfo, SequenceOutcome, SequencePlan, StashPlan, StashScope, StashUse, StashView, TagAction, TagDetails, TagOutcome, TagPlan, TrackingOutcome,
+  RepoSnapshot, RestorePlan, RevertOutcome, RevertPlan, SearchQuery, SequenceInfo, SequenceOutcome, SequencePlan, SeriesDiff, StashPlan, StashScope, StashUse, StashView, TagAction, TagDetails, TagOutcome, TagPlan, TrackingOutcome,
   TrackingPlan, UncommitKeep, UncommitOutcome, UncommitPlan
 } from '../../shared/types'
 import { amendDiff, planAmend, runAmend, type AmendRecord } from './amend'
@@ -22,6 +22,11 @@ import type { GitRunner } from './exec'
 import { checkIntegrity } from './fsck'
 import { lockPath, readHealth } from './health'
 import { HistoryReader } from './history'
+import { compareSeries } from './series'
+import { SEARCH_BUDGET, SEARCH_PAGE, searchArgs } from './search'
+import { blameFile, fileLog, findFunction, lineLog, trackedFiles } from './trace'
+import { planRestore, restoreDiff, runRestore, type RestoreRecord } from './restore-file'
+import { tips } from './refs'
 import { planIgnore, runIgnore, type IgnoreRecord } from './ignore'
 import { IndexDraft, IndexMoved, readBase, stagedDeletions, writeIndexEntries, type IndexEntry } from './index-file'
 import { applySelectedHunks, stage, touchedPaths, unstage } from './index-ops'
@@ -109,6 +114,7 @@ export class RepoSession {
   readonly #reviews = new Map<string, { planId: string | null; createdAt: number; record: unknown }>()
   readonly #doubtful: Map<string, string>
   readonly #history: HistoryReader
+  readonly #search: HistoryReader
   #undo: UndoRecord | null = null
   #lastFetch: number | null = null
   #refreshing: Promise<RepoSnapshot> | null = null
@@ -122,6 +128,7 @@ export class RepoSession {
   #compareAbort: AbortController | null = null
   #preflightAbort: AbortController | null = null
   #planAbort: AbortController | null = null
+  #traceAbort: AbortController | null = null
   #healthAbort: AbortController | null = null
 
   constructor(
@@ -133,6 +140,7 @@ export class RepoSession {
     private readonly journal: RecoveryJournal = new MemoryJournal()
   ) {
     this.#history = new HistoryReader(runner, repo)
+    this.#search = new HistoryReader(runner, repo)
     this.#doubtful = doubts.get(repo.commonDir) ?? new Map<string, string>()
     doubts.set(repo.commonDir, this.#doubtful)
   }
@@ -261,6 +269,7 @@ export class RepoSession {
     this.#compareAbort?.abort()
     this.#compareAbort = null
     this.#history.pauseAll()
+    this.#search.pauseAll()
     for (const generation of this.#generations.keys()) if (generation !== this.#generation) this.#generations.delete(generation)
   }
 
@@ -296,6 +305,8 @@ export class RepoSession {
     this.#planAbort?.abort()
     this.#healthAbort?.abort()
     this.#reviews.clear()
+    this.#traceAbort?.abort()
+    this.#search.closeAll()
     this.#history.closeAll()
     this.#patches.clear()
     this.#plans.clear()
@@ -333,6 +344,62 @@ export class RepoSession {
     if (missing.length > 0) throw new AppError('NOT_FOUND', 'El padre de este commit no está en este clon poco profundo.')
     if (parents.length > 0 && parentIndex >= parents.length) throw new AppError('BAD_REQUEST', 'El commit no tiene ese padre.')
     return diffCommitFile(this.runner, this.repo, oid, parents[parentIndex] ?? null, path, signal)
+  }
+
+  // ── De dónde viene cada cosa ─────────────────────────────────────────────
+
+  #nextTrace(ctx: Context): AbortSignal {
+    this.#seen(ctx)
+    this.#traceAbort?.abort()
+    this.#traceAbort = new AbortController()
+    return this.#traceAbort.signal
+  }
+  trackedFiles(ctx: Context): Promise<string[]> {
+    const state = this.#seen(ctx)
+    return state.status.oid === null ? Promise.resolve([]) : trackedFiles(this.runner, this.repo, state.status.oid)
+  }
+  fileLog(ctx: Context, rev: string, path: string, limit: number): Promise<FileLog> {
+    return fileLog(this.runner, this.repo, rev, path, limit, this.#nextTrace(ctx))
+  }
+  blame(ctx: Context, rev: string, path: string): Promise<Blame> {
+    this.#seen(ctx)
+    return blameFile(this.runner, this.repo, rev, path, this.#nextDiff())
+  }
+  async lineLog(ctx: Context, rev: string, path: string, what: LineRange | { name: string }): Promise<LineLog> {
+    const signal = this.#nextTrace(ctx)
+    const range = 'name' in what ? await findFunction(this.runner, this.repo, rev, path, what.name, signal) : what
+    return lineLog(this.runner, this.repo, rev, path, range, signal)
+  }
+  planRestore(ctx: Context, oid: string, from: string, to: string): Promise<RestorePlan> {
+    return this.#review(ctx, 'restore', (state, id) => planRestore(this.runner, this.repo, state, oid, from, to, id))
+  }
+  readRestoreDiff(ctx: Context): Promise<DiffDoc> {
+    this.#seen(ctx)
+    const review = this.#reviews.get('restore')
+    if (!review) throw new AppError('STALE_STATE', 'La revisión ha caducado. Mírala otra vez.')
+    return restoreDiff(this.runner, this.repo, review.record as RestoreRecord, this.#nextDiff())
+  }
+  async confirmRestore(planId: string): Promise<{ path: string; saved: { oid: string; title: string } | null }> {
+    const record = this.#reviewed<RestoreRecord>('restore', planId)
+    return this.#exclusive(() => runRestore(this.runner, this.repo, record))
+  }
+  async searchStart(ctx: Context, query: SearchQuery): Promise<HistoryPage> {
+    const state = this.#seen(ctx)
+    const hasHead = state.status.oid !== null
+    const from = query.from === null ? null : (await resolveEnd(this.runner, this.repo, state, query.from)).oid
+    const args = searchArgs(query, from ? [from] : [...tips(state.broken), ...(hasHead ? ['HEAD'] : [])])
+    return this.#search.start({ hasTips: hasHead || state.refs.length > 0, hasHead, refsKey: state.refsKey, shallow: state.shallow, search: { args, budgetMs: SEARCH_BUDGET, size: SEARCH_PAGE } })
+  }
+  searchNext(cursor: string): Promise<HistoryPage> {
+    this.#assertOpen()
+    return this.#search.next(cursor)
+  }
+  searchCancel(): void {
+    this.#search.closeAll()
+  }
+  compareSeries(ctx: Context, before: string, after: string): Promise<SeriesDiff> {
+    const state = this.#seen(ctx)
+    return compareSeries(this.runner, this.repo, state, before, after, this.#nextTrace(ctx))
   }
 
   #nextDiff(): AbortSignal {

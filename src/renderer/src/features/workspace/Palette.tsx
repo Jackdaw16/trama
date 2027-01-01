@@ -1,4 +1,4 @@
-import { ArrowDownToLine, ArrowUpFromLine, Archive, BrushCleaning, CircleX, CloudDownload, FileDiff, FileDown, FolderGit2, Footprints, FolderOpen, GitBranch, GitBranchPlus, GitCommitHorizontal, GitCompareArrows, GitMerge, GitPullRequestArrow, History, LifeBuoy, Link2, ListTodo, Keyboard, LocateFixed, Moon, Pencil, RefreshCw, ScrollText, Search, Settings2, Stethoscope, Tag, Undo, Undo2, X, type LucideIcon } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpFromLine, Archive, BrushCleaning, CircleX, CloudDownload, FileClock, FileDiff, FileDown, FolderGit2, Footprints, FolderOpen, GitBranch, GitBranchPlus, GitCommitHorizontal, GitCompareArrows, GitMerge, GitPullRequestArrow, History, LifeBuoy, Link2, ListTodo, Keyboard, LocateFixed, Moon, Pencil, RefreshCw, ScrollText, Search, Settings2, Stethoscope, Tag, TextSearch, Undo, Undo2, X, type LucideIcon } from 'lucide-react'
 import { Dialog as D } from 'radix-ui'
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { ONGOING, PENDING, pendingOf, sequenceOf } from '@/lib/pending'
@@ -80,6 +80,9 @@ export function Palette() {
       add({ key: 'recovery', icon: LifeBuoy, group: g, label: 'Puntos de recuperación…', search: 'respaldo deshacer version anterior amend', run: () => openDialog(tab, { kind: 'recovery' }) })
       add({ key: 'stash', icon: Archive, group: g, label: 'Guardar en un stash', search: 'apartar cambios', disabled: writeBlock(snapshot) ?? (snapshot.files.length === 0 ? 'No hay cambios' : null), run: () => openDialog(tab, { kind: 'stash' }) })
       for (const s of snapshot.stashes) add({ key: `s-${s.oid}`, quiet: true, icon: Archive, group: 'Stashes', label: stashTitle(s.title), detail: 'ver y aplicar', search: 'stash recuperar', run: () => openDialog(tab, { kind: 'apply-stash', oid: s.oid, title: s.title }) })
+      const born = snapshot.head.kind === 'unborn' ? 'Falta el primer commit' : null
+      add({ key: 'search', icon: TextSearch, group: g, label: 'Buscar en todo el historial…', search: 'log grep pickaxe contenido autor fecha mensaje commit', disabled: born, run: () => openDialog(tab, { kind: 'search' }) })
+      add({ key: 'file-log', icon: FileClock, group: g, label: 'Historial de un archivo…', search: 'blame autoria lineas quien escribio version anterior recuperar follow', disabled: born, run: () => openDialog(tab, { kind: 'pick-file' }) })
       add({ key: 'patch', icon: FileDown, group: g, label: 'Aplicar un parche…', search: 'patch importar apply diff', disabled: snapshot.blocked, run: () => void openPatch(tab) })
       add({ key: 'copy', icon: GitBranchPlus, group: g, label: some.length > 1 ? `Llevar ${some.length} commits a otra rama…` : at ? `Llevar ${shortOid(some[0] ?? at)} a otra rama…` : 'Llevar commits a otra rama…', search: 'cherry-pick copiar mover', disabled: snapshot.blocked ?? (at ? null : 'Falta el primer commit'), run: () => { if (at) openDialog(tab, { kind: 'copy', oids: some.length > 0 ? some : [at] }) } })
       add({ key: 'fetch', icon: CloudDownload, group: g, label: 'Fetch', search: 'consultar remoto', disabled: reasons.fetch, run: () => void fetchNow(tab) })

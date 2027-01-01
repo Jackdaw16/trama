@@ -61,7 +61,7 @@ export function CommitPanel() {
       </div>
       {current && (current.missingParents.length > 0
         ? <p className="p-4 text-pretty text-fg-3">Falta el padre de este commit, así que no hay con qué compararlo. Descarga más historial con Git para verlo.</p>
-        : <FileList name="Archivos del commit" kept={`commit:${selected}`} files={current.files} open={open} truncated={current.filesTruncated} onOpen={(path) => openCommitFile(tab, path)}
+        : <FileList name="Archivos del commit" kept={`commit:${selected}`} files={current.files} open={open} truncated={current.filesTruncated} rev={selected} onOpen={(path) => openCommitFile(tab, path)}
             empty={current.parents.length > 1 ? 'Sin diferencias frente a este padre.' : 'Este commit no cambia archivos.'} />)}
     </section>
   )

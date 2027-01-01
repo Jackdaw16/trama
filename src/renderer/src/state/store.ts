@@ -48,6 +48,10 @@ export type TabDialog =
   | { kind: 'patch'; plan: PatchPlan }
   /** Del más antiguo al más reciente. */
   | { kind: 'copy'; oids: string[] }
+  /** `now`: cómo se llama hoy en el disco. */
+  | { kind: 'file'; path: string; rev: string; now: string } | { kind: 'pick-file' }
+  | { kind: 'search' }
+  | { kind: 'series'; before: End; after: End }
   | { kind: 'apply-stash'; oid: string; title: string }
   | { kind: 'push'; publish?: Publish; back?: TabDialog }
   | { kind: 'assistant' }

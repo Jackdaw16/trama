@@ -203,6 +203,20 @@ export function createHandlers(workspace: Workspace, store: PreferenceStore, des
     confirmPatch: (repoId, planId) => workspace.session(repoId).confirmPatch(planId),
     planCopy: (ctx, oids, target, move) => at(ctx).planCopy(ctx, oids, target, move),
     readCopyDiff: (ctx, path) => at(ctx).readCopyDiff(ctx, path),
+    trackedFiles: (ctx) => at(ctx).trackedFiles(ctx),
+    fileLog: (ctx, rev, path, limit) => at(ctx).fileLog(ctx, rev, path, limit),
+    blame: (ctx, rev, path) => at(ctx).blame(ctx, rev, path),
+    lineLog: (ctx, rev, path, what) => at(ctx).lineLog(ctx, rev, path, what),
+    planRestore: (ctx, oid, from, to) => at(ctx).planRestore(ctx, oid, from, to),
+    readRestoreDiff: (ctx) => at(ctx).readRestoreDiff(ctx),
+    confirmRestore: (repoId, planId) => workspace.session(repoId).confirmRestore(planId),
+    searchStart: (ctx, query) => at(ctx).searchStart(ctx, query),
+    searchNext: (repoId, cursor) => workspace.session(repoId).searchNext(cursor),
+    searchCancel: (repoId) => {
+      workspace.session(repoId).searchCancel()
+      return null
+    },
+    compareSeries: (ctx, before, after) => at(ctx).compareSeries(ctx, before, after),
     confirmCopy: (repoId, planId, note) => workspace.session(repoId).confirmCopy(planId, note),
 
     fetchRemote: (ctx, remote, operationId) => workspace.operation(operationId, (o) => at(ctx).fetch(ctx, remote, o)),

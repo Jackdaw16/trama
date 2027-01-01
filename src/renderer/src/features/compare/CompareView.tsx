@@ -92,6 +92,7 @@ function Summary({ compare }: { compare: CompareState }) {
               <Commits title={<>Aporta <b>{compare.source.label}</b></>} commits={data.sourceOnly} tone="bg-compare" empty={data.relation === 'same' ? 'Los dos extremos son el mismo commit.' : `${compare.target.label} ya tiene todos sus commits.`} />
               <Commits title={<>Solo tiene <b>{compare.target.label}</b></>} commits={data.targetOnly} tone={receives ? 'bg-accent' : 'bg-fg-3'} empty={data.relation === 'same' ? 'Los dos extremos son el mismo commit.' : `Nada: ${compare.source.label} parte de su punta.`} />
             </div>
+            {data.sourceOnly.total > 0 && data.targetOnly.total > 0 && data.bases.length > 0 && <p className="mt-4 text-[12px] text-pretty text-fg-3">¿Son dos versiones de la misma rama, antes y después de un rebase? <button type="button" onClick={() => openDialog(tab, { kind: 'series', before: compare.target, after: compare.source })} className="rounded-sm text-accent hover:underline">Comparar las dos series de commits…</button></p>}
           </div>
         )}
       </div>

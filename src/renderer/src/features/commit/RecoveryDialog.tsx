@@ -1,4 +1,4 @@
-import { Archive, GitBranchPlus, GitCompareArrows, Tag } from 'lucide-react'
+import { Archive, GitBranchPlus, GitCompareArrows, ListOrdered, Tag } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/form'
@@ -71,6 +71,7 @@ export function RecoveryDialog() {
               <p className="mt-0.5 text-[12px] text-fg-3">{p.only ? 'Ninguna rama lo contiene: solo está aquí.' : 'También está en alguna rama.'}</p>
             </div>
             {p.after && <Tip content="Comparar los dos commits"><Button variant="ghost" size="icon-sm" aria-label={`Comparar ${shortOid(p.oid)} con ${shortOid(p.after)}`} onClick={() => { closeDialog(tab); void startCompare(tab, commitEnd(p.oid), commitEnd(p.after!), { mode: 'states' }) }}><GitCompareArrows size={14} /></Button></Tip>}
+            {p.after && (p.operation === 'amend' || p.operation === 'rebase') && <Tip content="Comparar las dos series, commit a commit"><Button variant="ghost" size="icon-sm" aria-label={`Comparar las series de ${shortOid(p.oid)} y ${shortOid(p.after)}`} onClick={() => openDialog(tab, { kind: 'series', before: commitEnd(p.oid), after: commitEnd(p.after!) })}><ListOrdered size={14} /></Button></Tip>}
             {p.operation === 'tag' && p.branch && !tags.some((t) => t.name === p.branch) && <Button size="sm" aria-disabled={blocked !== null} title={blocked ?? undefined} onClick={() => { if (!blocked) void restoreTag(tab, p.branch!, p.oid) }}><Tag size={14} /> Volver a crearlo</Button>}
             {p.operation === 'stash' && !stashes.some((s) => s.oid === p.oid) && <Button size="sm" aria-disabled={blocked !== null} title={blocked ?? undefined} onClick={() => { if (!blocked) void restoreStash(tab, p.oid, p.branch ?? 'Stash recuperado') }}><Archive size={14} /> Devolver a la lista</Button>}
             {p.operation !== 'tag' && p.operation !== 'stash' && <Button size="sm" aria-disabled={blocked !== null} title={blocked ?? undefined} onClick={() => { if (!blocked) openInBranch(tab, p) }}><GitBranchPlus size={14} /> {p.operation === 'clean' ? 'Recuperar la rama…' : 'Abrir en otra rama…'}</Button>}
