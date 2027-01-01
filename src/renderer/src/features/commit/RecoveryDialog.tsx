@@ -1,4 +1,4 @@
-import { GitBranchPlus, GitCompareArrows } from 'lucide-react'
+import { GitBranchPlus, GitCompareArrows, Tag } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/form'
@@ -8,7 +8,8 @@ import { call, toInfo } from '@/lib/api'
 import { formatFull, formatWhen, plural, shortOid } from '@/lib/utils'
 import { askForget, openInBranch } from '@/state/amend'
 import { commitEnd, startCompare } from '@/state/compare'
-import { closeDialog, useRepoTab, useSnapshot, useTab } from '@/state/store'
+import { restoreTag } from '@/state/refs'
+import { closeDialog, openDialog, useRepoTab, useSnapshot, useTab } from '@/state/store'
 import type { ErrorInfo } from '../../../../shared/errors'
 import type { RecoveryPoint } from '../../../../shared/types'
 
@@ -16,7 +17,10 @@ import type { RecoveryPoint } from '../../../../shared/types'
 const OPERATION: Record<string, { name: string; after: string; unknown: string }> = {
   amend: { name: 'Corrección del último commit de', after: 'Pasó a', unknown: 'No consta cómo acabó.' },
   uncommit: { name: 'Se deshizo el último commit de', after: 'La rama volvió a', unknown: 'No consta cómo acabó.' },
-  clean: { name: 'Se borró la rama', after: 'Estaba entera en', unknown: 'No consta que llegara a borrarse.' }
+  clean: { name: 'Se borró la rama', after: 'Estaba entera en', unknown: 'No consta que llegara a borrarse.' },
+  tag: { name: 'Se eliminó el tag', after: '', unknown: '' },
+  'rebase-abort': { name: 'Lo que llevaba hecho un rebase abortado en', after: '', unknown: '' },
+  'pick-abort': { name: 'Lo que llevaba hecho una serie abortada en', after: '', unknown: '' }
 }
 const OTHER = { name: 'Otra operación en', after: 'Pasó a', unknown: 'No consta cómo acabó.' }
 /** A partir de aquí se proponen para limpiar. Nunca se quitan solos. */
@@ -24,7 +28,7 @@ export const OLD_AFTER = 30 * 24 * 3600_000
 
 export function RecoveryDialog() {
   const tab = useRepoTab()
-  const { generation, blocked } = useSnapshot()
+  const { generation, blocked, tags } = useSnapshot()
   const busy = useTab((s) => s.busy !== null)
   const [points, setPoints] = useState<RecoveryPoint[] | null>(null)
   const [error, setError] = useState<ErrorInfo | null>(null)
@@ -43,9 +47,10 @@ export function RecoveryDialog() {
   const toggle = (id: string): void => setPicked((s) => { const next = new Set(s); if (!next.delete(id)) next.add(id); return next })
   return (
     <Dialog open onOpenChange={(o) => { if (!o) closeDialog(tab) }} className="w-[min(720px,calc(100vw-48px))]" title="Puntos de recuperación"
-      description="Antes de sustituir o deshacer un commit, o de borrar una rama, Trama guarda dónde estaba. Solo guarda commits: ni lo que estaba preparado ni lo que solo estaba en el disco."
+      description="Antes de sustituir o deshacer un commit, o de borrar una rama o un tag, Trama guarda dónde estaba. Solo guarda commits: ni lo que estaba preparado ni lo que solo estaba en el disco."
       footer={<>
         {old.length > 0 && <Button variant="ghost" onClick={() => setPicked(new Set(old.map((p) => p.id)))}>Elegir los de más de 30 días ({old.length})</Button>}
+        <Button variant="ghost" onClick={() => openDialog(tab, { kind: 'moves' })}>Movimientos…</Button>
         <span className="flex-1" />
         {list.length > 0 && <Button variant="danger" disabled={chosen.length === 0 || busy} onClick={() => askForget(tab, chosen)}>{chosen.length > 0 ? `Quitar ${plural(chosen.length, 'punto', 'puntos')}…` : 'Quitar…'}</Button>}
         <Button variant="primary" onClick={() => closeDialog(tab)}>Cerrar</Button>
@@ -63,7 +68,8 @@ export function RecoveryDialog() {
               <p className="mt-0.5 text-[12px] text-fg-3">{p.only ? 'Ninguna rama lo contiene: solo está aquí.' : 'También está en alguna rama.'}</p>
             </div>
             {p.after && <Tip content="Comparar los dos commits"><Button variant="ghost" size="icon-sm" aria-label={`Comparar ${shortOid(p.oid)} con ${shortOid(p.after)}`} onClick={() => { closeDialog(tab); void startCompare(tab, commitEnd(p.oid), commitEnd(p.after!), { mode: 'states' }) }}><GitCompareArrows size={14} /></Button></Tip>}
-            <Button size="sm" aria-disabled={blocked !== null} title={blocked ?? undefined} onClick={() => { if (!blocked) openInBranch(tab, p) }}><GitBranchPlus size={14} /> {p.operation === 'clean' ? 'Recuperar la rama…' : 'Abrir en otra rama…'}</Button>
+            {p.operation === 'tag' && p.branch && !tags.some((t) => t.name === p.branch) && <Button size="sm" aria-disabled={blocked !== null} title={blocked ?? undefined} onClick={() => { if (!blocked) void restoreTag(tab, p.branch!, p.oid) }}><Tag size={14} /> Volver a crearlo</Button>}
+            {p.operation !== 'tag' && <Button size="sm" aria-disabled={blocked !== null} title={blocked ?? undefined} onClick={() => { if (!blocked) openInBranch(tab, p) }}><GitBranchPlus size={14} /> {p.operation === 'clean' ? 'Recuperar la rama…' : 'Abrir en otra rama…'}</Button>}
           </li>
         ) })}
       </ul>

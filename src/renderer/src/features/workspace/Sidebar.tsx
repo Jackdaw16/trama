@@ -56,9 +56,11 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       return !closed.has(section) || query !== ''
     }
     const branches = [...snapshot.branches].sort((a, b) => Number(b.ref === head) - Number(a.ref === head) || a.name.localeCompare(b.name, 'es'))
+    const twins = new Set(snapshot.remoteBranches.map((b) => b.name))
     const locals = branches.filter((b) => match(b.name)).map((b): Item => ({
       type: 'item', key: b.ref, ref: b.ref, section: 'branches', name: b.name, oid: b.oid, current: b.ref === head,
-      meta: b.busyWorktree ? 'otro worktree' : b.upstreamGone ? 'remota borrada' : undefined
+      // Sin remota no es un problema. Que exista una con su nombre y no la siga, sí: Pull y Push no harían lo que se espera.
+      meta: b.busyWorktree ? 'otro worktree' : b.upstreamGone ? 'remota borrada' : !b.upstream && twins.has(b.name) ? 'sin seguir' : undefined
     }))
     const remotes = [...snapshot.remoteBranches].sort((a, b) => a.remote.localeCompare(b.remote) || a.name.localeCompare(b.name, 'es'))
     const distant = remotes.filter((b) => match(`${b.remote}/${b.name}`)).map((b): Item => ({ type: 'item', key: b.ref, ref: b.ref, section: 'remotes', group: b.remote, name: b.name, oid: b.oid }))
@@ -171,7 +173,7 @@ function CompareHint() {
 function Header({ row, open, onToggle, snapshot }: { row: Extract<Row, { type: 'header' }>; open: boolean; onToggle: () => void; snapshot: RepoSnapshot }) {
   const tab = useRepoTab()
   const spring = useSpring(open, onToggle)
-  const add = row.section === 'branches' && snapshot.head.kind !== 'unborn' ? { label: 'Crear rama', run: () => openDialog(tab, { kind: 'branch', start: null, label: null }) } : null
+  const add = row.section === 'branches' && snapshot.head.kind !== 'unborn' ? { label: 'Crear rama', run: () => openDialog(tab, { kind: 'branch', start: null, label: null }) } : row.section === 'tags' ? { label: 'Gestionar tags', run: () => openDialog(tab, { kind: 'tags' }) } : null
   return (
     <div className="flex h-full items-center">
       <button type="button" data-nav={row.key} {...spring} onClick={onToggle} aria-expanded={open} className="flex h-6.5 min-w-0 flex-1 items-center gap-1 rounded-sm px-1 text-[12px] font-semibold text-fg-2 hover:text-fg">
@@ -179,7 +181,7 @@ function Header({ row, open, onToggle, snapshot }: { row: Extract<Row, { type: '
         <span className="ml-1 font-normal text-fg-3">{row.count === row.total ? formatNumber(row.total) : `${row.count} de ${formatNumber(row.total)}`}</span>
       </button>
       {row.section === 'branches' && snapshot.branches.length > 1 && <Tip content="Limpiar ramas"><Button variant="ghost" size="icon-sm" aria-label="Limpiar ramas" onClick={() => openDialog(tab, { kind: 'clean' })}><BrushCleaning size={14} /></Button></Tip>}
-      {add && <Tip content={add.label}><Button variant="ghost" size="icon-sm" aria-label={add.label} onClick={add.run}><Plus size={14} /></Button></Tip>}
+      {add && <Tip content={add.label}><Button variant="ghost" size="icon-sm" aria-label={add.label} onClick={add.run}>{row.section === 'tags' ? <Tag size={13} /> : <Plus size={14} />}</Button></Tip>}
     </div>
   )
 }
@@ -227,7 +229,10 @@ function RefItem({ item, snapshot, onLocate }: { item: Item; snapshot: RepoSnaps
             <CompareItems end={end!} />
             <ContextSeparator />
             <ContextItem disabled={blocked !== null && writeBlock(snapshot) !== null} onSelect={() => openDialog(tab, { kind: 'branch', start: item.oid, label: item.name })}>Crear rama desde aquí…</ContextItem>
+            {local && <ContextItem disabled={blocked !== null} onSelect={() => openDialog(tab, { kind: 'rename', branch: item.ref! })}>Renombrar…</ContextItem>}
+            {local && <ContextItem disabled={blocked !== null || snapshot.remotes.length === 0} onSelect={() => openDialog(tab, { kind: 'tracking', branch: item.ref! })}>Elegir a qué rama remota sigue…</ContextItem>}
             {local && <ContextItem disabled={item.current || blocked !== null} onSelect={() => openDialog(tab, { kind: 'clean', pick: item.ref! })}>Borrar esta rama…</ContextItem>}
+            {item.section === 'tags' && <ContextItem onSelect={() => openDialog(tab, { kind: 'tags', pick: item.name })}>Ver, publicar o eliminar…</ContextItem>}
           </>
         )}
         {!item.stash && <ContextItem onSelect={() => void copyText(tab, item.name, 'Nombre')}>Copiar nombre</ContextItem>}

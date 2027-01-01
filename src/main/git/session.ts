@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type {
-  AbortOutcome, AbortPlan, AmendContent, AmendOutcome, AmendPlan, CleanOutcome, CleanPlan, CommitDetails, CommitOutcome, CompareFiles, Comparison,
-  ConflictDoc, Context, DiffDoc, FetchOutcome, FileKey, FileOutcome, FileRow, HistoryPage, IgnoreOutcome, IgnorePlan, IgnoreRequest, IndexChange,
-  MergeForecast, MergeOutcome, MergePlan, PendingInfo, PreflightReport, PullOutcome, PushCheck, PushOutcome, PushPlan, RecoveryPoint, RepoSnapshot,
-  RevertOutcome, RevertPlan, StashPlan, UncommitKeep, UncommitOutcome, UncommitPlan
+  AbortOutcome, AbortPlan, AmendContent, AmendOutcome, AmendPlan, CleanOutcome, CleanPlan, CommitDetails, CommitOutcome, CompareFiles, Comparison, ConflictDoc, ConnectionCheck, Context, DiffDoc,
+  FetchOutcome, FileKey, FileOutcome, FileRow, HealthReport, HistoryPage, IgnoreOutcome, IgnorePlan, IgnoreRequest, IndexChange, Integrity, MergeForecast, MergeOutcome, MergePlan, MovesPage,
+  PendingInfo, PreflightReport, PullOutcome, PushCheck, PushOutcome, PushPlan, RecoveryPoint, RemoteTag, RenameOutcome, RenamePlan, RepoSnapshot, RevertOutcome, RevertPlan, SequenceInfo,
+  SequenceOutcome, SequencePlan, StashPlan, TagAction, TagDetails, TagOutcome, TagPlan, TrackingOutcome, TrackingPlan, UncommitKeep, UncommitOutcome, UncommitPlan
 } from '../../shared/types'
 import { amendDiff, planAmend, runAmend, type AmendRecord } from './amend'
 import { AppError } from './app-error'
@@ -16,23 +16,30 @@ import { compareEnds, compareFiles, forecastMerge, resolveEnd } from './compare'
 import { readConflict, readPending, resolveConflict, saveConflict } from './conflicts'
 import { canSplit, diffCommitFile, diffRow } from './diff'
 import { discardChanges, trashFiles } from './discard'
+import { checkConnection } from './connection'
 import type { GitRunner } from './exec'
+import { checkIntegrity } from './fsck'
+import { lockPath, readHealth } from './health'
 import { HistoryReader } from './history'
 import { planIgnore, runIgnore, type IgnoreRecord } from './ignore'
 import { IndexDraft, IndexMoved, readBase, stagedDeletions, writeIndexEntries, type IndexEntry } from './index-file'
 import { applySelectedHunks, stage, touchedPaths, unstage } from './index-ops'
 import { planMerge, runMerge, type MergeRecord } from './merge'
 import { planAbort, runAbort, type AbortRecord } from './merge-abort'
+import { readMoves } from './moves'
 import type { KeyedMutex } from './mutex'
 import type { PatchFile } from './parse-patch'
 import type { StatusEntry } from './parse-status'
 import { preflight } from './preflight'
 import { MemoryJournal, forgetPoints, listPoints, type RecoveryJournal } from './recovery'
-import { checkPush, countUpdated, fetchRemote, planPush, pullFF, push, type PushPlanRecord, type PushTarget, type TransportOptions, type TransportPolicy } from './remotes'
+import { checkPush, countUpdated, fetchRemote, inspectRemote, planPush, pullFF, push, type PushPlanRecord, type PushTarget, transportRequest, type TransportOptions, type TransportPolicy } from './remotes'
 import { pathIdentity, type Repo } from './repo'
 import { planRevert, revertDiff, runRevert, type RevertRecord } from './revert'
+import { continueSequence, planSequence, readSequence, runSequence, type SequenceRecord } from './sequence'
 import { applyStash, planStash, saveStash } from './stash'
 import { blockedReason, entryKey, fingerprintAll, readState, toSnapshot, twinKey, type RepoState } from './state'
+import { createTag, planTag, readRemoteTags, readTag, restoreTag, runTag, type TagRecord } from './tags'
+import { planRename, planTracking, runRename, runTracking, type RenameRecord, type TrackingRecord } from './tracking'
 import { planUncommit, runUncommit, type UncommitRecord } from './uncommit'
 
 const POLL_MS = 5_000
@@ -93,6 +100,8 @@ export class RepoSession {
   #uncommit: UncommitRecord | null = null
   #revert: RevertRecord | null = null
   #clean: CleanRecord | null = null
+  /** Lo demás que se revisa antes de hacerlo, por lo que es. Cada revisión vale para una confirmación. */
+  readonly #reviews = new Map<string, { planId: string | null; createdAt: number; record: unknown }>()
   readonly #doubtful: Map<string, string>
   readonly #history: HistoryReader
   #undo: UndoRecord | null = null
@@ -108,6 +117,7 @@ export class RepoSession {
   #compareAbort: AbortController | null = null
   #preflightAbort: AbortController | null = null
   #planAbort: AbortController | null = null
+  #healthAbort: AbortController | null = null
 
   constructor(
     readonly runner: GitRunner,
@@ -279,6 +289,8 @@ export class RepoSession {
     this.#preflightAbort?.abort()
     this.#compareAbort?.abort()
     this.#planAbort?.abort()
+    this.#healthAbort?.abort()
+    this.#reviews.clear()
     this.#history.closeAll()
     this.#patches.clear()
     this.#plans.clear()
@@ -292,7 +304,7 @@ export class RepoSession {
     const state = this.#state!
     const hasHead = state.status.oid !== null
     const hasTips = hasHead || state.branches.length + state.remoteBranches.length + state.tags.length > 0
-    return this.#history.start({ hasTips, hasHead, refsKey: state.refsKey, shallow: state.shallow })
+    return this.#history.start({ hasTips, hasHead, refsKey: state.refsKey, shallow: state.shallow, broken: state.broken })
   }
   historyNext(cursor: string): Promise<HistoryPage> {
     this.#assertOpen()
@@ -609,7 +621,7 @@ export class RepoSession {
 
   recoveryPoints(ctx: Context): Promise<RecoveryPoint[]> {
     this.#seen(ctx)
-    return listPoints(this.runner, this.repo, this.journal)
+    return listPoints(this.runner, this.repo, this.journal, this.#state!.broken)
   }
   /** Quita puntos que se han elegido y confirmado. Nunca se quita ninguno solo. */
   forgetRecovery(ctx: Context, points: { id: string; oid: string }[]): Promise<{ count: number }> {
@@ -743,6 +755,123 @@ export class RepoSession {
     this.#abort = null
     if (record?.plan.planId !== planId || Date.now() - record.createdAt > PLAN_TTL) throw new AppError('STALE_STATE', 'La revisión ha caducado. Mírala otra vez antes de abortar.')
     return this.#exclusive(() => runAbort(this.runner, this.repo, record))
+  }
+
+  // ── Revisiones ───────────────────────────────────────────────────────────
+
+  /** Relee el repositorio, prepara la revisión con `make` y la guarda hasta que se confirme o se pida otra. */
+  async #review<R extends { plan: { planId: string | null }; createdAt: number }>(ctx: Context, what: string, make: (state: RepoState, planId: string) => R | Promise<R>): Promise<R['plan']> {
+    this.#seen(ctx)
+    const reading = await this.#take()
+    this.#publish(reading)
+    const record = await make(reading.state, randomUUID())
+    this.#reviews.set(what, { planId: record.plan.planId, createdAt: record.createdAt, record })
+    return record.plan
+  }
+  #reviewed<R>(what: string, planId: string): R {
+    const review = this.#reviews.get(what)
+    this.#reviews.delete(what)
+    if (!review || review.planId !== planId || Date.now() - review.createdAt > PLAN_TTL) throw new AppError('STALE_STATE', 'La revisión ha caducado. Mírala otra vez antes de seguir.')
+    return review.record as R
+  }
+  readonly #now = (): Promise<RepoState> => readState(this.runner, this.repo)
+
+  // ── Seguimiento y nombres ────────────────────────────────────────────────
+
+  planTracking(ctx: Context, ref: string, next: string | null): Promise<TrackingPlan> {
+    return this.#review(ctx, 'tracking', (state, id) => planTracking(this.runner, this.repo, state, ref, next, id))
+  }
+  async confirmTracking(planId: string): Promise<TrackingOutcome> {
+    const record = this.#reviewed<TrackingRecord>('tracking', planId)
+    return this.#exclusive(() => runTracking(this.runner, this.repo, record, this.#now))
+  }
+  planRename(ctx: Context, ref: string): Promise<RenamePlan> {
+    return this.#review(ctx, 'rename', (state, id) => planRename(state, ref, id))
+  }
+  /** Un nombre que no vale se corrige escribiendo: no gasta la revisión. */
+  async confirmRename(planId: string, name: string, detach: boolean): Promise<RenameOutcome> {
+    const record = this.#reviewed<RenameRecord>('rename', planId)
+    try {
+      return await this.#exclusive(() => runRename(this.runner, this.repo, record, name, detach, this.#now))
+    } catch (error) {
+      if (error instanceof AppError && (error.code === 'INVALID_REF_NAME' || error.code === 'REF_EXISTS')) this.#reviews.set('rename', { planId, createdAt: record.createdAt, record })
+      throw error
+    }
+  }
+
+  // ── Tags ─────────────────────────────────────────────────────────────────
+
+  createTag(ctx: Context, name: string, oid: string, message: string | null): Promise<TagOutcome> {
+    return this.#mutate(ctx, { detached: true, reread: true }, (state) => createTag(this.runner, this.repo, state, name, oid, message))
+  }
+  readTag(ctx: Context, name: string): Promise<TagDetails> {
+    this.#seen(ctx)
+    return readTag(this.runner, this.repo, name)
+  }
+  remoteTags(ctx: Context, remote: string, options: TransportOptions): Promise<RemoteTag[]> {
+    this.#seen(ctx)
+    return readRemoteTags(this.runner, this.repo, this.policy, remote, options)
+  }
+  planTag(ctx: Context, action: TagAction, name: string, remote: string | null, options: TransportOptions): Promise<TagPlan> {
+    return this.#review(ctx, 'tag', (_state, id) => planTag(this.runner, this.repo, this.policy, action, name, remote, id, options)) as Promise<TagPlan>
+  }
+  async confirmTag(planId: string, options: TransportOptions): Promise<TagOutcome> {
+    const record = this.#reviewed<TagRecord>('tag', planId)
+    return this.#exclusive(() => runTag(this.runner, this.repo, this.policy, this.journal, record, options))
+  }
+  restoreTag(ctx: Context, name: string, oid: string): Promise<TagOutcome> {
+    return this.#mutate(ctx, { detached: true }, (state) => restoreTag(this.runner, this.repo, state, name, oid))
+  }
+
+  // ── Series a medias ──────────────────────────────────────────────────────
+
+  sequenceInfo(ctx: Context): Promise<SequenceInfo> {
+    this.#seen(ctx)
+    return readSequence(this.runner, this.repo, this.#state!)
+  }
+  /** Lo que se confirma es lo preparado que se está viendo. */
+  async continueSequence(ctx: Context): Promise<SequenceOutcome> {
+    const outcome = await this.#mutate(ctx, { index: true, status: true, resolving: true, reread: true }, (state) => continueSequence(this.runner, this.repo, state))
+    this.#undo = null
+    return outcome
+  }
+  planSequence(ctx: Context, action: 'skip' | 'abort'): Promise<SequencePlan> {
+    return this.#review(ctx, 'sequence', (state, id) => planSequence(this.runner, this.repo, state, action, id))
+  }
+  async confirmSequence(planId: string): Promise<SequenceOutcome> {
+    const record = this.#reviewed<SequenceRecord>('sequence', planId)
+    const outcome = await this.#exclusive(() => runSequence(this.runner, this.repo, this.journal, record))
+    this.#undo = null
+    return outcome
+  }
+
+  // ── Diagnóstico ──────────────────────────────────────────────────────────
+
+  async health(ctx: Context): Promise<HealthReport> {
+    this.#seen(ctx)
+    const busy = this.mutex.busy(this.repo.commonDir)
+    return readHealth(this.runner, this.repo, await readState(this.runner, this.repo), busy)
+  }
+  lockPath(ctx: Context, path: string): Promise<string> {
+    this.#seen(ctx)
+    return lockPath(this.runner, this.repo, path)
+  }
+  async checkConnection(ctx: Context, remote: string, what: 'read' | 'write', options: TransportOptions): Promise<ConnectionCheck> {
+    this.#seen(ctx)
+    const state = this.#state!
+    const config = await inspectRemote(this.runner, this.repo, this.policy, remote)
+    return checkConnection(this.runner, this.repo, state, config, what, transportRequest({}), options)
+  }
+  checkIntegrity(ctx: Context, options: TransportOptions): Promise<Integrity> {
+    this.#seen(ctx)
+    this.#healthAbort?.abort()
+    this.#healthAbort = new AbortController()
+    const signal = options.signal ? AbortSignal.any([options.signal, this.#healthAbort.signal]) : this.#healthAbort.signal
+    return checkIntegrity(this.runner, this.repo, this.#state!, signal, options.onProgress ?? (() => undefined))
+  }
+  moves(ctx: Context, ref: string): Promise<MovesPage> {
+    this.#seen(ctx)
+    return readMoves(this.runner, this.repo, this.#state!, ref)
   }
 
   /** Para lo que se confirma con un plan propio, que ya sabe contra qué compararse. Relee siempre al acabar. */

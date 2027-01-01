@@ -2,13 +2,14 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { lstat } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { BranchRef, FileRow, Head, OperationKind, PendingKind, RemoteBranchRef, RemoteInfo, RepoSnapshot, StashEntry, TagRef, Upstream } from '../../shared/types'
+import type { BranchRef, BrokenRef, FileRow, Head, OperationKind, PendingKind, RemoteBranchRef, RemoteInfo, RepoSnapshot, SequenceKind, StashEntry, TagRef, Upstream } from '../../shared/types'
 import { AppError } from './app-error'
 import { classifyFailure } from './classify'
 import type { GitRunner } from './exec'
-import { REF_FORMAT, STASH_FORMAT, parseRefs, parseStashes, parseWorktrees, type RawRef } from './parse-refs'
+import { STASH_FORMAT, parseStashes, parseWorktrees, type RawRef } from './parse-refs'
 import { parseStatus, type StatusEntry, type StatusResult } from './parse-status'
 import { redactSecrets } from './redact'
+import { readRefs } from './refs'
 import type { Repo } from './repo'
 
 /** Lectura completa del estado con huellas separadas, para que cada escritura compare solo lo que le afecta. */
@@ -21,6 +22,8 @@ export interface RepoState {
   entries: Map<string, StatusEntry>
   fingerprints: Map<string, string>
   refs: RawRef[]
+  /** Referencias que Git no puede seguir. No están en `refs`. */
+  broken: BrokenRef[]
   branches: BranchRef[]
   remoteBranches: RemoteBranchRef[]
   tags: TagRef[]
@@ -85,6 +88,8 @@ export async function fingerprintAll(root: string, entries: StatusEntry[]): Prom
 
 export async function readOperation(runner: GitRunner, repo: Repo): Promise<OperationKind | null> {
   const has = (name: string): boolean => existsSync(join(repo.gitDir, name))
+  // `git am` usa la misma carpeta que un rebase antiguo, pero no parte de ninguna rama a la que volver.
+  if (has(join('rebase-apply', 'applying'))) return 'am'
   if (has('rebase-merge') || has('rebase-apply')) return 'rebase'
   if (has('MERGE_HEAD')) return 'merge'
   if (has('CHERRY_PICK_HEAD')) return 'cherry-pick'
@@ -98,8 +103,13 @@ export async function readOperation(runner: GitRunner, repo: Repo): Promise<Oper
     }
   }
   if (has('BISECT_LOG')) return 'bisect'
-  if (has('sequencer')) return 'sequencer'
+  // Sin ninguno a medias, el archivo de pasos dice de qué es la serie.
+  if (has('sequencer')) return readTodo(repo).startsWith('revert') ? 'sequencer' : 'cherry-pick'
   return null
+}
+
+function readTodo(repo: Repo): string {
+  try { return readFileSync(join(repo.gitDir, 'sequencer', 'todo'), 'utf8').trimStart() } catch { return 'revert' }
 }
 
 function readShallow(repo: Repo): string[] {
@@ -116,19 +126,17 @@ const indexPart = (e: StatusEntry): string => `${e.x} ${e.modeHead} ${e.modeInde
 export async function readState(runner: GitRunner, repo: Repo, signal?: AbortSignal): Promise<RepoState> {
   if (!existsSync(repo.root)) throw new AppError('ACCESS_LOST', 'La carpeta del repositorio ya no está disponible.')
   const opts = { cwd: repo.root, quiet: true, ...(signal ? { signal } : {}) }
-  const [statusOut, refsOut, stashOut, worktreeOut, remoteOut, operation] = await Promise.all([
+  const [statusOut, { refs, broken }, stashOut, worktreeOut, remoteOut, operation] = await Promise.all([
     runner.run({ ...opts, args: ['status', '--porcelain=v2', '--branch', '-z', '-uall', '--renames'] }),
-    runner.run({ ...opts, args: ['for-each-ref', REF_FORMAT, 'refs/heads', 'refs/remotes', 'refs/tags'] }),
+    readRefs(runner, opts),
     runner.run({ ...opts, args: ['stash', 'list', '-z', STASH_FORMAT] }),
     runner.run({ ...opts, args: ['worktree', 'list', '--porcelain', '-z'] }),
     runner.run({ ...opts, args: ['remote', '-v'] }),
     readOperation(runner, repo)
   ])
   if (statusOut.code !== 0) throw classifyFailure(statusOut, 'Git no ha podido leer el estado del repositorio.')
-  if (refsOut.code !== 0) throw classifyFailure(refsOut, 'Git no ha podido leer las ramas.')
 
   const status = parseStatus(statusOut.stdout)
-  const refs = parseRefs(refsOut.stdout)
   const stashes = stashOut.code === 0 ? parseStashes(stashOut.stdout) : []
   const remotes = remoteOut.code === 0 ? parseRemotes(remoteOut.stdout.toString('utf8')) : []
   const busy = new Set<string>()
@@ -157,12 +165,12 @@ export async function readState(runner: GitRunner, repo: Repo, signal?: AbortSig
   const indexKey = h.digest('base64url')
   // Orden de las filas, no el de llegada de cada lstat: la clave debe ser determinista.
   const statusKey = hash(statusOut.stdout, status.entries.map((e) => fingerprints.get(entryKey(e)) ?? '').join('|'))
-  const refsKey = hash(status.oid ?? '', refs.filter((r) => !r.symref).map((r) => `${r.ref} ${r.oid}`).join('\n'), shallow.join())
+  const refsKey = hash(status.oid ?? '', refs.filter((r) => !r.symref).map((r) => `${r.ref} ${r.oid}`).join('\n'), shallow.join(), broken.map((b) => `${b.ref} ${b.oid}`).join('\n'))
   const digest = hash(headKey, statusKey, refsKey, stashOut.stdout, remoteOut.stdout, [...busy].join('\n'),
     refs.map((r) => `${r.ref} ${r.upstream}`).join('\n'))
 
   return {
-    status, head, upstream: readUpstream(status, head, byRef), operation, entries, fingerprints, refs, stashes, remotes, shallow,
+    status, head, upstream: readUpstream(status, head, byRef), operation, entries, fingerprints, refs, broken, stashes, remotes, shallow,
     branches: refs.filter((r) => r.ref.startsWith('refs/heads/')).map((r) => ({
       ref: r.ref, name: r.ref.slice(11), oid: r.oid, time: r.time,
       ...(r.upstream ? { upstream: shortRemote(r.upstream), upstreamGone: !byRef.has(r.upstream) } : {}),
@@ -225,9 +233,12 @@ export function isGitlinkStaged(e: StatusEntry): boolean {
 /** Lo que se puede terminar y abortar desde Trama. Lo demás se enseña y se deja a Git. */
 export const isPending = (operation: OperationKind | null): operation is PendingKind => operation === 'merge' || operation === 'revert'
 
+/** Van commit a commit. Se continúan, se omite uno o se abortan. */
+export const isSequence = (operation: OperationKind | null): operation is SequenceKind => operation === 'rebase' || operation === 'cherry-pick' || operation === 'sequencer'
+
 export const OPERATION_LABEL: Record<OperationKind, string> = {
   merge: 'una fusión', rebase: 'un rebase', 'cherry-pick': 'un cherry-pick', revert: 'un revert',
-  bisect: 'un bisect', sequencer: 'una secuencia de commits'
+  bisect: 'un bisect', sequencer: 'una serie de reversiones', am: 'una aplicación de parches (git am)'
 }
 
 /** Motivo global por el que no se permiten escrituras, o null. */
@@ -238,6 +249,11 @@ export function blockedReason(state: RepoState): string | null {
     return conflicts > 0
       ? `Hay ${what} en curso con ${conflicts === 1 ? 'un archivo' : `${conflicts} archivos`} por resolver. Hasta terminarla no se puede hacer nada más en este repositorio.`
       : `Hay ${what} en curso y todo está resuelto. Revisa lo preparado y termínala; hasta entonces no se puede hacer nada más en este repositorio.`
+  }
+  if (isSequence(state.operation)) {
+    const what = `Hay ${OPERATION_LABEL[state.operation]} en curso`
+    return conflicts > 0 ? `${what} con ${conflicts === 1 ? 'un archivo' : `${conflicts} archivos`} por resolver. Resuélvelo y continúa, omite el commit o aborta. Hasta entonces no se puede hacer nada más en este repositorio.`
+      : `${what}. Continúa o aborta desde Cambios; hasta entonces no se puede hacer nada más en este repositorio.`
   }
   if (conflicts > 0)
     return `Hay ${conflicts === 1 ? 'un archivo' : `${conflicts} archivos`} con conflictos. ${conflicts === 1 ? 'Resuélvelo' : 'Resuélvelos'} en tu editor y ${state.operation ? `termina ${OPERATION_LABEL[state.operation].replace(/^una? /, (m) => (m === 'una ' ? 'la ' : 'el '))} con Git` : 'márcalo con git add'}. Mientras tanto, Trama solo muestra.`
@@ -280,7 +296,7 @@ export function toSnapshot(
     repoId, generation, name: repo.name, path: repo.root, head: state.head, upstream: state.upstream, operation: state.operation,
     files, counts: { paths, staged, unstaged, untracked, conflicts },
     branches: state.branches, remoteBranches: state.remoteBranches, tags: state.tags, stashes: state.stashes, remotes: state.remotes,
-    refsKey: state.refsKey, shallow: state.shallow.length > 0, partialClone: repo.partialClone, linkedWorktree: repo.linkedWorktree,
+    broken: state.broken, refsKey: state.refsKey, shallow: state.shallow.length > 0, partialClone: repo.partialClone, linkedWorktree: repo.linkedWorktree,
     lastFetch, blocked: blockedReason(state)
   }
 }

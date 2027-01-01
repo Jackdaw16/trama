@@ -1,17 +1,18 @@
 import { randomUUID } from 'node:crypto'
-import type { CommitRow, HistoryPage } from '../../shared/types'
+import type { BrokenRef, CommitRow, HistoryPage } from '../../shared/types'
 import { AppError } from './app-error'
 import { classifyFailure } from './classify'
 import type { GitRunner, GitStream } from './exec'
 import { LOG_FORMAT, LogParser } from './parse-log'
+import { tips } from './refs'
 import type { Repo } from './repo'
 
 export const PAGE_SIZE = 400
 export const IDLE_MS = 60_000
 
-export function historyArgs(hasHead: boolean): string[] {
+export function historyArgs(hasHead: boolean, broken: BrokenRef[] = []): string[] {
   return [
-    'log', '--topo-order', '--branches', '--tags', '--remotes', ...(hasHead ? ['HEAD'] : []),
+    'log', '--topo-order', ...tips(broken), ...(hasHead ? ['HEAD'] : []),
     '--no-color', '--no-decorate', '--no-show-signature', '--no-notes', '-z', LOG_FORMAT, '--'
   ]
 }
@@ -39,6 +40,7 @@ class HistorySession {
     private readonly hasHead: boolean,
     private readonly refsKey: string,
     private readonly shallow: string[],
+    private readonly broken: BrokenRef[],
     private readonly idleMs: number
   ) {}
 
@@ -69,7 +71,7 @@ class HistorySession {
   }
 
   #open(): void {
-    this.#stream = this.runner.stream({ cwd: this.repo.root, args: historyArgs(this.hasHead) })
+    this.#stream = this.runner.stream({ cwd: this.repo.root, args: historyArgs(this.hasHead, this.broken) })
     this.#iterator = this.#stream.stdout
     this.#parser = new LogParser()
     this.#ready = []
@@ -132,9 +134,9 @@ export class HistoryReader {
 
   constructor(private readonly runner: GitRunner, private readonly repo: Repo, private readonly idleMs = IDLE_MS) {}
 
-  async start(options: { hasTips: boolean; hasHead: boolean; refsKey: string; shallow: string[] }): Promise<HistoryPage> {
+  async start(options: { hasTips: boolean; hasHead: boolean; refsKey: string; shallow: string[]; broken?: BrokenRef[] }): Promise<HistoryPage> {
     this.closeAll()
-    const session = new HistorySession(this.runner, this.repo, options.hasTips, options.hasHead, options.refsKey, options.shallow, this.idleMs)
+    const session = new HistorySession(this.runner, this.repo, options.hasTips, options.hasHead, options.refsKey, options.shallow, options.broken ?? [], this.idleMs)
     this.#sessions.set(session.id, session)
     return this.#track(session)
   }

@@ -152,6 +152,33 @@ export function createHandlers(workspace: Workspace, store: PreferenceStore, des
     switchBranch: (ctx, ref) => at(ctx).switchBranch(ctx, ref),
     planClean: (ctx, reference) => at(ctx).planClean(ctx, reference),
     confirmClean: (repoId, planId, refs) => workspace.session(repoId).confirmClean(planId, refs),
+    planTracking: (ctx, ref, next) => at(ctx).planTracking(ctx, ref, next),
+    confirmTracking: (repoId, planId) => workspace.session(repoId).confirmTracking(planId),
+    planRename: (ctx, ref) => at(ctx).planRename(ctx, ref),
+    confirmRename: async (repoId, planId, name, detach) => {
+      const session = workspace.session(repoId)
+      const outcome = await session.confirmRename(planId, name, detach)
+      workspace.tasks.renamed(session.repo, outcome.from, outcome.to)
+      return outcome
+    },
+    createTag: (ctx, name, oid, message) => at(ctx).createTag(ctx, name, oid, message),
+    readTag: (ctx, name) => at(ctx).readTag(ctx, name),
+    remoteTags: (ctx, remote, operationId) => workspace.operation(operationId, (o) => at(ctx).remoteTags(ctx, remote, o)),
+    planTag: (ctx, action, name, remote, operationId) => workspace.operation(operationId, (o) => at(ctx).planTag(ctx, action, name, remote, o)),
+    confirmTag: (repoId, planId, operationId) => workspace.operation(operationId, (o) => workspace.session(repoId).confirmTag(planId, o)),
+    restoreTag: (ctx, name, oid) => at(ctx).restoreTag(ctx, name, oid),
+    sequenceInfo: (ctx) => at(ctx).sequenceInfo(ctx),
+    continueSequence: (ctx) => at(ctx).continueSequence(ctx),
+    planSequence: (ctx, action) => at(ctx).planSequence(ctx, action),
+    confirmSequence: (repoId, planId) => workspace.session(repoId).confirmSequence(planId),
+    health: (ctx) => at(ctx).health(ctx),
+    revealLock: async (ctx, path) => {
+      desktop.reveal(await at(ctx).lockPath(ctx, path))
+      return null
+    },
+    checkConnection: (ctx, remote, what, operationId) => workspace.operation(operationId, (o) => at(ctx).checkConnection(ctx, remote, what, o)),
+    checkIntegrity: (ctx, operationId) => workspace.operation(operationId, (o) => at(ctx).checkIntegrity(ctx, o)),
+    moves: (ctx, ref) => at(ctx).moves(ctx, ref),
     planStash: (ctx) => at(ctx).planStash(ctx),
     saveStash: (ctx, title) => at(ctx).saveStash(ctx, title),
     applyStash: (ctx, oid) => at(ctx).applyStash(ctx, oid),

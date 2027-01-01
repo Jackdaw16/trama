@@ -286,6 +286,7 @@ const Row = memo(function Row({ tab, row, geometry, chips, top, position, total,
         {isHead && <ContextItem disabled={blocked} onSelect={() => openDialog(tab, { kind: 'uncommit' })}>Deshacer este commit…</ContextItem>}
         <ContextItem disabled={blocked} onSelect={() => openDialog(tab, { kind: 'revert', oid: row.oid })}>Revertir con otro commit…</ContextItem>
         <ContextItem disabled={blocked} onSelect={() => openDialog(tab, { kind: 'branch', start: row.oid, label: shortOid(row.oid) })}>Crear rama desde aquí…</ContextItem>
+        <ContextItem disabled={blocked} onSelect={() => openDialog(tab, { kind: 'new-tag', oid: row.oid, label: shortOid(row.oid) })}>Crear tag aquí…</ContextItem>
         <ContextItem onSelect={() => { selectCommit(tab, row.oid); tab.history.setState({ follow: true }) }}>Seguir el hilo</ContextItem>
         <ContextSeparator />
         <CompareItems end={commitEnd(row.oid)} />

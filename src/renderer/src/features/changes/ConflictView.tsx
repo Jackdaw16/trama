@@ -5,9 +5,10 @@ import { FileIcon } from '@/components/FileIcon'
 import { useKeptScroll } from '@/lib/hooks'
 import { call, toInfo } from '@/lib/api'
 import { carry, decidedIn, identity, stepOf, type Clash } from '@/lib/resolution'
+import { ongoing } from '@/lib/pending'
 import { cn, formatNumber, plural, splitPath, visibleName } from '@/lib/utils'
 import { act } from '@/state/app'
-import { notify, useRepoTab, useTab, type Pick, type PickSource, type RepoTab } from '@/state/store'
+import { notify, useRepoTab, useSnapshot, useTab, type Pick, type PickSource, type RepoTab } from '@/state/store'
 import type { ErrorInfo } from '../../../../shared/errors'
 import type { ConflictDoc, ConflictSegment, FileRow } from '../../../../shared/types'
 import { Empty } from '../history/HistoryView'
@@ -31,13 +32,15 @@ function place(segments: ConflictSegment[]): { segment: ConflictSegment; line: n
 }
 
 /**
- * Resolver una fusión o una reversión tramo a tramo. Decidir aquí no toca nada; guardar escribe el archivo; marcar lo lleva al
+ * Resolver tramo a tramo, venga el conflicto de una fusión, una reversión o una serie de commits. Decidir aquí no toca nada; guardar escribe el archivo; marcar lo lleva al
  * índice. El commit se crea aparte, con su propio botón.
  */
 export function ConflictView({ row, fallback }: { row: FileRow; fallback: ReactNode }) {
   const tab = useRepoTab()
   const [doc, setDoc] = useState<ConflictDoc | null>(null)
   const [error, setError] = useState<ErrorInfo | null>(null)
+  const { operation } = useSnapshot()
+  const now = ongoing(operation)
   const busy = useTab((s) => s.busy !== null)
   const resolution = useTab((s) => s.resolutions[row.path])
   const scroller = useRef<HTMLDivElement>(null)
@@ -78,7 +81,7 @@ export function ConflictView({ row, fallback }: { row: FileRow; fallback: ReactN
   })
   const resolve = (): Promise<unknown> => act(tab, 'Marcando', async () => {
     const { review } = await call('resolveConflict', tab.context, row.id, doc.key)
-    notify(tab, review.length > 0 ? { tone: 'warn', title: 'Marcado, pero otro programa ha cambiado el índice a la vez. Revísalo.', detail: review.join('\n') } : { tone: 'ok', title: `${name} marcado como resuelto. ${doc.reverting ? 'La reversión' : 'La fusión'} sigue sin terminar.` })
+    notify(tab, review.length > 0 ? { tone: 'warn', title: 'Marcado, pero otro programa ha cambiado el índice a la vez. Revísalo.', detail: review.join('\n') } : { tone: 'ok', title: `${name} marcado como resuelto.${now ? ` Falta terminar ${now.the}.` : ''}` })
   })
   const next = (): void => {
     const waiting = [...(scroller.current?.querySelectorAll<HTMLElement>('article[data-pending]') ?? [])]
@@ -97,7 +100,7 @@ export function ConflictView({ row, fallback }: { row: FileRow; fallback: ReactN
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto py-2">
         {place(doc.segments).map(({ segment: s, line, index }, i) => {
           if (s.kind === 'same') return <Same key={i} lines={s.lines} from={line} first={i === 0} last={i === doc.segments.length - 1} whole={all.length === 0} />
-          return <Block key={i} clash={s} index={index} total={all.length} line={line} labels={doc.labels} ancestor={doc.ancestor} words={doc.reverting ? SIDES.revert : SIDES.merge} pick={picks[index] ?? null} onPick={(p) => pick(index, p)} disabled={busy} />
+          return <Block key={i} clash={s} index={index} total={all.length} line={line} labels={doc.labels} ancestor={doc.ancestor} words={doc.reverting ? SIDES.revert : operation === 'rebase' || operation === 'cherry-pick' ? SIDES.pick : SIDES.merge} pick={picks[index] ?? null} onPick={(p) => pick(index, p)} disabled={busy} />
         })}
       </div>
       <footer className="flex min-h-12 shrink-0 items-center gap-3 border-t bg-base px-3 py-2">
@@ -159,9 +162,10 @@ function Same({ lines, from, first, last, whole }: { lines: string[]; from: numb
   )
 }
 
-/** Al revertir, el otro lado no llega de una rama: es el archivo como estaba antes del commit. */
+/** Al recolocar o copiar un commit, el otro lado es lo que ese commit hacía. Al revertir, no llega de una rama: es el archivo como estaba antes del commit. */
 const SIDES = {
   merge: { theirs: 'Entrante', reversed: 'Los dos, entrante primero', base: 'antes de separarse', none: 'cada rama añadió este archivo por su cuenta' },
+  pick: { theirs: 'Del commit', reversed: 'Los dos, el del commit primero', base: 'antes del commit', none: 'el archivo no existía antes del commit' },
   revert: { theirs: 'Revertido', reversed: 'Los dos, revertido primero', base: 'como lo dejó el commit que se revierte', none: 'el commit no tenía este archivo' }
 }
 function Block({ clash, index, total, line, labels, ancestor, words, pick, onPick, disabled }: { clash: Clash; index: number; total: number; line: number; labels: TextDoc['labels']; ancestor: boolean; words: (typeof SIDES)['merge']; pick: Pick | null; onPick: (p: Pick | null) => void; disabled: boolean }) {

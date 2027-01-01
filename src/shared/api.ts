@@ -113,6 +113,25 @@ export const requestSchemas = {
   switchBranch: z.tuple([context, ref]),
   planClean: z.tuple([context, ref.nullable()]),
   confirmClean: z.tuple([id, id, z.array(ref).min(1).max(5000)]),
+  planTracking: z.tuple([context, ref, ref.nullable()]),
+  confirmTracking: z.tuple([id, id]),
+  planRename: z.tuple([context, ref]),
+  confirmRename: z.tuple([id, id, text(250), z.boolean()]),
+  createTag: z.tuple([context, text(250), oid, text(100_000).nullable()]),
+  readTag: z.tuple([context, text(1024)]),
+  remoteTags: z.tuple([context, id, id]),
+  planTag: z.tuple([context, z.enum(['publish', 'fetch', 'delete-local', 'delete-remote']), text(1024), id.nullable(), id]),
+  confirmTag: z.tuple([id, id, id]),
+  restoreTag: z.tuple([context, text(250), oid]),
+  sequenceInfo: z.tuple([context]),
+  continueSequence: z.tuple([context]),
+  planSequence: z.tuple([context, z.enum(['skip', 'abort'])]),
+  confirmSequence: z.tuple([id, id]),
+  health: z.tuple([context]),
+  revealLock: z.tuple([context, text(32_768)]),
+  checkConnection: z.tuple([context, id, z.enum(['read', 'write']), id]),
+  checkIntegrity: z.tuple([context, id]),
+  moves: z.tuple([context, z.union([z.literal('HEAD'), ref])]),
   planStash: z.tuple([context]),
   saveStash: z.tuple([context, text(200)]),
   applyStash: z.tuple([context, oid]),
@@ -232,6 +251,25 @@ export interface MethodResults {
   switchBranch: { name: string }
   planClean: T.CleanPlan
   confirmClean: T.CleanOutcome
+  planTracking: T.TrackingPlan
+  confirmTracking: T.TrackingOutcome
+  planRename: T.RenamePlan
+  confirmRename: T.RenameOutcome
+  createTag: T.TagOutcome
+  readTag: T.TagDetails
+  remoteTags: T.RemoteTag[]
+  planTag: T.TagPlan
+  confirmTag: T.TagOutcome
+  restoreTag: T.TagOutcome
+  sequenceInfo: T.SequenceInfo
+  continueSequence: T.SequenceOutcome
+  planSequence: T.SequencePlan
+  confirmSequence: T.SequenceOutcome
+  health: T.HealthReport
+  revealLock: null
+  checkConnection: T.ConnectionCheck
+  checkIntegrity: T.Integrity
+  moves: T.MovesPage
   planStash: T.StashPlan
   saveStash: { oid: string }
   applyStash: null

@@ -129,7 +129,7 @@ export async function commit(
     // Git ha exigido que la rama siguiera donde la leyó, y ya no estaba. Es la garantía funcionando, no un fallo del commit.
     if (/cannot lock ref .*(is at \S+ but expected|reference already exists|unable to resolve)/i.test(result.stderr) && (await readHead(runner, repo))?.oid !== parent)
       throw new AppError('STALE_STATE', 'Otro programa ha confirmado en esta rama mientras se creaba tu commit. El tuyo no se ha creado; revisa el estado y repite.', { detail: result.stderr.trim().slice(0, 2000) })
-    const error = classifyFailure(result, 'Git no ha creado el commit.')
+    const error = classifyFailure(result, 'Git no ha creado el commit.', true)
     if (error.code === 'GIT_FAILED' && hasHook(repo, ['pre-commit', 'prepare-commit-msg', 'commit-msg']))
       throw new AppError('HOOK_REJECTED', 'Un hook del repositorio ha rechazado el commit. El mensaje se conserva.', { ...(error.detail ? { detail: error.detail } : {}) })
     throw error

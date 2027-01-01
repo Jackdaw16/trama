@@ -11,7 +11,7 @@ import type { FileRow, RepoSnapshot } from '../../../src/shared/types'
 const row = (over: Partial<FileRow>): FileRow => ({ id: 'f1', path: 'price.ts', kind: 'tracked', index: 'M', worktree: 'M', submodule: false, intentToAdd: false, indexKey: 'a', worktreeKey: 'b', ...over })
 const snapshot = (over: Partial<RepoSnapshot> = {}): RepoSnapshot => ({
   repoId: 'r', generation: 3, name: 'demo', path: '/demo', head: { kind: 'branch', branch: 'main', ref: 'refs/heads/main', oid: 'a'.repeat(40) }, upstream: null, operation: null, files: [row({})],
-  counts: { paths: 1, staged: 1, unstaged: 1, untracked: 0, conflicts: 0 }, branches: [], remoteBranches: [], tags: [], stashes: [], remotes: [], refsKey: 'k', shallow: false, partialClone: false, linkedWorktree: false, lastFetch: null, blocked: null, ...over
+  counts: { paths: 1, staged: 1, unstaged: 1, untracked: 0, conflicts: 0 }, branches: [], remoteBranches: [], tags: [], stashes: [], remotes: [], broken: [], refsKey: 'k', shallow: false, partialClone: false, linkedWorktree: false, lastFetch: null, blocked: null, ...over
 })
 const commit = vi.fn()
 let tab: RepoTab

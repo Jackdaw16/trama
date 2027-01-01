@@ -12,7 +12,7 @@ import type { FileRow, RepoSnapshot } from '../../../src/shared/types'
 const file = (over: Partial<FileRow>): FileRow => ({ id: 'f1', path: 'f.txt', kind: 'tracked', index: '.', worktree: 'M', submodule: false, intentToAdd: false, indexKey: 'a', worktreeKey: 'b', ...over })
 const snap = (repoId: string, over: Partial<RepoSnapshot> = {}): RepoSnapshot => ({
   repoId, generation: 1, name: 'tienda', path: `/${repoId}/tienda`, head: { kind: 'branch', branch: 'main', ref: 'refs/heads/main', oid: 'a'.repeat(40) }, upstream: null, operation: null, files: [file({})],
-  counts: { paths: 1, staged: 0, unstaged: 1, untracked: 0, conflicts: 0 }, branches: [], remoteBranches: [], tags: [], stashes: [], remotes: [], refsKey: 'k', shallow: false, partialClone: false, linkedWorktree: false, lastFetch: null, blocked: null, ...over
+  counts: { paths: 1, staged: 0, unstaged: 1, untracked: 0, conflicts: 0 }, branches: [], remoteBranches: [], tags: [], stashes: [], remotes: [], broken: [], refsKey: 'k', shallow: false, partialClone: false, linkedWorktree: false, lastFetch: null, blocked: null, ...over
 })
 const ok = <T>(data: T): { ok: true; data: T } => ({ ok: true, data })
 /** Una respuesta que se entrega cuando la prueba quiere. */

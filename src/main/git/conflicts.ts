@@ -12,7 +12,7 @@ import type { IndexDraft } from './index-file'
 import { splitNul } from './nul-split'
 import type { StatusEntry } from './parse-status'
 import type { Repo } from './repo'
-import { isPending, type RepoState } from './state'
+import { isPending, isSequence, type RepoState } from './state'
 
 /**
  * Conflictos de texto de una fusión normal o de una reversión. Guardar en el disco, marcar como resuelto y terminar son tres
@@ -72,9 +72,9 @@ const digest = (stages: Stages, data: Buffer): string =>
   createHash('sha256').update(JSON.stringify([stages.base, stages.ours, stages.theirs])).update('\0').update(data).digest('base64url')
 
 async function load(runner: GitRunner, repo: Repo, state: RepoState, entry: StatusEntry): Promise<{ stages: Stages; data: Buffer; text: string } | { reason: string }> {
-  if (state.operation !== null && !isPending(state.operation))
+  if (state.operation !== null && !isPending(state.operation) && !isSequence(state.operation))
     return { reason: 'El conflicto viene de otra operación, no de una fusión, y «actual» y «entrante» no significan lo mismo. Resuélvelo en tu editor, márcalo con git add y continúa con Git.' }
-  const reverting = state.operation === 'revert'
+  const reverting = undoes(state)
   if (!entry.exact) return { reason: 'El nombre no es UTF-8 válido. Resuélvelo con Git.' }
   const stages = await readStages(runner, repo, entry.pathBytes)
   if (reverting && (!stages.ours || !stages.theirs))
@@ -109,10 +109,13 @@ export async function readConflict(runner: GitRunner, repo: Repo, state: RepoSta
   const ours = state.head.kind === 'branch' ? state.head.branch : 'HEAD'
   return {
     kind: 'text', path: entry.path, key: digest(stages, data), segments: split.segments, ancestor: stages.base !== undefined,
-    reverting: state.operation === 'revert',
-    labels: { ours, theirs: state.operation === 'revert' ? beforeOf(split.labels?.theirs) : split.labels?.theirs || 'la rama entrante' }
+    reverting: undoes(state),
+    labels: { ours: state.operation === 'rebase' ? 'la base nueva con lo ya recolocado' : ours, theirs: undoes(state) ? beforeOf(split.labels?.theirs) : split.labels?.theirs || 'la rama entrante' }
   }
 }
+
+/** Al revertir, el otro lado es el archivo como estaba antes del commit, y no algo que llega. */
+const undoes = (state: RepoState): boolean => state.operation === 'revert' || state.operation === 'sequencer'
 
 /** Git llama a ese lado «parent of a1b2c3d (asunto)». */
 const beforeOf = (label = ''): string => (label.startsWith('parent of ') ? `como antes de ${label.slice(10)}` : 'como antes del commit')

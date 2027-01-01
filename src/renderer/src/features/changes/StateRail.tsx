@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Tip } from '@/components/ui/overlays'
-import { PENDING, pendingOf } from '@/lib/pending'
+import { ongoing } from '@/lib/pending'
 import { cn, plural } from '@/lib/utils'
 import { openFile } from '@/state/app'
 import { useRepoTab, useSnapshot } from '@/state/store'
@@ -13,10 +13,10 @@ import type { FileRow } from '../../../../shared/types'
 export function StateRail({ row, side }: { row: FileRow; side: 'index' | 'worktree' }) {
   const tab = useRepoTab()
   const { operation, counts } = useSnapshot()
-  const pending = pendingOf(operation)
+  const pending = ongoing(operation)
   const open = (next: 'index' | 'worktree'): void => openFile(tab, row, next)
   if (row.kind === 'unmerged')
-    return <State tone="text-warn" help="El índice guarda las versiones de ambos lados y el disco, la mezcla con marcas.">{pending ? `${PENDING[pending].name} en curso · ${plural(counts.conflicts, 'conflicto', 'conflictos')}` : 'En conflicto'}</State>
+    return <State tone="text-warn" help="El índice guarda las versiones de ambos lados y el disco, la mezcla con marcas.">{pending ? `${pending.name} en curso · ${plural(counts.conflicts, 'conflicto', 'conflictos')}` : 'En conflicto'}</State>
   if (row.twin)
     return <State help={side === 'worktree' ? 'Si lo preparas, la eliminación pasa a ser una modificación.' : 'El próximo commit elimina el archivo. El que hay en disco no entra.'}>Eliminación preparada · Archivo en disco</State>
   if (row.kind === 'untracked') return <State help="Solo existe en disco. No entrará en el próximo commit">Archivo nuevo · Sin seguimiento</State>

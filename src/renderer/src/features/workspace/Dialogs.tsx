@@ -7,6 +7,7 @@ import { AmendDialog } from '@/features/commit/AmendDialog'
 import { AssistantDialog } from '@/features/commit/AssistantDialog'
 import { RecoveryDialog } from '@/features/commit/RecoveryDialog'
 import { RevertDialog } from '@/features/commit/RevertDialog'
+import { SequenceDialog } from '@/features/commit/SequenceComposer'
 import { UncommitDialog } from '@/features/commit/UncommitDialog'
 import { SettingsDialog } from '@/features/settings/SettingsDialog'
 import { call, toInfo } from '@/lib/api'
@@ -24,8 +25,12 @@ import { DragHint, RouteMenu } from '../compare/RouteMenu'
 import { SpaceDialog } from '../tasks/SpaceDialog'
 import { StartDialog } from '../tasks/StartDialog'
 import { TaskDialog } from '../tasks/TaskDialog'
+import { RenameDialog, TrackingDialog } from './BranchDialogs'
 import { CleanDialog } from './CleanDialog'
+import { HealthDialog } from './HealthDialog'
+import { MovesDialog } from './MovesDialog'
 import { Palette } from './Palette'
+import { NewTagDialog, TagsDialog } from './TagsDialog'
 import { ThreadProgress } from './ThreadProgress'
 
 type Of<K extends string> = Extract<ShellDialog | TabDialog, { kind: K }>
@@ -72,6 +77,13 @@ function TabDialogs() {
     case 'revert': return <RevertDialog key={dialog.oid} oid={dialog.oid} />
     case 'clean': return <CleanDialog pick={dialog.pick} />
     case 'recovery': return <RecoveryDialog />
+    case 'tracking': return <TrackingDialog key={dialog.branch} branch={dialog.branch} />
+    case 'rename': return <RenameDialog key={dialog.branch} branch={dialog.branch} />
+    case 'new-tag': return <NewTagDialog key={dialog.oid} oid={dialog.oid} label={dialog.label} />
+    case 'tags': return <TagsDialog pick={dialog.pick} />
+    case 'sequence': return <SequenceDialog key={dialog.action} action={dialog.action} />
+    case 'health': return <HealthDialog />
+    case 'moves': return <MovesDialog />
     case 'ignore': return <IgnoreDialog files={dialog.files} context={dialog.context} />
     case 'assistant': return <AssistantDialog />
     case 'task-space': return <SpaceDialog />

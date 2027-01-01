@@ -3,6 +3,7 @@ import { AppError } from './app-error'
 import { assertClean } from './branches'
 import { classifyFailure } from './classify'
 import { hasHook } from './commit'
+import { causeOf } from './connection'
 import { astray, contains } from './landing'
 import type { GitResult, GitRunner } from './exec'
 import { splitNul } from './nul-split'
@@ -78,12 +79,12 @@ export async function inspectRemote(runner: GitRunner, repo: Repo, policy: Trans
  * Fija la dirección de un remoto para una sola invocación. Va por el entorno, no por argv: una dirección con
  * credenciales no aparece en la lista de procesos ni en el registro. El valor vacío anula los configurados.
  */
-function pinnedUrl(name: string, url: string, use: 'push' | 'read'): Record<string, string> {
+export function pinnedUrl(name: string, url: string, use: 'push' | 'read'): Record<string, string> {
   const key = `remote.${name}.${use === 'push' ? 'pushurl' : 'url'}`
   return { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: key, GIT_CONFIG_VALUE_0: '', GIT_CONFIG_KEY_1: key, GIT_CONFIG_VALUE_1: url }
 }
 /** Un `insteadOf` podría reescribir otra vez la dirección fijada: se pregunta a Git cuál usaría de verdad. */
-async function resolvesTo(runner: GitRunner, repo: Repo, name: string, url: string, use: 'push' | 'read'): Promise<boolean> {
+export async function resolvesTo(runner: GitRunner, repo: Repo, name: string, url: string, use: 'push' | 'read'): Promise<boolean> {
   const r = await runner.run({ cwd: repo.root, quiet: true, env: pinnedUrl(name, url, use), args: ['remote', 'get-url', ...(use === 'push' ? ['--push'] : []), '--all', name] })
   return r.code === 0 && out(r) === `${url}\n`
 }
@@ -105,7 +106,7 @@ export function progressParser(report: NonNullable<TransportOptions['onProgress'
   }
 }
 
-function transportRequest(options: TransportOptions): Partial<Parameters<GitRunner['run']>[0]> {
+export function transportRequest(options: TransportOptions): Partial<Parameters<GitRunner['run']>[0]> {
   return {
     kind: 'transport' as const,
     ...(options.signal ? { signal: options.signal } : {}),
@@ -298,10 +299,12 @@ export async function push(
   const detail = safeDetail(result.stderr)
   if (status?.[1] === '!') {
     const why = status[4]!
+    if (causeOf(`${why}\n${result.stderr}`) === 'protected')
+      throw new AppError('BRANCH_PROTECTED', `El servidor protege ${plan.destinationRef.slice(11)} y no admite envíos directos. No se ha publicado nada: publica tu trabajo en otra rama y abre una PR.`, { ...(detail ? { detail } : {}) })
     throw new AppError('PUSH_REJECTED',
       /non-fast-forward|fetch first|stale info/i.test(why)
         ? 'El remoto tiene commits que tú no tienes. Haz Fetch y revisa la divergencia; Trama nunca fuerza un envío.'
-        : 'El remoto ha rechazado el envío. Puede ser una rama protegida o un hook del servidor.', { ...(detail ? { detail } : {}) })
+        : 'El remoto ha rechazado el envío: una regla o un hook del servidor no lo admite. Debajo está lo que ha contestado.', { ...(detail ? { detail } : {}) })
   }
   const failure = classifyFailure(result, 'El envío no se ha completado.')
   if (failure.code === 'NETWORK' && !NEVER_CONNECTED.test(result.stderr))

@@ -58,6 +58,11 @@ export interface BranchRef {
 }
 export interface RemoteBranchRef { ref: string; name: string; remote: string; oid: string; time: number }
 export interface TagRef { ref: string; name: string; oid: string; annotated: boolean }
+/**
+ * Referencia que Git no puede seguir. `missing`: apunta a un objeto que no está en este clon. `unreadable`: su archivo no
+ * contiene un identificador. `dangling`: es simbólica y la rama a la que lleva ya no existe.
+ */
+export interface BrokenRef { ref: string; problem: 'missing' | 'unreadable' | 'dangling'; oid: string | null }
 export interface StashEntry {
   oid: string
   selector: string
@@ -68,7 +73,8 @@ export interface StashEntry {
 }
 export interface RemoteInfo { name: string; url: string }
 
-export type OperationKind = 'merge' | 'rebase' | 'cherry-pick' | 'revert' | 'bisect' | 'sequencer'
+/** `sequencer`: varias reversiones seguidas. `am`: parches aplicados con `git am`, que Trama no continúa. */
+export type OperationKind = 'merge' | 'rebase' | 'cherry-pick' | 'revert' | 'bisect' | 'sequencer' | 'am'
 
 export interface RepoSnapshot {
   repoId: string
@@ -86,6 +92,8 @@ export interface RepoSnapshot {
   tags: TagRef[]
   stashes: StashEntry[]
   remotes: RemoteInfo[]
+  /** El historial se lee sin ellas. */
+  broken: BrokenRef[]
   /** Identidad de las puntas visibles. Si cambia, el historial se invalida. */
   refsKey: string
   shallow: boolean
@@ -307,6 +315,116 @@ export type PendingKind = 'merge' | 'revert'
 /** `heads`: las ramas que se fusionan, o el commit que se revierte. */
 export interface PendingInfo { kind: PendingKind; heads: string[]; message: string; remaining: number }
 
+// ── Series de commits a medias ─────────────────────────────────────────────
+export type SequenceKind = 'rebase' | 'cherry-pick' | 'sequencer'
+export interface SequenceStep { action: string; oid: string | null; text: string }
+export interface SequenceInfo {
+  kind: SequenceKind
+  /** Rama a la que se vuelve al acabar, o null si se empezó con HEAD separado. */
+  branch: string | null
+  /** Dónde estaba antes de empezar. */
+  original: string | null
+  onto: { oid: string; label: string } | null
+  /** El commit a medias cuenta como hecho: «paso 2 de 5». */
+  done: number
+  total: number
+  current: { oid: string; subject: string } | null
+  next: SequenceStep[]
+  conflicts: number
+  /** Resuelto de forma que ya no cambia nada. */
+  empty: boolean
+  /** Por qué no se puede cada cosa desde Trama, o null si se puede. */
+  stops: { continue: string | null; skip: string | null; abort: string | null }
+}
+export interface SequencePlan {
+  planId: string | null
+  action: 'skip' | 'abort'
+  info: SequenceInfo
+  /** Se pierde del disco. Antes se guarda en un stash. */
+  edited: string[]
+  /** No se toca. */
+  kept: string[]
+  /** Commits ya hechos que dejarían de estar en la rama. */
+  made: { total: number; rows: { oid: string; subject: string }[] }
+  stop: string | null
+}
+export type SequenceOutcome = { kind: SequenceKind; saved: { oid: string; title: string } | null } & (
+  | { status: 'done' | 'aborted'; branch: string | null; oid: string; previous: string | null }
+  | { status: 'conflicts'; info: SequenceInfo }
+  | { status: 'stopped'; info: SequenceInfo }
+)
+
+// ── Seguimiento, nombres y tags ────────────────────────────────────────────
+export interface TrackingPlan {
+  planId: string | null
+  ref: string
+  branch: string
+  now: { ref: string; name: string; gone: boolean } | null
+  next: { ref: string; name: string; ahead: number | null; behind: number | null } | null
+  notes: string[]
+  stop: string | null
+}
+export interface TrackingOutcome { branch: string; follows: string | null }
+export interface RenamePlan { planId: string | null; ref: string; branch: string; oid: string; active: boolean; follows: { ref: string; name: string; gone: boolean } | null; stop: string | null }
+/** `untidy`: se ha renombrado, pero sigue a la remota antigua aunque se pidió que no. */
+export interface RenameOutcome { from: string; to: string; follows: string | null; untidy: boolean }
+/** `oid` es el objeto del tag; `target`, el commit al que lleva. En uno ligero son el mismo. */
+export interface RemoteTag { name: string; oid: string; target: string }
+export interface TagDetails extends RemoteTag { targetType: string; annotated: boolean; tagger: string | null; time: number | null; message: string | null; signed: boolean }
+export type TagAction = 'publish' | 'fetch' | 'delete-local' | 'delete-remote'
+/** `commits`: los que hay que enviar con él. null si no se sabe. */
+export interface TagPlan { planId: string; action: TagAction; name: string; remote: string | null; destination: string | null; oid: string; commits: number | null; notes: string[] }
+/** `moved`: al traerlo, el remoto ya tenía otro distinto del revisado. */
+export interface TagOutcome { name: string; oid: string; pointId?: string; moved?: boolean }
+
+// ── Diagnóstico ────────────────────────────────────────────────────────────
+/** `commands`: lo que lo arregla. Trama lo enseña y no lo lanza. `file`: archivo dañado, si lo hay. */
+export interface RefIssue { ref: string; problem: BrokenRef['problem']; oid: string | null; target: string | null; title: string; text: string; commands: string[]; serious: boolean; file?: string }
+/** `worktree`: carpeta afectada, o null si afecta a todas. */
+export interface LockFile { path: string; what: string; worktree: string | null; at: number; size: number }
+export interface HealthReport {
+  refs: RefIssue[]
+  locks: LockFile[]
+  /** Trama tiene algo en marcha ahora mismo en este repositorio. */
+  busy: boolean
+  operations: { worktree: string; operation: OperationKind; here: boolean }[]
+  shallow: boolean
+  partial: boolean
+  at: number
+}
+export type ConnectionCause =
+  | 'dns' | 'proxy' | 'refused' | 'timeout' | 'tls' | 'cut' | 'host-key' | 'auth-ssh' | 'auth-https' | 'forbidden' | 'not-found' | 'protected' | 'hook' | 'no-tool' | 'protocol'
+export interface ConnectionCheck {
+  remote: string
+  what: 'read' | 'write'
+  transport: 'https' | 'ssh' | 'other'
+  host: string
+  ok: boolean
+  cause: ConnectionCause | null
+  /** Rama principal según el servidor y según este clon. */
+  principal: { there: string; here: string | null; same: boolean } | null
+  /** Lo que ha contestado, sin nada que identifique a nadie. */
+  report: string
+  ms: number
+}
+export interface LostCommit { oid: string; author: string; time: number; subject: string; stash: boolean }
+export interface Integrity {
+  /** Objetos que están y no se pueden leer, o cuyo contenido no es el que dice su nombre. */
+  damaged: string[]
+  missing: { oid: string; type: string; from?: string }[]
+  refs: string[]
+  warnings: string[]
+  /** No es un daño: lo que queda al corregir commits, borrar ramas o descartar. */
+  loose: { commits: LostCommit[]; more: boolean; others: number }
+  limits: string[]
+  ms: number
+}
+export type MoveKind = 'commit' | 'amend' | 'merge' | 'switch' | 'reset' | 'rebase' | 'pull' | 'cherry-pick' | 'revert' | 'branch' | 'other'
+/** `only`: ninguna rama, tag ni copia remota lo contiene. null si no se ha podido saber. */
+export interface Move { oid: string; at: number; why: string; kind: MoveKind; subject: string; only: boolean | null }
+export interface LostBranch { name: string; oid: string; subject: string; at: number; only: boolean | null }
+export interface MovesPage { moves: Move[]; truncated: boolean; lost: LostBranch[] }
+
 // ── Fusionar ───────────────────────────────────────────────────────────────
 /** Por qué no se puede fusionar ahora. `dirty` y `operation` se arreglan desde Cambios. */
 export interface MergeStop { code: 'dirty' | 'operation' | 'worktree' | 'ignored' | 'submodule'; text: string; files?: string[] }
@@ -465,13 +583,15 @@ export interface CleanOutcome { deleted: { name: string; oid: string; pointId: s
 export interface RecoveryPoint {
   id: string
   operation: string
+  /** Objeto guardado: un commit o, si era un tag anotado, el propio tag. */
   oid: string
+  commit: string
   subject: string
   /** Fecha del autor del commit, en segundos. */
   time: number
   /** Cuándo se guardó, en milisegundos. */
   at: number
-  /** null si el registro de este equipo no lo recuerda: el commit se recupera igual. */
+  /** Rama o tag. null si el registro de este equipo no lo recuerda: se recupera igual. */
   branch: string | null
   after: string | null
   /** Solo si se hizo en otro worktree. */

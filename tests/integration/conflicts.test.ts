@@ -147,11 +147,11 @@ describe('lo que no se resuelve aquí se explica', () => {
     expect((await failure(s.resolveConflict(ctx(s), row(s, 'bin').id, 'x'))).code).toBe('UNSUPPORTED_FILE')
     expect(box.fingerprint(d)).toBe(before)
   })
-  it('un rebase o un cherry-pick se inspeccionan, no se resuelven', async () => {
+  it('un cherry-pick se resuelve igual, pero no se termina como una fusión', async () => {
     const d = merging(); box.git(d, 'merge', '--abort'); box.tryGit(d, 'cherry-pick', 'feat/x')
     const s = await box.open(d)
     expect(s.snapshot.operation).toBe('cherry-pick')
-    expect(await reason(s, 'f.txt')).toContain('otra operación')
+    expect(await reason(s, 'f.txt')).toBe('texto')
     expect((await failure(s.pendingInfo(ctx(s)))).code).toBe('NOT_FOUND')
   })
   it('las marcas solo se aceptan completas', () => {

@@ -14,7 +14,7 @@ import { Preflight, usePreflight } from './Composer'
 const pending = (n: number): string => `${n === 1 ? 'Queda' : 'Quedan'} ${plural(n, 'archivo', 'archivos')} por resolver`
 
 /** El siguiente paso, con las mismas palabras que la cabecera del conflicto. */
-function usePending(): string | null {
+export function usePending(): string | null {
   const { files, counts } = useSnapshot()
   const only = counts.conflicts === 1 ? files.find((f) => f.kind === 'unmerged') : undefined
   const marks = useTab((s) => (only ? s.marks[only.path] : undefined))

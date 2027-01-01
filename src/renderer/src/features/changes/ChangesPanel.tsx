@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { ContextContent, ContextItem, ContextLabel, ContextMenu, ContextSeparator, ContextTrigger, Tip } from '@/components/ui/overlays'
 import { FileIcon } from '@/components/FileIcon'
 import { useKept, useKeptScroll } from '@/lib/hooks'
-import { pendingOf } from '@/lib/pending'
+import { pendingOf, sequenceOf } from '@/lib/pending'
 import { cn, formatNumber, normalize, openRowMenu, plural, splitPath, visibleName } from '@/lib/utils'
 import { call } from '@/lib/api'
 import { copyText, moveFiles, openFile, setPreferences, stagedRows, unstagedRows, writeBlock } from '@/state/app'
@@ -14,6 +14,7 @@ import { askDiscard, askTrash } from '@/state/integrate'
 import { notify, openDialog, report, shell, useRepoTab, useShell, useSnapshot, useTab } from '@/state/store'
 import type { ChangesLayout, DiffSide, FileRow } from '../../../../shared/types'
 import { Composer } from '@/features/commit/Composer'
+import { SequenceComposer } from '../commit/SequenceComposer'
 import { MergeComposer } from '@/features/commit/MergeComposer'
 import { STATUS_LABEL, StatusBadge, rowCode } from './StatusBadge'
 
@@ -26,6 +27,7 @@ const direction = (side: DiffSide): 'stage' | 'unstage' => (side === 'worktree' 
 export function ChangesPanel() {
   const snapshot = useSnapshot()
   const pending = pendingOf(snapshot.operation)
+  const sequence = sequenceOf(snapshot.operation)
   const [filter, setFilter] = useKept('changes:filter', '')
   const [filtering, setFiltering] = useKept('changes:filtering', false)
   const all = useMemo(() => ({ worktree: unstagedRows(snapshot), index: stagedRows(snapshot) }), [snapshot])
@@ -46,7 +48,7 @@ export function ChangesPanel() {
         </div>
       )}
       <Lists worktree={shown.worktree} index={shown.index} totals={{ worktree: all.worktree.length, index: all.index.length }} onFilter={() => setFiltering((f) => !f)} filtering={filtering} />
-      {pending ? <MergeComposer key={pending} kind={pending} staged={all.index.length} /> : <Composer staged={all.index} hiddenStaged={hiddenStaged} />}
+      {pending ? <MergeComposer key={pending} kind={pending} staged={all.index.length} /> : sequence ? <SequenceComposer key={sequence} kind={sequence} /> : <Composer staged={all.index} hiddenStaged={hiddenStaged} />}
     </div>
   )
 }

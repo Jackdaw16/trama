@@ -25,7 +25,7 @@ export interface Notice {
   action?: { label: string; run: () => void }
   sticky: boolean
 }
-export type TransportKind = 'fetch' | 'pull' | 'push' | 'verify' | 'clone' | 'pr'
+export type TransportKind = 'fetch' | 'pull' | 'push' | 'verify' | 'clone' | 'pr' | 'tag' | 'check' | 'integrity'
 export interface Transport { id: string; kind: TransportKind; phase: string; percent: number | null }
 
 /** `back`: diálogo al que se vuelve, se confirme o no. */
@@ -54,6 +54,11 @@ export type TabDialog =
   | { kind: 'revert'; oid: string }
   /** `pick`: la rama desde la que se ha pedido. */
   | { kind: 'clean'; pick?: string }
+  /** `branch`: la referencia completa de la rama local. */
+  | { kind: 'tracking'; branch: string } | { kind: 'rename'; branch: string }
+  | { kind: 'new-tag'; oid: string; label: string } | { kind: 'tags'; pick?: string }
+  | { kind: 'sequence'; action: 'skip' | 'abort' }
+  | { kind: 'health' } | { kind: 'moves' }
   | { kind: 'task-space' }
   /** Sin tarea, una nueva. */
   | { kind: 'task-edit'; key: string | null }
@@ -283,11 +288,13 @@ export function dismiss(tab: RepoTab | null, id: number): void {
   if (tab) tab.set((s) => ({ notices: without(s.notices) }))
   else useShell.setState((s) => ({ notices: without(s.notices) }))
 }
+/** Lo que el diagnóstico sabe explicar mejor que un aviso. */
+const EXPLAINED = new Set(['BROKEN_REF', 'REF_CONFLICT', 'INDEX_LOCKED', 'OBJECTS_MISSING', 'NETWORK', 'AUTH_FAILED', 'FORBIDDEN', 'HOST_KEY', 'REPO_NOT_FOUND'])
 export function report(tab: RepoTab | null, error: unknown): ErrorInfo {
   const info = toInfo(error)
   if (info.code === 'CANCELLED') return info
   if (info.code === 'STALE_STATE') notify(tab, { tone: 'warn', title: info.message })
-  else notify(tab, { tone: 'error', title: info.message, ...(info.detail ? { detail: info.detail } : {}) })
+  else notify(tab, { tone: 'error', title: info.message, ...(info.detail ? { detail: info.detail } : {}), ...(tab && EXPLAINED.has(info.code) ? { action: { label: 'Ver diagnóstico', run: () => openDialog(tab, { kind: 'health' }) } } : {}) })
   return info
 }
 
