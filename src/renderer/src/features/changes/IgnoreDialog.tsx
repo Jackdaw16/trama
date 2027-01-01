@@ -23,13 +23,14 @@ export function IgnoreDialog({ files, context }: { files: { id: string; path: st
   const [error, setError] = useState<ErrorInfo | null>(null)
   const [attempt, setAttempt] = useState(0)
   const token = useRef(0)
-  // Las reglas que se están viendo tienen que ser las del plan que se confirma.
-  const current = plan !== null && (rules === null || plan.rules.join('\n') === rules.split(/\r?\n/).filter((l) => l.trim() !== '').join('\n'))
+  const [of, setOf] = useState<IgnoreScope | null>(null)
+  // Las reglas que se están viendo, y el alcance elegido, tienen que ser los del plan que se confirma.
+  const current = plan !== null && (rules === null ? of === scope : plan.rules.join('\n') === rules.split(/\r?\n/).filter((l) => l.trim() !== '').join('\n'))
   useEffect(() => {
     const mine = ++token.current
     const timer = setTimeout(() => {
       call('planIgnore', { ...context, generation: tab.state.snapshot.generation }, files.map((f) => f.id), rules === null ? { scope: scope ?? 'file' } : { rules })
-        .then((p) => { if (token.current === mine) { setPlan(p); setError(null) } }, (e: unknown) => { if (token.current === mine) setError(toInfo(e)) })
+        .then((p) => { if (token.current === mine) { setPlan(p); setOf(rules === null ? scope : null); setError(null) } }, (e: unknown) => { if (token.current === mine) setError(toInfo(e)) })
     }, rules === null ? 0 : 220)
     return () => clearTimeout(timer)
   }, [tab, files, context, scope, rules, attempt])

@@ -39,7 +39,7 @@ export function CopyDialog({ oids }: { oids: string[] }) {
   const fresh = target === NEW || !branches.some((b) => b.ref === target)
   const to = useMemo<CopyTarget>(() => (fresh ? { kind: 'new', name: name.trim(), start: move || start === '' ? last : start } : { kind: 'branch', ref: target }), [fresh, name, start, last, target, move])
   // El nombre no cambia nada de lo que se calcula: no se vuelve a mirar en cada tecla, solo al confirmar.
-  const { plan, error, stale, finish } = useReview<CopyPlan>(() => call('planCopy', tab.context, order, to, move), [order.join(), fresh ? `n:${to.kind === 'new' ? to.start : ''}` : target, move], COPYING)
+  const { plan: ready, shown: plan, error, stale, finish } = useReview<CopyPlan>(() => call('planCopy', tab.context, order, to, move), [order.join(), fresh ? `n:${to.kind === 'new' ? to.start : ''}` : target, move], COPYING)
   const slow = useDelayed(!plan && !error, 250)
   const conflicts = plan?.commits.filter((c) => c.status === 'conflict') ?? []
   const where = fresh ? name.trim() || 'la rama nueva' : target.slice(11)
@@ -48,10 +48,10 @@ export function CopyDialog({ oids }: { oids: string[] }) {
   const wrong = error && fresh && (error.code === 'INVALID_REF_NAME' || error.code === 'REF_EXISTS') ? error.message : null
   const shift = (at: number, by: 1 | -1): void => setOrder((list) => { const next = [...list]; const [c] = next.splice(at, 1); next.splice(at + by, 0, c!); return next })
   const submit = async (): Promise<void> => {
-    if (!plan || nameless || busy) return
+    if (!ready || nameless || busy) return
     // El plan se hizo sin el nombre definitivo: se pide otra vez con él justo antes de confirmar.
     try {
-      const final = fresh ? await call('planCopy', tab.context, order, to, move) : plan
+      const final = fresh ? await call('planCopy', tab.context, order, to, move) : ready
       if (final.planId) finish(await confirmCopy(tab, final, note))
       else finish({ stale: 'Algo ha cambiado. Revísalo otra vez.' })
     } catch (e) { finish({ error: toInfo(e) }) }
@@ -62,7 +62,7 @@ export function CopyDialog({ oids }: { oids: string[] }) {
       footer={<>
         <p className="mr-auto min-w-0 truncate text-[12px] text-fg-3">{nameless ? 'Escribe el nombre de la rama nueva.' : plan && plan.stops.length > 0 ? 'Arregla antes lo que se indica.' : `Al acabar estarás en ${where}. No se publica nada.`}</p>
         <Button disabled={running} onClick={() => closeDialog(tab)}>Cancelar</Button>
-        <Button variant="primary" disabled={!plan || plan.stops.length > 0 || nameless || busy !== null} loading={running} onClick={() => void submit()}><span className="max-w-80 truncate">{move ? 'Mover' : plan?.same ? 'Crear' : conflicts.length > 0 ? 'Empezar a copiar' : 'Copiar'}{plan?.same && !move ? ` ${where}` : ` a ${where}`}</span></Button>
+        <Button variant="primary" disabled={!ready || ready.stops.length > 0 || nameless || busy !== null} loading={running} onClick={() => void submit()}><span className="max-w-80 truncate">{move ? 'Mover' : plan?.same ? 'Crear' : conflicts.length > 0 ? 'Empezar a copiar' : 'Copiar'}{plan?.same && !move ? ` ${where}` : ` a ${where}`}</span></Button>
       </>}>
       <div className="grid h-full min-h-0 grid-cols-[minmax(310px,2fr)_minmax(0,3fr)] gap-5">
         <div className="min-h-0 overflow-y-auto pr-1 pb-1">

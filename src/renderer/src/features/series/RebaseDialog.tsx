@@ -71,10 +71,7 @@ function Editor({ dialog, series, onto, onOnto }: { dialog: Dialogue; series: Se
   const turn = useRef(0)
   const request = JSON.stringify(layout.steps)
   // Al escribir un mensaje no se recalcula en cada letra.
-  const { plan, error, stale, finish } = useReview<RebasePlan>(async () => { const mine = ++turn.current; await new Promise((r) => setTimeout(r, 220)); return mine === turn.current ? call('planRebase', tab.context, onto === HERE ? null : onto, layout.steps) : new Promise<never>(() => undefined) }, [request, onto], REBASING)
-  const [settled, setSettled] = useState<{ key: string; plan: RebasePlan } | null>(null)
-  if (plan && settled?.plan !== plan) setSettled({ key: request, plan })
-  const fresh = settled?.key === request ? settled.plan : null
+  const { plan: fresh, error, stale, finish } = useReview<RebasePlan>(async () => { const mine = ++turn.current; await new Promise((r) => setTimeout(r, 220)); return mine === turn.current ? call('planRebase', tab.context, onto === HERE ? null : onto, layout.steps) : new Promise<never>(() => undefined) }, [request, onto], REBASING)
   const waiting = useDelayed(!fresh && !error, 400)
   const at = layout.steps.findIndex((s) => s.oid === chosen)
   const step = layout.steps[at] ?? layout.steps.at(-1)

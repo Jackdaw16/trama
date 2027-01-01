@@ -28,10 +28,13 @@ export function CleanDialog({ pick }: { pick?: string | undefined }) {
   // La que se había elegido puede haber desaparecido desde entonces.
   const known = useMemo(() => new Set([...branches, ...remoteBranches].map((b) => b.ref)), [branches, remoteBranches])
   const against = reference !== null && known.has(reference) ? reference : null
+  /** Con qué referencia se hizo lo que hay en pantalla. Si no es la elegida, no se puede confirmar. */
+  const [of, setOf] = useState<string | null>(null)
+  const late = plan !== null && of !== against
   useEffect(() => {
     if (tab.state.busy === CLEANING) return
     let live = true
-    call('planClean', tab.context, against).then((next) => { if (live) { setPlan(next); setError(null) } }, (e: unknown) => { const info = toInfo(e); if (live && info.code !== 'CANCELLED') setError(info) })
+    call('planClean', tab.context, against).then((next) => { if (live) { setPlan(next); setOf(against); setError(null) } }, (e: unknown) => { const info = toInfo(e); if (live && info.code !== 'CANCELLED') setError(info) })
     return () => { live = false }
   }, [tab, against, generation, attempt])
   const slow = useDelayed(!plan && !error, 250)
@@ -48,7 +51,7 @@ export function CleanDialog({ pick }: { pick?: string | undefined }) {
   const label = plan?.reference?.label ?? ''
   const toggle = (ref: string): void => setPicked((s) => { const next = new Set(s); if (!next.delete(ref)) next.add(ref); return next })
   const submit = async (): Promise<void> => {
-    if (!plan?.planId || chosen.length === 0 || busy) return
+    if (!plan?.planId || late || chosen.length === 0 || busy) return
     setError(null); setStale(null)
     const result = await confirmClean(tab, plan, chosen)
     if (!result || result === 'done') return
@@ -62,7 +65,7 @@ export function CleanDialog({ pick }: { pick?: string | undefined }) {
         {free.length > 1 && <Button variant="ghost" disabled={running} onClick={() => setPicked((s) => { const next = new Set(s); for (const b of free) if (whole) next.delete(b.ref); else next.add(b.ref); return next })}>{whole ? 'No elegir ninguna' : `Elegir las ${free.length}`}</Button>}
         <span className="flex-1" />
         <Button disabled={running} onClick={close}>Cancelar</Button>
-        <Button variant="danger" disabled={!plan?.planId || chosen.length === 0 || busy !== null} loading={running} onClick={() => void submit()}>{chosen.length > 0 ? `Borrar ${plural(chosen.length, 'rama local', 'ramas locales')}` : 'Borrar'}</Button>
+        <Button variant="danger" disabled={!plan?.planId || late || chosen.length === 0 || busy !== null} loading={running} onClick={() => void submit()}>{chosen.length > 0 ? `Borrar ${plural(chosen.length, 'rama local', 'ramas locales')}` : 'Borrar'}</Button>
       </>}>
       {slow && <p role="status" className="flex items-center gap-2 text-fg-2"><ThreadProgress percent={null} /> Mirando las ramas…</p>}
       {error && <Failure error={error} />}
@@ -70,7 +73,7 @@ export function CleanDialog({ pick }: { pick?: string | undefined }) {
       {plan?.stop && <Warn>{plan.stop}</Warn>}
       {plan?.reference && <>
         <label className="flex flex-wrap items-center gap-2">Que ya estén enteras en
-          <Select value={plan.reference.ref} disabled={running} onChange={(e) => setReference(e.target.value)} className="max-w-80">
+          <Select value={against ?? plan.reference.ref} disabled={running} onChange={(e) => setReference(e.target.value)} className="max-w-80">
             <optgroup label="Ramas">{branches.map((b) => <option key={b.ref} value={b.ref}>{b.name}</option>)}</optgroup>
             {remoteBranches.length > 0 && <optgroup label="Remotas, según el último Fetch">{remoteBranches.map((b) => <option key={b.ref} value={b.ref}>{b.remote}/{b.name}</option>)}</optgroup>}
           </Select>

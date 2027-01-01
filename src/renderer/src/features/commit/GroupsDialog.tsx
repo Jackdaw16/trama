@@ -57,7 +57,7 @@ export function GroupsDialog() {
       <ol aria-label="Grupos" className="mt-2 space-y-2">{list?.map((g) => (
         <li key={g.paths.join('\n')} className="rounded-md border px-3 py-2"><div className="flex items-start gap-3"><div className="min-w-0 flex-1"><p className="truncate font-medium" title={g.title}>{g.title}</p><p className="text-[12px] text-pretty text-fg-3">{g.why.length > 0 ? g.why.join(' ') : g.paths.length === 1 ? 'No se ve qué lo une a los demás.' : ''}</p></div>
           {(list.length > 1 || from === 'all') && <Button size="sm" disabled={busy || blocked !== null} title={blocked ?? undefined} onClick={() => void prepare(tab, g)}>Preparar solo este</Button>}</div>
-          <ul className="code mt-1 max-h-28 overflow-y-auto text-[12px] text-fg-2">{g.paths.map((p) => <li key={p} className="truncate" title={p}>{visibleName(p)}</li>)}</ul></li>
+          <ul tabIndex={0} className="code mt-1 max-h-28 overflow-y-auto text-[12px] text-fg-2">{g.paths.map((p) => <li key={p} className="truncate" title={p}>{visibleName(p)}</li>)}</ul></li>
       ))}</ol>
     </Dialog>
   )

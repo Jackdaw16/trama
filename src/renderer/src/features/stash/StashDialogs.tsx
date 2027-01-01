@@ -91,7 +91,7 @@ export function StashViewDialog({ oid }: { oid: string }) {
   const busy = useTab((s) => s.busy !== null)
   const [use, setUse] = useKept<StashUse | null>(`dialog:stash-view:use:${oid}`, null)
   const [off, setOff] = useKept<ReadonlySet<string>>(`dialog:stash-view:off:${oid}`, () => new Set())
-  const { plan, error, stale, finish } = useReview<StashView>(() => call('viewStash', tab.context, oid, use), [oid, use], 'Recuperando')
+  const { plan: ready, shown: plan, error, stale, finish } = useReview<StashView>(() => call('viewStash', tab.context, oid, use), [oid, use], 'Recuperando')
   const entry = snapshot.stashes.find((s) => s.oid === oid)
   const title = stashTitle(entry?.title ?? '')
   const files = plan?.files ?? []
@@ -113,14 +113,14 @@ export function StashViewDialog({ oid }: { oid: string }) {
         <span className="flex-1" />
         <Button onClick={() => closeDialog(tab)}>Cerrar</Button>
         {exact && <Button variant={off.size === 0 ? 'primary' : 'secondary'} disabled={busy} loading={busy} onClick={() => void whole()}>Aplicar</Button>}
-        {(!exact || off.size > 0) && <Button variant="primary" disabled={!plan?.planId || chosen.length === 0 || busy} loading={busy} onClick={() => void applyStashFiles(tab, plan!.planId!, chosen.map((f) => f.path)).then(finish)}>{chosen.length > 0 ? `Traer ${plural(chosen.length, 'archivo', 'archivos')}` : 'Traer'}</Button>}
+        {(!exact || off.size > 0) && <Button variant="primary" disabled={!ready?.planId || chosen.length === 0 || busy} loading={busy} onClick={() => void applyStashFiles(tab, ready!.planId!, chosen.map((f) => f.path)).then(finish)}>{chosen.length > 0 ? `Traer ${plural(chosen.length, 'archivo', 'archivos')}` : 'Traer'}</Button>}
       </>}>
       <div className="grid h-full min-h-0 grid-cols-[minmax(260px,2fr)_minmax(0,3fr)] gap-5">
         <div className="min-h-0 overflow-y-auto pr-1">
           <p className="text-pretty text-fg-2">{exact && off.size === 0 ? 'Recupera por separado lo que estaba preparado y lo que solo estaba en disco. La entrada no se borra.' : 'Trae al disco los archivos marcados, mezclados con lo que haya ahora y sin preparar nada. La entrada no se borra.'}</p>
           {plan?.split && !(exact && off.size === 0) && <div role="radiogroup" aria-label="Qué se recupera" className="mt-3 space-y-1.5">
-            <Choice<StashUse> value="all" checked={plan.use === 'all'} onChange={setUse} title="Todo lo que se apartó" note="Lo que estaba preparado y lo que no." />
-            <Choice<StashUse> value="disk" checked={plan.use === 'disk'} onChange={setUse} title="Solo lo que no estaba preparado" note="Lo que estaba preparado entonces se deja fuera." /></div>}
+            <Choice<StashUse> value="all" checked={(use ?? plan.use) === 'all'} onChange={setUse} title="Todo lo que se apartó" note="Lo que estaba preparado y lo que no." />
+            <Choice<StashUse> value="disk" checked={(use ?? plan.use) === 'disk'} onChange={setUse} title="Solo lo que no estaba preparado" note="Lo que estaba preparado entonces se deja fuera." /></div>}
           {plan && <><h3 className="mt-3.5 mb-1 font-medium">{plural(files.length, 'archivo', 'archivos')}</h3>
             <ul aria-label="Archivos del stash" className="rounded-md border bg-base py-1">{files.map((f) => <li key={f.path} className="flex items-start gap-2.5 px-2.5 py-0.5"><Checkbox label={f.path} className="mt-0.5" checked={f.problem === null && !off.has(f.path)} disabled={f.problem !== null || busy} onChange={() => setOff((s) => { const next = new Set(s); if (!next.delete(f.path)) next.add(f.path); return next })} /><span className="min-w-0 flex-1"><span className={cn('code block truncate', f.problem && 'text-fg-3')} title={f.path}>{visibleName(f.path)}</span>{(f.problem || f.fresh) && <span className={cn('block text-[12px] text-pretty', f.problem ? 'text-warn' : 'text-fg-3')}>{f.problem ?? 'Archivo nuevo'}</span>}</span></li>)}{files.length === 0 && <li className="px-2.5 text-fg-3">No lleva cambios en esta parte.</li>}</ul></>}
           {clash.length > 0 && <p className="mt-2 text-[12px] text-pretty text-fg-3">Lo que choca se queda en el stash. Ábrelo en una rama para tenerlo como estaba, o confirma antes lo que tienes ahora.</p>}

@@ -82,11 +82,30 @@ export class TramaApp {
   async log(): Promise<void> { await this.page.keyboard.press('Control+k'); await this.page.keyboard.type('registro de git'); await this.page.keyboard.press('Enter'); await this.page.getByRole('dialog', { name: 'Registro de Git' }).waitFor() }
   /** Accesibilidad WCAG 2.1 AA de lo que se ve ahora mismo. */
   async axe(where: string, { menu = false } = {}): Promise<void> {
+    // Lo que está apareciendo es medio transparente: se mediría un contraste que nadie llega a ver. Se espera a que acabe, tarde lo que tarde.
+    await this.page.evaluate(() => Promise.all(document.getAnimations().filter((a) => Number.isFinite(Number(a.effect?.getComputedTiming().endTime))).map((a) => a.finished.catch(() => undefined))).then(() => undefined))
     // Con un menú abierto lo demás está oculto y no recibe el foco: Tab no sale del menú. La regla no puede saberlo.
     const { violations } = await new AxeBuilder({ page: this.page }).setLegacyMode(true).disableRules(menu ? ['aria-hidden-focus'] : []).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
     expect.soft(violations.map((v) => `${where}: ${v.id} → ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}`)).toEqual([])
   }
+  /**
+   * Retiene las respuestas a una petición hasta que se llama a lo que devuelve. Con un Git lento, o en un equipo ocupado, hay un
+   * rato entre elegir algo y saber qué haría: así se ve qué deja hacer la interfaz en ese rato, sin depender de la suerte.
+   */
+  async hold(method: string): Promise<() => Promise<void>> {
+    await this.app.evaluate(({ ipcMain }, name) => {
+      type Handler = (...args: unknown[]) => unknown
+      const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers
+      const key = [...handlers.keys()].find((k) => k.endsWith(name))!
+      const own = handlers.get(key)!
+      const gate = new Promise<void>((open) => { (globalThis as unknown as { __soltar: () => void }).__soltar = () => { handlers.set(key, own); open() } })
+      handlers.set(key, async (...args) => { await gate; return own(...args) })
+    }, method)
+    return () => this.app.evaluate(() => { (globalThis as unknown as { __soltar: () => void }).__soltar() })
+  }
   async close(): Promise<void> {
+    // Una prueba que se salta antes de abrir la aplicación no tiene nada que cerrar.
+    if (!this.app) return
     if (test.info().errors.length > 0) await this.page?.evaluate(() => [`ahora: ${document.activeElement?.outerHTML.slice(0, 160) ?? 'nada'}`, ...(window as unknown as { __foco: string[] }).__foco]).then((lines) => { process.stdout.write(`Foco al fallar «${test.info().title}»:\n  ${lines.join('\n  ')}\n`) }, () => undefined)
     await this.app.evaluate(({ app }) => { app.exit(0) }).catch(() => undefined)
     await this.app.close().catch(() => undefined)

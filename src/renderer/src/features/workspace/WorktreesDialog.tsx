@@ -110,13 +110,13 @@ export function RemoveWorktreeDialog({ path }: { path: string }) {
   const tab = useRepoTab()
   const busy = useTab((s) => s.busy !== null)
   const [attempt, setAttempt] = useState(0)
-  const { plan, error, stale, finish } = useReview<WorktreeRemoval>(() => call('planWorktreeRemoval', tab.context, path), [path, attempt], 'Retirando la carpeta')
+  const { plan: ready, shown: plan, error, stale, finish } = useReview<WorktreeRemoval>(() => call('planWorktreeRemoval', tab.context, path), [path, attempt], 'Retirando la carpeta')
   const back = (): void => openDialog(tab, { kind: 'worktrees' })
   const name = path.split(/[\\/]/).at(-1)!
   const twin = tabAt(path)
   return (
     <Dialog open onOpenChange={(o) => { if (!o) back() }} title={plan?.missing ? `¿Olvidar la carpeta ${visibleName(name)}?` : `¿Retirar la carpeta ${visibleName(name)}?`} description={plan?.stop ? undefined : plan?.missing ? 'Ya no está en el disco. Git dejará de contar con ella y su rama quedará libre.' : 'Se borra la carpeta del disco. Los commits y las ramas no se tocan.'}
-      footer={<><Button onClick={back}>Volver</Button>{plan?.stop && twin && twin !== tab && <Button onClick={() => { dropTab(twin); setAttempt((n) => n + 1) }}>Cerrar su pestaña</Button>}<Button variant="danger" disabled={!plan?.planId || busy} loading={busy} onClick={() => void removeWorktree(tab, plan!).then(finish)}>{plan?.missing ? 'Olvidar' : 'Retirar carpeta'}</Button></>}>
+      footer={<><Button onClick={back}>Volver</Button>{plan?.stop && twin && twin !== tab && <Button onClick={() => { dropTab(twin); setAttempt((n) => n + 1) }}>Cerrar su pestaña</Button>}<Button variant="danger" disabled={!ready?.planId || busy} loading={busy} onClick={() => void removeWorktree(tab, ready!).then(finish)}>{plan?.missing ? 'Olvidar' : 'Retirar carpeta'}</Button></>}>
       <p className="code selectable rounded-md border bg-base px-3 py-2 break-all">{path}</p>
       {plan?.stop && <Warn>{plan.stop}</Warn>}
       {plan && !plan.stop && <>
