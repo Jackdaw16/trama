@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright'
-import { _electron, expect, type ElectronApplication, type Page } from '@playwright/test'
+import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -43,6 +43,12 @@ export class TramaApp {
     this.page = await this.app.firstWindow()
     this.page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') this.console.push(`${m.type()}: ${m.text()}`) })
     this.page.on('pageerror', (e) => this.console.push(`pageerror: ${e.message}`))
+    // Quién ha tenido el foco: si una prueba falla por eso, el registro lo cuenta sin tener que repetirla.
+    await this.page.evaluate(() => {
+      const seen: string[] = []; (window as unknown as { __foco: string[] }).__foco = seen
+      const name = (t: EventTarget | null): string => (t instanceof Element ? `${t.tagName.toLowerCase()}[${t.getAttribute('role') ?? ''}] ${(t.getAttribute('aria-label') ?? t.textContent ?? '').slice(0, 50)}` : 'ventana')
+      for (const type of ['focusin', 'focusout', 'blur', 'focus'] as const) window.addEventListener(type, (e) => { if (type.startsWith('focus') && type.length > 5 ? true : e.target === window) { seen.push(`${Math.round(performance.now())} ${type} ${name(e.target)}`); if (seen.length > 40) seen.shift() } }, true)
+    })
     await this.resize(size)
     await this.page.waitForSelector('main')
     return this.page
@@ -81,6 +87,7 @@ export class TramaApp {
     expect.soft(violations.map((v) => `${where}: ${v.id} → ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}`)).toEqual([])
   }
   async close(): Promise<void> {
+    if (test.info().errors.length > 0) await this.page?.evaluate(() => [`ahora: ${document.activeElement?.outerHTML.slice(0, 160) ?? 'nada'}`, ...(window as unknown as { __foco: string[] }).__foco]).then((lines) => { process.stdout.write(`Foco al fallar «${test.info().title}»:\n  ${lines.join('\n  ')}\n`) }, () => undefined)
     await this.app.evaluate(({ app }) => { app.exit(0) }).catch(() => undefined)
     await this.app.close().catch(() => undefined)
   }
