@@ -2,7 +2,7 @@
 
 Lo acordado para después de 1.2, punto por punto. Los números de versión agrupan; no obligan. Con 2.0.0-rc.1 están todos hechos.
 
-**Verificado**: hecho, con interfaz y con pruebas. Estado al 01-01-2027. Las pruebas de 1.3 (A1 a A5) han pasado en Windows, macOS y Linux. **Las de todo lo demás, solo en Linux**: los otros dos sistemas se comprueban cuando se lance la CI de esa entrega. Qué se ha comprobado y cómo está en [VALIDATION.md](../VALIDATION.md).
+**Verificado**: hecho, con interfaz y con pruebas. Estado al 01-01-2027. Las pruebas de 1.3 (A1 a A5) han pasado en Windows, macOS y Linux. **Las de todo lo demás han pasado en Linux**; en Windows y macOS, la primera ejecución encontró fallos ya corregidos, y falta repetirla. Qué se ha comprobado y cómo está en [VALIDATION.md](../VALIDATION.md).
 
 ## 1.3 · Commits y ramas
 

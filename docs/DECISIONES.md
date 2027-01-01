@@ -548,6 +548,16 @@ Fusionar, revertir, llevar commits, ordenar, deshacer y corregir contestan a las
 - **Separar cambios es cosa de reglas.** El modelo solo escribe después el mensaje de cada grupo, como siempre.
 - **Lee más cosas que antes, pero solo si se piden:** el error que se quiere entender, los asuntos de los commits de unos días o un tramo en conflicto. Los mismos filtros de credenciales valen para todo.
 
+## Lo que encontraron Windows y macOS
+
+La [primera ejecución](https://github.com/Jackdaw16/trama/actions/runs/53193193270) en los tres sistemas falló en los dos que no se habían probado. Tres fallos eran de Trama:
+
+- **Se podía confirmar lo que ya no estaba elegido.** Al cambiar de opción en un diálogo, el botón seguía valiendo para la anterior hasta que llegaba la revisión nueva. En Windows, donde Git tarda más, un clic en ese rato ponía a seguir a `origin/main` cuando en pantalla decía otra rama. Pasaba en seguimiento, limpiar ramas, llevar commits, ordenarlos, traer un stash, carpetas en el disco y `.gitignore`. Ahora una revisión solo se puede confirmar si es la de lo que está elegido. Las pruebas retienen la respuesta a propósito, sin depender de lo rápido que sea el equipo.
+- **Una carpeta borrada a mano dejaba de reconocerse en Windows.** Git escribe la ruta con `/`, y de una carpeta que ya no está no se puede preguntar la forma buena. Se pregunta por la que la contenía.
+- **La orden que ejecuta la búsqueda no se podía recorrer con el teclado** según axe, cuando la ruta es tan larga que hace falta desplazarse.
+
+Los otros eran de las pruebas. Una medía la memoria libre de macOS, que siempre es poca. Otra intentaba cerrar una aplicación que no había llegado a abrir. Y el contraste se midió con un diálogo a medio aparecer: terminado, el peor caso es 4,57 y se exige 4,5. Ahora se espera a que acaben las animaciones, que es una señal y no un tiempo.
+
 ## Lo que queda abierto
 
 - El modelo de verdad no se ha evaluado con estas peticiones. Los casos están en `tests/modelo/evaluar.test.ts`; falta ejecutarlos y apuntar el resultado en [IA-LOCAL.md](IA-LOCAL.md).

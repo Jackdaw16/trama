@@ -1,8 +1,8 @@
 # Validación
 
-Versión **2.0.0-rc.1**, 01-01-2027. Es una candidata para probarla a mano antes de firmarla: añade a 1.3.0-rc.1 todo lo que quedaba de la guía de Git avanzado. **Esta versión no se ha usado todavía en un equipo real ni ha pasado por Windows ni macOS, ningún paquete está firmado, y desde Trama no se ha creado ninguna pull request ni se ha leído o escrito ninguna tarea en GitHub ni en Azure.** Cómo probarla: [docs/PRUEBAS-MANUALES.md](docs/PRUEBAS-MANUALES.md).
+Versión **2.0.0-rc.1**, 01-01-2027. Es una candidata para probarla a mano antes de firmarla: añade a 1.3.0-rc.1 todo lo que quedaba de la guía de Git avanzado. **Esta versión no se ha usado todavía en un equipo real, su primera pasada por Windows y macOS encontró fallos que están corregidos pero sin repetir allí, ningún paquete está firmado, y desde Trama no se ha creado ninguna pull request ni se ha leído o escrito ninguna tarea en GitHub ni en Azure.** Cómo probarla: [docs/PRUEBAS-MANUALES.md](docs/PRUEBAS-MANUALES.md).
 
-Las cifras por sistema y las de la IA local son de **1.1.0-rc.1**, que pasó todas sus pruebas en Windows, macOS y Fedora, en máquinas de CI. Corregir, deshacer, revertir y limpiar ramas, de 1.3.0-rc.1, también han pasado en los tres sistemas ([ejecución](https://github.com/Jackdaw16/trama/actions/runs/53160406234), al segundo intento: en el primero falló en macOS una prueba de foco que no siempre falla, y cuya causa sigue sin conocerse). Lo de 2.0.0-rc.1 es del equipo de desarrollo, en Linux.
+Las cifras por sistema y las de la IA local son de **1.1.0-rc.1**, que pasó todas sus pruebas en Windows, macOS y Fedora, en máquinas de CI. Corregir, deshacer, revertir y limpiar ramas, de 1.3.0-rc.1, también han pasado en los tres sistemas ([ejecución](https://github.com/Jackdaw16/trama/actions/runs/53160406234), al segundo intento: en el primero falló en macOS una prueba de foco que no siempre falla, y cuya causa sigue sin conocerse). Lo de 2.0.0-rc.1 es del equipo de desarrollo, en Linux, salvo lo que se dice de su primera ejecución en la CI.
 
 Lo comprobado en rc.2 a rc.6 está en [docs/VALIDACION-ANTERIOR.md](docs/VALIDACION-ANTERIOR.md), y el rendimiento, en [docs/MEDICIONES.md](docs/MEDICIONES.md). Sus cifras no son del piloto.
 
@@ -32,7 +32,7 @@ Ubuntu 24.04, Node 24.24.0, Git 2.56.1, usuario sin privilegios y sandbox de Chr
 
 | Orden | Resultado |
 | --- | --- |
-| `npm run verify`, con 2.0.0-rc.1 | Tipos y lint sin errores, 96 unitarias, 651 de integración y 90 E2E. La prueba de humo falló al final porque su guion buscaba `main` por un nombre que ahora dice también que está protegida; corregido el guion, pasa tres veces de tres |
+| `npm run verify`, con 2.0.0-rc.1 | Tipos y lint sin errores, 96 unitarias, 652 de integración, 92 E2E y la prueba de humo. Con la carpeta temporal en una ruta tan larga como la de macOS, que es como salió uno de los fallos |
 | `npm run test:packaging` | 13 de 13 |
 | 18 operaciones de Tareas con Azure CLI 2.94.1 y la extensión 1.0.13 de verdad, con la red sustituida | Acepta los argumentos y pide la dirección y el cuerpo esperados. No dice qué contestaría Azure |
 | Ventana en Wayland, 12 arranques | 0 con el paquete recibido, 12 con el arreglo |
@@ -67,7 +67,7 @@ Con Git de verdad y repositorios temporales, en `uncommit.test.ts`, `revert.test
 
 ## Git avanzado, de A6 a H3
 
-Con Git de verdad, en repositorios temporales y remotos locales; la parte que escribe, también con `reftable` y SHA-256. **Solo en Linux.** Qué hace y qué no cada punto está en [docs/HOJA-DE-RUTA.md](docs/HOJA-DE-RUTA.md).
+Con Git de verdad, en repositorios temporales y remotos locales; la parte que escribe, también con `reftable` y SHA-256. Qué hace y qué no cada punto está en [docs/HOJA-DE-RUTA.md](docs/HOJA-DE-RUTA.md).
 
 | | Pruebas | Lo que más importaba comprobar |
 | --- | --- | --- |
@@ -79,6 +79,16 @@ Con Git de verdad, en repositorios temporales y remotos locales; la parte que es
 | F, ordenar commits | `rebase`, `series.spec` | Abortar devuelve la misma rama, también después de cerrar Trama. Dividir no cambia ningún archivo |
 | G, herramientas | `inside`, `inside.spec` | Una regresión conocida se encuentra sin mover la carpeta principal. Sin Git LFS todo lo demás sigue igual. Lo ignorado que Git borraría se enseña antes |
 | H, recuperar y contar | `operations`, `tell`, y sus E2E | Lo descartado vuelve tal cual, también tras `git gc`. Sin modelo se entiende un fallo, se ve la evidencia y se recupera lo anterior |
+
+**La primera ejecución en los tres sistemas** ([53193193270](https://github.com/Jackdaw16/trama/actions/runs/53193193270)), antes de corregir nada:
+
+| | Windows | macOS | Linux |
+| --- | --- | --- | --- |
+| Integración | 628 pasan, 22 omitidas, **1 falla** | 646 pasan, 2 omitidas, **3 fallan** | 651 pasan |
+| E2E | 88 pasan, **2 fallan** | 88 pasan, **2 fallan** | 90 pasan |
+| Paquete instalado y probado | Pasa | Pasa | Pasa |
+
+Qué eran y qué se ha cambiado está en [docs/DECISIONES.md](docs/DECISIONES.md#lo-que-encontraron-windows-y-macos). Se han reproducido en Linux antes de corregirlos: el de la ruta de Windows, con un enlace en lugar de barras, y los de la interfaz, reteniendo la respuesta, alargando la ruta o frenando la animación. El de la memoria de macOS, no. **Falta repetir la CI con los arreglos.**
 
 **Simulado en esta parte:** Maven y .NET, con guiones que contestan como los de verdad, salvo la salida de Maven sin red, que es real. El modelo local, con uno de mentira. Los servidores, con repositorios en el disco: un rechazo de GitHub o de Azure se reconoce por sus mensajes documentados, no por haberlos recibido. Git LFS es el de verdad.
 
