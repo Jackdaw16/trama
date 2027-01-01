@@ -236,6 +236,7 @@ function RefItem({ item, snapshot, onLocate }: { item: Item; snapshot: RepoSnaps
             {local && <ContextItem disabled={item.current || blocked !== null} onSelect={() => openDialog(tab, { kind: 'clean', pick: item.ref! })}>Borrar esta rama…</ContextItem>}
             {item.section === 'tags' && <ContextItem onSelect={() => openDialog(tab, { kind: 'tags', pick: item.name })}>Ver, publicar o eliminar…</ContextItem>}
             <ContextMore>
+              {(local || item.section === 'remotes') && !item.current && snapshot.head.kind === 'branch' && <ContextItem disabled={blocked !== null} onSelect={() => openDialog(tab, { kind: 'rebase', onto: item.ref!, label: title })}>Rehacer {snapshot.head.branch} encima…</ContextItem>}
               {item.elsewhere ? <ContextItem onSelect={() => void openBranchFolder(tab, item.ref!)}>Ir a la carpeta donde está abierta</ContextItem> : <ContextItem onSelect={() => openDialog(tab, { kind: 'worktree-new', start: local ? item.ref! : item.oid, label: local ? null : item.group ? `${item.group}/${item.name}` : item.name })}>Abrir en otra carpeta…</ContextItem>}
               {local && <ContextItem onSelect={() => openDialog(tab, { kind: 'guards', ...(item.guard ? {} : { name: item.name }) })}>{item.guard ? 'Por qué está protegida…' : 'Proteger esta rama…'}</ContextItem>}
               {item.section === 'remotes' && <ContextItem onSelect={() => openDialog(tab, { kind: 'remotes', ...(item.group ? { pick: item.group } : {}) })}>Gestionar el remoto…</ContextItem>}

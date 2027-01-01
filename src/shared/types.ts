@@ -520,6 +520,46 @@ export type SigningFormat = 'openpgp' | 'ssh' | 'x509'
 export interface IdentityChange { name: string; email: string; sign: boolean | null; format: SigningFormat; key: string | null }
 export interface IdentityProfile extends IdentityChange { id: string; label: string }
 
+// ── Ordenar commits ────────────────────────────────────────────────────────
+/** `fixes`: a cuál corrige, si su asunto lo dice (`fixup! …`). */
+export interface SeriesCommit { oid: string; author: string; time: number; message: string; fixes: string | null }
+export interface Series {
+  branch: string | null
+  head: string | null
+  /** El commit en el que se apoya el más antiguo. */
+  base: string | null
+  onto: { oid: string; label: string } | null
+  /** Del más antiguo al más reciente. */
+  commits: SeriesCommit[]
+  stop: string | null
+  /** Hay más detrás que no se ofrecen. */
+  clipped: boolean
+}
+/** Una parte de un commit dividido. `hunks: null`: el archivo entero. Lo que no se reparte queda en la última, que es el propio paso. */
+export interface RebasePart { message: string; files: { path: string; hunks: number[] | null }[] }
+/** `message: null`: el que ya tiene. `absorb`: los que se unen a él, en orden. */
+export interface RebaseStep { oid: string; message: string | null; absorb: string[]; parts: RebasePart[] }
+export interface RebaseStop { code: 'operation' | 'dirty' | 'private' | 'message' | 'submodule' | 'ignored'; text: string; files?: string[] }
+export interface RebasePlan {
+  planId: string | null
+  branch: string
+  head: string
+  onto: { oid: string; label: string } | null
+  /** Cómo quedaría la rama, del más antiguo al más reciente. `kept`: el mismo commit, sin rehacer. */
+  rows: { oid: string; subject: string; status: 'clean' | 'conflict' | 'empty' | 'unknown'; paths: string[]; kept: boolean }[]
+  rewritten: number
+  unchanged: boolean
+  /** Los archivos quedan exactamente como ahora: solo cambia la historia. */
+  same: boolean
+  files: CompareFiles | null
+  stops: RebaseStop[]
+  notes: string[]
+}
+export type RebaseOutcome =
+  | { status: 'done'; branch: string; previous: string; now: string; pointId: string; count: number }
+  /** `reason`: qué ha dicho Git, si no es un conflicto. */
+  | { status: 'stopped'; branch: string; previous: string; pointId: string; info: SequenceInfo; reason: string | null }
+
 // ── Seguimiento, nombres y tags ────────────────────────────────────────────
 export interface TrackingPlan {
   planId: string | null

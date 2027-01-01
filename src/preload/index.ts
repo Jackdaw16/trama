@@ -31,6 +31,7 @@ const api = {
   exportCommits: call('exportCommits'), exportChanges: call('exportChanges'), openPatch: call('openPatch'), readPatchDiff: call('readPatchDiff'), confirmPatch: call('confirmPatch'), planCopy: call('planCopy'), readCopyDiff: call('readCopyDiff'),
   setProtect: call('setProtect'), identity: call('identity'), applyIdentity: call('applyIdentity'), identityProfiles: call('identityProfiles'), saveIdentityProfile: call('saveIdentityProfile'), removeIdentityProfile: call('removeIdentityProfile'), remotes: call('remotes'), planRemote: call('planRemote'), confirmRemote: call('confirmRemote'),
   worktrees: call('worktrees'), worktreeHome: call('worktreeHome'), chooseWorktreeParent: call('chooseWorktreeParent'), createWorktree: call('createWorktree'), openWorktree: call('openWorktree'), revealWorktree: call('revealWorktree'), planWorktreeRemoval: call('planWorktreeRemoval'), confirmWorktreeRemoval: call('confirmWorktreeRemoval'),
+  readSeries: call('readSeries'), planRebase: call('planRebase'), readRebaseDiff: call('readRebaseDiff'), confirmRebase: call('confirmRebase'),
   trackedFiles: call('trackedFiles'), fileLog: call('fileLog'), blame: call('blame'), lineLog: call('lineLog'), planRestore: call('planRestore'), readRestoreDiff: call('readRestoreDiff'), confirmRestore: call('confirmRestore'),
   searchStart: call('searchStart'), searchNext: call('searchNext'), searchCancel: call('searchCancel'), compareSeries: call('compareSeries'),
   confirmCopy: call('confirmCopy'),

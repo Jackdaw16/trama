@@ -12,7 +12,7 @@ import { startCompare } from '@/state/compare'
 import { confirmMerge, openMerge } from '@/state/integrate'
 import { closeDialog, notify, openDialog, useRepoTab, useSnapshot, useTab, type End, type Route, type TabDialog } from '@/state/store'
 import type { ErrorInfo } from '../../../../shared/errors'
-import type { AbortPlan, CompareFiles, MergePlan, MergeStop, CopyStop, RevertStop } from '../../../../shared/types'
+import type { AbortPlan, CompareFiles, MergePlan, MergeStop, CopyStop, RebaseStop, RevertStop } from '../../../../shared/types'
 import { ThreadProgress } from '../workspace/ThreadProgress'
 
 export const Warn = ({ children }: { children: ReactNode }) => <div className="mt-2.5 flex gap-2 text-pretty text-warn"><TriangleAlert size={15} className="mt-0.5 shrink-0" aria-hidden /><div className="min-w-0 flex-1">{children}</div></div>
@@ -112,7 +112,7 @@ function Verdict({ plan }: { plan: MergePlan }) {
 }
 
 /** Un impedimento y, si se arregla desde aquí, cómo. `back`: la revisión a la que se vuelve después. */
-export function Stop({ stop, back }: { stop: MergeStop | RevertStop | CopyStop; back: TabDialog }) {
+export function Stop({ stop, back }: { stop: MergeStop | RevertStop | CopyStop | RebaseStop; back: TabDialog }) {
   const tab = useRepoTab()
   const { counts } = useSnapshot()
   const files = stop.files ?? []

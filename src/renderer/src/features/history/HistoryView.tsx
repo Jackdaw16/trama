@@ -189,7 +189,7 @@ export function HistoryView({ wide }: { wide: boolean }) {
         <div className="fade flex h-9 shrink-0 items-center gap-2 border-b bg-accent/8 px-3">
           <span role="status">{plural(picked.size, 'commit elegido', 'commits elegidos')}</span>
           <Button size="sm" variant="ghost" className="ml-auto" onClick={() => tab.history.setState({ picked: new Set() })}>Quitar selección</Button>
-          <Button size="sm" variant="ghost" onClick={() => void exportCommits(tab, pickedCommits(tab))}>Exportar parche…</Button>
+          <Button size="sm" variant="ghost" aria-disabled={snapshot.blocked !== null} onClick={() => { const oids = pickedCommits(tab); if (!snapshot.blocked) openDialog(tab, { kind: 'rebase', from: oids[0]!, join: oids }) }}>Unir en uno…</Button>
           <Button size="sm" variant="primary" aria-disabled={snapshot.blocked !== null} title={snapshot.blocked ?? undefined} onClick={() => { if (!snapshot.blocked) openDialog(tab, { kind: 'copy', oids: pickedCommits(tab) }) }}>Llevar a otra rama…</Button>
         </div>
       )}
@@ -295,6 +295,7 @@ const Row = memo(function Row({ tab, row, geometry, chips, top, position, total,
       <ContextContent>{picked > 1 ? <>
         <ContextLabel>{picked} commits elegidos</ContextLabel>
         <ContextItem disabled={blocked} onSelect={() => openDialog(tab, { kind: 'copy', oids: pickedCommits(tab) })}>Llevar a otra rama…</ContextItem>
+        <ContextItem disabled={blocked} onSelect={() => { const oids = pickedCommits(tab); openDialog(tab, { kind: 'rebase', from: oids[0]!, join: oids }) }}>Unir en uno…</ContextItem>
         <ContextItem onSelect={() => void exportCommits(tab, pickedCommits(tab))}>Exportar como parche…</ContextItem>
         <ContextSeparator />
         <ContextItem onSelect={() => void copyText(tab, pickedCommits(tab).join('\n'), 'OID')}>Copiar los OID</ContextItem>
@@ -306,6 +307,7 @@ const Row = memo(function Row({ tab, row, geometry, chips, top, position, total,
         <ContextItem disabled={blocked} onSelect={() => openDialog(tab, { kind: 'branch', start: row.oid, label: shortOid(row.oid) })}>Crear rama desde aquí…</ContextItem>
         <ContextItem disabled={blocked} onSelect={() => openDialog(tab, { kind: 'new-tag', oid: row.oid, label: shortOid(row.oid) })}>Crear tag aquí…</ContextItem>
         <ContextItem disabled={blocked} onSelect={() => openDialog(tab, { kind: 'copy', oids: [row.oid] })}>Llevar a otra rama…</ContextItem>
+        <ContextItem disabled={blocked} onSelect={() => openDialog(tab, { kind: 'rebase', from: row.oid })}>Ordenar, unir o dividir…</ContextItem>
         <ContextMore>
           <ContextItem onSelect={() => void exportCommits(tab, [row.oid])}>Exportar como parche…</ContextItem>
           <ContextItem onSelect={() => openDialog(tab, { kind: 'worktree-new', start: row.oid, label: `El commit ${shortOid(row.oid)}` })}>Abrir en otra carpeta…</ContextItem>

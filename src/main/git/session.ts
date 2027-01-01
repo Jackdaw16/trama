@@ -3,8 +3,8 @@ import { join } from 'node:path'
 import type {
   AbortOutcome, AbortPlan, AmendContent, AmendOutcome, AmendPlan, Blame, CleanOutcome, CleanPlan, CommitDetails, CommitOutcome, CompareFiles, Comparison, ConflictDoc, ConnectionCheck, Context, CopyOutcome,
   CopyPlan, CopyTarget, DiffDoc, FetchOutcome, FileKey, FileLog, FileOutcome, FileRow, HealthReport, HistoryPage, IdentityChange, IdentityReport, IgnoreOutcome, IgnorePlan, IgnoreRequest, IndexChange, Integrity, LineLog, LinePick, LineRange, MergeForecast,
-  MergeOutcome, MergePlan, MovesPage, PatchPlan, PatchScope, PendingInfo, PreflightReport, PullOutcome, PushCheck, PushOutcome, PushPlan, RecoveryPoint, RemoteAction, RemoteDetails, RemoteOutcome, RemotePlan, RemoteTag, RenameOutcome, RenamePlan,
-  RepoSnapshot, RestorePlan, RevertOutcome, RevertPlan, SearchQuery, SequenceInfo, SequenceOutcome, SequencePlan, SeriesDiff, StashPlan, StashScope, StashUse, StashView, TagAction, TagDetails, TagOutcome, TagPlan, TrackingOutcome,
+  MergeOutcome, MergePlan, MovesPage, PatchPlan, PatchScope, PendingInfo, PreflightReport, PullOutcome, PushCheck, PushOutcome, PushPlan, RebaseOutcome, RebasePlan, RebaseStep, RecoveryPoint, RemoteAction, RemoteDetails, RemoteOutcome, RemotePlan, RemoteTag, RenameOutcome, RenamePlan,
+  RepoSnapshot, RestorePlan, RevertOutcome, RevertPlan, SearchQuery, SequenceInfo, SequenceOutcome, SequencePlan, Series, SeriesDiff, StashPlan, StashScope, StashUse, StashView, TagAction, TagDetails, TagOutcome, TagPlan, TrackingOutcome,
   TrackingPlan, UncommitKeep, UncommitOutcome, UncommitPlan, WorktreeInfo, WorktreeRemoval, WorktreeStart
 } from '../../shared/types'
 import { amendDiff, planAmend, runAmend, type AmendRecord } from './amend'
@@ -26,6 +26,7 @@ import { setProtect } from './guards'
 import { applyIdentity, readIdentity } from './identity'
 import { listRemotes, planRemote, runRemote, type RemoteRecord } from './remote-admin'
 import { createWorktree, listWorktrees, mainFolder, planRemoval, runRemoval, type WorktreeRecord } from './worktrees'
+import { planRebase, readSeries, rebaseDiff, runRebase, type RebaseRecord } from './rebase'
 import { compareSeries } from './series'
 import { SEARCH_BUDGET, SEARCH_PAGE, searchArgs } from './search'
 import { blameFile, fileLog, findFunction, lineLog, trackedFiles } from './trace'
@@ -358,6 +359,27 @@ export class RepoSession {
     this.#traceAbort = new AbortController()
     return this.#traceAbort.signal
   }
+  // ── Ordenar commits ──────────────────────────────────────────────────────
+
+  readSeries(ctx: Context, onto: string | null, from: string | null): Promise<Series> {
+    return readSeries(this.runner, this.repo, this.#seen(ctx), { onto, from })
+  }
+  planRebase(ctx: Context, onto: string | null, steps: RebaseStep[]): Promise<RebasePlan> {
+    return this.#review(ctx, 'rebase', (state, id) => planRebase(this.runner, this.repo, state, { onto, steps }, [...this.#doubtful.values()], id, this.#nextPlan()))
+  }
+  readRebaseDiff(ctx: Context, path: string): Promise<DiffDoc> {
+    this.#seen(ctx)
+    const review = this.#reviews.get('rebase')
+    if (!review) throw new AppError('STALE_STATE', 'La revisión ha caducado. Mírala otra vez.')
+    return rebaseDiff(this.runner, this.repo, review.record as RebaseRecord, path, this.#nextDiff())
+  }
+  async confirmRebase(planId: string): Promise<RebaseOutcome> {
+    const record = this.#reviewed<RebaseRecord>('rebase', planId)
+    const outcome = await this.#exclusive(() => runRebase(this.runner, this.repo, this.journal, record))
+    this.#undo = null
+    return outcome
+  }
+
   // ── Espacio de trabajo ───────────────────────────────────────────────────
 
   async setProtect(ctx: Context, pattern: string, on: boolean): Promise<null> {

@@ -57,6 +57,8 @@ const remoteAction = z.discriminatedUnion('do', [
 ])
 const identityFields = { name: text(200), email: text(320), sign: z.boolean().nullable(), format: z.enum(['openpgp', 'ssh', 'x509']), key: text(1000).nullable() }
 const worktreeStart = z.discriminatedUnion('kind', [z.strictObject({ kind: z.literal('branch'), ref }), z.strictObject({ kind: z.literal('new'), name: text(250), start: end }), z.strictObject({ kind: z.literal('detached'), start: end })])
+const hunkList = z.array(z.number().int().nonnegative()).max(100_000)
+const rebaseSteps = z.array(z.strictObject({ oid, message: text(50_000).nullable(), absorb: z.array(oid).max(200), parts: z.array(z.strictObject({ message: text(50_000), files: z.array(z.strictObject({ path: z.string().min(1).max(32_768), hunks: hunkList.nullable() })).max(20_000) })).max(20) })).max(200)
 const line = z.number().int().min(1).max(10_000_000)
 
 export const requestSchemas = {
@@ -184,6 +186,10 @@ export const requestSchemas = {
   revealWorktree: z.tuple([context, path]),
   planWorktreeRemoval: z.tuple([context, path]),
   confirmWorktreeRemoval: z.tuple([id, id]),
+  readSeries: z.tuple([context, end.nullable(), oid.nullable()]),
+  planRebase: z.tuple([context, end.nullable(), rebaseSteps]),
+  readRebaseDiff: z.tuple([context, path]),
+  confirmRebase: z.tuple([id, id]),
   trackedFiles: z.tuple([context]),
   fileLog: z.tuple([context, oid, path, z.number().int().min(1).max(5000)]),
   blame: z.tuple([context, oid, path]),
@@ -367,6 +373,10 @@ export interface MethodResults {
   revealWorktree: null
   planWorktreeRemoval: T.WorktreeRemoval
   confirmWorktreeRemoval: { path: string; saved: string | null }
+  readSeries: T.Series
+  planRebase: T.RebasePlan
+  readRebaseDiff: T.DiffDoc
+  confirmRebase: T.RebaseOutcome
   trackedFiles: string[]
   fileLog: T.FileLog
   blame: T.Blame

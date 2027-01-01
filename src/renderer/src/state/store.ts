@@ -54,7 +54,8 @@ export type TabDialog =
   | { kind: 'worktrees' } | { kind: 'worktree-new'; start: string | null; label: string | null } | { kind: 'worktree-remove'; path: string }
   | { kind: 'remotes'; pick?: string } | { kind: 'guards'; name?: string } | { kind: 'identity' } | { kind: 'sync' }
   /** `onto`: dónde se vuelven a apoyar los commits. Sin él, donde ya están: solo se ordenan. `from`: el primero que se toca. */
-  | { kind: 'rebase'; onto?: string; label?: string; from?: string }
+  | { kind: 'rebase'; onto?: string; label?: string; from?: string; /** Se abre con estos ya unidos. */ join?: string[]; /** Se abre con las correcciones ya en su sitio. */ place?: boolean }
+  | { kind: 'fixup' }
   | { kind: 'series'; before: End; after: End }
   | { kind: 'apply-stash'; oid: string; title: string }
   | { kind: 'push'; publish?: Publish; back?: TabDialog }

@@ -12,6 +12,8 @@ import { RevertDialog } from '@/features/commit/RevertDialog'
 import { SequenceDialog } from '@/features/commit/SequenceComposer'
 import { UncommitDialog } from '@/features/commit/UncommitDialog'
 import { LinesDialog } from '@/features/diff/LinesDialog'
+import { FixupDialog } from '@/features/series/FixupDialog'
+import { RebaseDialog } from '@/features/series/RebaseDialog'
 import { SettingsDialog } from '@/features/settings/SettingsDialog'
 import { SaveStashDialog, StashBranchDialog, StashPartDialog, StashViewDialog } from '@/features/stash/StashDialogs'
 import { FileDialog, PickFileDialog } from '@/features/trace/FileDialog'
@@ -90,6 +92,8 @@ function TabDialogs() {
     case 'guards': return <GuardsDialog name={dialog.name} />
     case 'identity': return <IdentityDialog />
     case 'sync': return <SyncDialog />
+    case 'rebase': return <RebaseDialog dialog={dialog} />
+    case 'fixup': return <FixupDialog />
     case 'search': return <SearchDialog />
     case 'series': return <SeriesDialog before={dialog.before} after={dialog.after} />
     case 'copy': return <CopyDialog key={dialog.oids.join()} oids={dialog.oids} />
