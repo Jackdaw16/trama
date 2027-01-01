@@ -65,6 +65,7 @@ Node 24.15 o posterior de la rama 24 y Git 2.50 o posterior. En Linux sin pantal
 - `scripts/smoke-packaged.mjs`, `probar-ia.mjs` y `bench.ts` también pulsan controles de la interfaz y no entran en `verify`. Si cambias uno, búscalo allí.
 - En una E2E, tras una escritura y antes de la siguiente orden, `await t.idle()`: la lista cambia un instante antes de que la operación acabe, y lo que se pide en ese hueco no se hace.
 - `verify` deja en `out-e2e/` la compilación de pruebas y en `out/` la de producción, que es la que se empaqueta. Los `dist:*` la vuelven a hacer.
+- En Windows un nombre de archivo no puede llevar `< > : " | ? *`, y sin `reftable` una rama o un tag son archivos. Una prueba con nombres raros tiene que usar allí otro.
 - Di qué has ejecutado y dónde. «Debería funcionar en Windows» no es un resultado: la CI sí lo es, y un equipo real vale más que la CI.
 
 ## Dónde está cada cosa

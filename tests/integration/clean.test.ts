@@ -4,7 +4,7 @@ import type { GitRunner } from '../../src/main/git/exec'
 import { RECOVERY_SPACE } from '../../src/main/git/recovery'
 import type { RepoSession } from '../../src/main/git/session'
 import type { CleanPlan } from '../../src/shared/types'
-import { createSandbox, ctx, failure, type Sandbox } from '../fixtures/harness'
+import { createSandbox, ctx, failure, windows, type Sandbox } from '../fixtures/harness'
 
 /** Limpiar ramas: solo lo que ya está entero en otra, y nunca algo que alguien tenga entre manos. */
 let box: Sandbox
@@ -79,8 +79,9 @@ describe('limpiar ramas', () => {
     const d = repo(); box.put(d, 'd', 'choca\n'); box.commitAll(d, 'choca'); expect(box.tryGit(d, 'merge', 'con-trabajo').code).toBe(1); const p = await plan(await box.open(d)); expect(p.planId).toBeNull(); expect(p.stop).toContain('fusión en curso'); expect(view(p)['avanzada']).toBeNull()
     const e = box.init('vacio'); expect(await plan(await box.open(e))).toMatchObject({ planId: null, reference: null, branches: [] })
   })
-  it.each([['reftable', ['--ref-format=reftable']], ['sha256', ['--object-format=sha256']]])('también con %s y con nombres raros', async (_, flags) => {
-    const d = repo('f', flags); box.git(d, 'branch', 'a.b/ñ"c', 'main~1'); box.git(d, 'config', 'branch.a.b/ñ"c.remote', 'x'); const s = await box.open(d); const p = await plan(s); const names = p.branches.filter((b) => b.keep === null).map((b) => b.name); expect(names).toContain('a.b/ñ"c')
+  // Sin reftable cada rama es un archivo, y en Windows ninguno puede llevar comillas dobles: ni Git crea una rama así.
+  it.each([['reftable', ['--ref-format=reftable'], 'a.b/ñ"c'], ['sha256', ['--object-format=sha256'], windows ? "a.b/ñ'c" : 'a.b/ñ"c']])('también con %s y con nombres raros', async (_, flags, odd) => {
+    const d = repo('f', flags); box.git(d, 'branch', odd, 'main~1'); box.git(d, 'config', `branch.${odd}.remote`, 'x'); const s = await box.open(d); const p = await plan(s); const names = p.branches.filter((b) => b.keep === null).map((b) => b.name); expect(names).toContain(odd)
     await s.confirmClean(p.planId!, refs(...names)); expect(heads(d)).toEqual(['con-trabajo', 'main']); expect(box.tryGit(d, 'config', '--get-regexp', '^branch\\.').stdout).toBe(''); expect(points(d)).toHaveLength(names.length)
   })
 })

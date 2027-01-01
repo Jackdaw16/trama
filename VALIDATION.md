@@ -2,7 +2,7 @@
 
 Versión **1.3.0-rc.1**, 27-12-2026. Es una candidata para un piloto pequeño: simplifica la interfaz de 1.2.0-rc.1 y añade corregir y deshacer el último commit, revertir, limpiar ramas y los puntos de recuperación. **Esta versión no se ha usado todavía en un equipo real, ningún paquete está firmado, y desde Trama no se ha creado ninguna pull request ni se ha leído o escrito ninguna tarea en GitHub ni en Azure.**
 
-Las cifras por sistema y las de la IA local son de **1.1.0-rc.1**, que pasó todas sus pruebas en Windows, macOS y Fedora, en máquinas de CI. Las de 1.3.0-rc.1 son las del equipo de desarrollo. **Corregir un commit ya ha pasado en los tres sistemas ([ejecución](https://github.com/Jackdaw16/trama/actions/runs/52115942274)). Deshacer, revertir y limpiar ramas, solo en Linux.**
+Las cifras por sistema y las de la IA local son de **1.1.0-rc.1**, que pasó todas sus pruebas en Windows, macOS y Fedora, en máquinas de CI. Las de 1.3.0-rc.1 son las del equipo de desarrollo. **Corregir un commit ya ha pasado en los tres sistemas ([ejecución](https://github.com/Jackdaw16/trama/actions/runs/52115942274)). Deshacer, revertir y limpiar ramas han pasado en Linux y en macOS; en Windows, todo menos una prueba de ramas con nombres raros, que pedía un nombre imposible allí ([ejecución](https://github.com/Jackdaw16/trama/actions/runs/52164488344)). Está corregida y falta repetirla.**
 
 Lo comprobado en rc.2 a rc.6 está en [docs/VALIDACION-ANTERIOR.md](docs/VALIDACION-ANTERIOR.md), y el rendimiento, en [docs/MEDICIONES.md](docs/MEDICIONES.md). Sus cifras no son del piloto.
 
@@ -54,7 +54,7 @@ Con Git de verdad, en repositorios temporales y remotos locales. Los casos está
 
 ## Deshacer, revertir y limpiar ramas
 
-Con Git de verdad y repositorios temporales, en `uncommit.test.ts`, `revert.test.ts`, `clean.test.ts` y `undo.spec.ts`. El resultado se compara con el de Git sobre una copia del mismo repositorio. También con `reftable` y con SHA-256. **Solo en Linux: falta pasarlo en Windows y macOS.**
+Con Git de verdad y repositorios temporales, en `uncommit.test.ts`, `revert.test.ts`, `clean.test.ts` y `undo.spec.ts`. El resultado se compara con el de Git sobre una copia del mismo repositorio. También con `reftable` y con SHA-256. [En la CI](https://github.com/Jackdaw16/trama/actions/runs/52164488344) pasaron las 507 de integración en Linux y 505 en macOS, con 2 omitidas. En Windows pasaron 487, con 19 omitidas y un fallo de la propia prueba, ya corregido: usaba comillas dobles en el nombre de una rama. Las 59 E2E pasaron en los tres. **Falta repetir Windows con la prueba corregida.**
 
 | | Qué se ha comprobado |
 | --- | --- |
