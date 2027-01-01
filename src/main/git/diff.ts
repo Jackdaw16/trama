@@ -205,16 +205,16 @@ export function toImage(data: Buffer): ImageVersion | null {
   return mime && data.length <= IMAGE_MAX ? { mime, size: data.length, base64: data.toString('base64') } : null
 }
 
-async function blobImage(runner: GitRunner, repo: Repo, object: string, signal?: AbortSignal): Promise<ImageVersion | null> {
-  const r = await runner.run({ cwd: repo.root, args: ['cat-file', 'blob', object], limits: { maxBytes: IMAGE_MAX }, quiet: true, ...(signal ? { signal } : {}) })
+async function blobImage(runner: GitRunner, repo: Repo, object: string, signal?: AbortSignal, env?: Record<string, string>): Promise<ImageVersion | null> {
+  const r = await runner.run({ cwd: repo.root, args: ['cat-file', 'blob', object], limits: { maxBytes: IMAGE_MAX }, quiet: true, ...(signal ? { signal } : {}), ...(env ? { env } : {}) })
   return r.code === 0 && !r.limit ? toImage(r.stdout) : null
 }
 
-/** Dos versiones de un árbol: cómo se listan, cómo se comparan y dónde está el contenido de cada una. */
-interface Pair { list: string[]; patch: (paths: string[]) => string[]; before: string | null; after: string; to: string; key: string }
+/** Dos versiones de un árbol: cómo se listan, cómo se comparan y dónde está el contenido de cada una. `env`: almacén aparte. */
+interface Pair { list: string[]; patch: (paths: string[]) => string[]; before: string | null; after: string; to: string; key: string; env?: Record<string, string> }
 
 async function diffPair(runner: GitRunner, repo: Repo, pair: Pair, path: string, signal?: AbortSignal): Promise<DiffDoc> {
-  const opts = { cwd: repo.root, ...(signal ? { signal } : {}) }
+  const opts = { cwd: repo.root, ...(signal ? { signal } : {}), ...(pair.env ? { env: pair.env } : {}) }
   // La ruta se contrasta con la lista real antes de usarla.
   const listing = await runner.run({ ...opts, args: pair.list, limits: { maxBytes: 64 * 1024 * 1024 } })
   if (listing.code !== 0) throw classifyFailure(listing, 'Git no ha podido leer los archivos del commit.')
@@ -228,8 +228,8 @@ async function diffPair(runner: GitRunner, repo: Repo, pair: Pair, path: string,
   }
   const { doc } = describePatch(result, base)
   if (doc.kind !== 'binary' || !IMAGE_NAME.test(file.path)) return doc
-  const before = pair.before === null || file.status === 'A' ? null : await blobImage(runner, repo, `${pair.before}:${file.origPath ?? file.path}`, signal)
-  const after = file.status === 'D' ? null : await blobImage(runner, repo, `${pair.after}:${file.path}`, signal)
+  const before = pair.before === null || file.status === 'A' ? null : await blobImage(runner, repo, `${pair.before}:${file.origPath ?? file.path}`, signal, pair.env)
+  const after = file.status === 'D' ? null : await blobImage(runner, repo, `${pair.after}:${file.path}`, signal, pair.env)
   return before || after ? { ...base, kind: 'image', before, after } : doc
 }
 
@@ -237,6 +237,11 @@ async function diffPair(runner: GitRunner, repo: Repo, pair: Pair, path: string,
 export const diffCommitFile = (runner: GitRunner, repo: Repo, oid: string, parent: string | null, path: string, signal?: AbortSignal): Promise<DiffDoc> => diffPair(runner, repo, {
   list: listArgs(oid, parent, '--name-status'), before: parent, after: oid, to: oid.slice(0, 8), key: oid,
   patch: (paths) => parent === null ? ['diff-tree', '--root', '--no-commit-id', '-r', '-p', ...PATCH_OPTIONS, oid, '--', ...paths] : ['diff', ...PATCH_OPTIONS, parent, oid, '--', ...paths]
+}, path, signal)
+
+/** Lo mismo hacia un árbol que solo existe en el almacén de una simulación. */
+export const diffSimulated = (runner: GitRunner, repo: Repo, head: string, tree: string, env: Record<string, string>, to: string, path: string, signal?: AbortSignal): Promise<DiffDoc> => diffPair(runner, repo, {
+  list: listArgs(tree, head, '--name-status'), before: head, after: tree, to, key: tree, env, patch: (paths) => ['diff', ...PATCH_OPTIONS, head, tree, '--', ...paths]
 }, path, signal)
 
 /** Lo mismo con el índice en el lado nuevo: lo que llevaría un commit con todo lo preparado, visto desde `parent`. */

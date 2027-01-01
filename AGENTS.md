@@ -65,13 +65,14 @@ Node 24.15 o posterior de la rama 24 y Git 2.50 o posterior. En Linux sin pantal
 - `scripts/smoke-packaged.mjs`, `probar-ia.mjs` y `bench.ts` también pulsan controles de la interfaz y no entran en `verify`. Si cambias uno, búscalo allí.
 - En una E2E, tras una escritura y antes de la siguiente orden, `await t.idle()`: la lista cambia un instante antes de que la operación acabe, y lo que se pide en ese hueco no se hace.
 - `verify` deja en `out-e2e/` la compilación de pruebas y en `out/` la de producción, que es la que se empaqueta. Los `dist:*` la vuelven a hacer.
+- En Windows un nombre de archivo no puede llevar `< > : " | ? *`, y sin `reftable` una rama o un tag son archivos. Una prueba con nombres raros tiene que usar allí otro.
 - Di qué has ejecutado y dónde. «Debería funcionar en Windows» no es un resultado: la CI sí lo es, y un equipo real vale más que la CI.
 
 ## Dónde está cada cosa
 
 | Carpeta | Qué hay |
 | --- | --- |
-| `src/main/git` | Todo lo de Git, sin conocer Electron. `exec` (ejecutor), `env`, `locate`, `session`, `state`, `index-file` (borrador del índice), `index-ops`, `commit`, `amend` (corregir el último), `rewrite` (¿es privado?), `recovery` (puntos de recuperación), `head-hold` (retener la rama), `landing` (en qué rama ha quedado), `merge`, `merge-abort`, `conflicts`, `compare`, `discard`, `ignore`, `remotes`, `stash` |
+| `src/main/git` | Todo lo de Git, sin conocer Electron. `exec` (ejecutor), `env`, `locate`, `session`, `state`, `index-file` (borrador del índice), `index-ops`, `commit`, `amend` (corregir el último), `uncommit` (deshacerlo), `revert`, `clean` (borrar ramas), `rewrite` (¿es privado?), `recovery` (puntos de recuperación), `head-hold` (retener la rama), `landing` (en qué rama ha quedado), `merge`, `merge-abort` (también de una reversión), `conflicts`, `compare`, `discard`, `ignore`, `remotes`, `stash` |
 | `src/main/github` | `slug` (de una dirección a un repositorio), `cli` (ejecutar `gh`), `pulls` (revisar, crear y encontrar una PR) |
 | `src/main/cli` | `run`: lanzar `gh` o `az` sin intérprete, con límites y cancelación |
 | `src/main/tasks` | `service` (espacios, listas, escrituras, empezar una tarea y su PR), `provider` (lo que se le pide a un proveedor), `github`, `azure`, `az` (localizar y ejecutar `az`), `remotes`, `cache`, `names` |
@@ -81,7 +82,7 @@ Node 24.15 o posterior de la rama 24 y Git 2.50 o posterior. En Linux sin pantal
 | `src/main/ai/local` | `engine` (el proceso auxiliar: cargar, cancelar, soltar), `context` (de un diff a hechos), `prompt`, `faithful` (qué parte de lo escrito se sostiene), `summary` (sin modelo) y `draft` |
 | `native` | El auxiliar en C++ sobre llama.cpp, y `ia.json`: versión del motor, modelos, orígenes y hashes. Los pesos no se suben a Git |
 | `src/shared` | Tipos, errores y contrato entre procesos |
-| `src/renderer/src/state` | `store` (ventana y pestañas), `app` (acciones), `amend`, `integrate`, `tasks`, `history`, `compare`, `assistant` |
+| `src/renderer/src/state` | `store` (ventana y pestañas), `app` (acciones), `amend`, `undo` (deshacer, revertir, limpiar), `integrate`, `tasks`, `history`, `compare`, `assistant` |
 | `src/renderer/src/features` | `workspace`, `history`, `changes`, `commit`, `diff`, `compare`, `tasks`, `settings` |
 | `packaging`, `scripts` | Paquetes de los tres sistemas y sus pruebas de instalación |
 

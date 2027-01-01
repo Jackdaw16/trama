@@ -299,9 +299,13 @@ export type ConflictSegment =
   | { kind: 'conflict'; ours: string[]; base: string[] | null; theirs: string[] }
 export type ConflictDoc =
   /** `ancestor`: hay una versión anterior común. Si la hay y un tramo trae `base: null`, es que no se ha podido identificar. */
-  | { kind: 'text'; path: string; key: string; segments: ConflictSegment[]; labels: { ours: string; theirs: string }; ancestor: boolean }
+  /** `reverting`: el otro lado no es una rama que llega, sino el archivo como estaba antes del commit que se revierte. */
+  | { kind: 'text'; path: string; key: string; segments: ConflictSegment[]; labels: { ours: string; theirs: string }; ancestor: boolean; reverting: boolean }
   | { kind: 'unsupported'; path: string; reason: string }
-export interface MergeInfo { heads: string[]; message: string; remaining: number }
+/** Lo que Trama sabe terminar y abortar. */
+export type PendingKind = 'merge' | 'revert'
+/** `heads`: las ramas que se fusionan, o el commit que se revierte. */
+export interface PendingInfo { kind: PendingKind; heads: string[]; message: string; remaining: number }
 
 // ── Fusionar ───────────────────────────────────────────────────────────────
 /** Por qué no se puede fusionar ahora. `dirty` y `operation` se arreglan desde Cambios. */
@@ -332,25 +336,53 @@ export type MergeOutcome = { branch: string; switched: boolean; from: string; co
   | { status: 'merged'; commit: CommitOutcome }
   | { status: 'conflicts'; conflicts: number }
 )
-/** Lo que pasará al abortar la fusión en curso. */
+/** Lo que pasará al abortar la fusión o la reversión en curso. */
 export interface AbortPlan {
   planId: string
+  kind: PendingKind
   branch: string
   oid: string
-  /** Lo que se estaba fusionando: nombre si alguna rama apunta ahí, o el OID abreviado. */
+  /** Lo que se estaba fusionando o revirtiendo: nombre si alguna rama apunta ahí, o el OID abreviado. */
   source: string
-  /** Archivos con decisiones o ediciones posteriores a la fusión. Se guardan antes en un stash. */
+  /** Archivos con decisiones o ediciones posteriores al empezar. Se guardan antes en un stash. */
   edited: string[]
   /** Archivos que vuelven a como estaban en la rama. */
   undone: number
-  /** Cambios que la fusión no toca. Siguen en el disco. */
+  /** Cambios ajenos a la operación. Siguen en el disco. */
   kept: string[]
 }
 export interface AbortOutcome { branch: string; saved: { oid: string; title: string } | null }
 
+// ── Revertir ───────────────────────────────────────────────────────────────
+/** Por qué no se puede revertir ahora. `dirty` y `operation` se arreglan desde Cambios. */
+export interface RevertStop { code: 'dirty' | 'operation' | 'ignored' | 'submodule' | 'nothing' | 'outside' | 'first' | 'shallow'; text: string; files?: string[] }
+export interface RevertPlan {
+  /** null si no se puede confirmar: hay impedimentos o falta elegir el padre que se conserva. */
+  planId: string | null
+  repository: string
+  worktree: string
+  /** Rama que recibe el commit nuevo. null con HEAD separado. */
+  branch: string | null
+  head: string | null
+  commit: { oid: string; subject: string; author: string; time: number }
+  /** Solo si es un commit de fusión: hay que decir qué línea se conserva. */
+  parents: { oid: string; subject: string }[]
+  /** Padre elegido, empezando por 1. */
+  mainline: number | null
+  /** Cómo cambia la rama: de como está ahora a como quedará. */
+  files: CompareFiles | null
+  conflicts: string[]
+  message: string | null
+  stops: RevertStop[]
+  notes: string[]
+}
+export type RevertOutcome = { branch: string; reverted: string } & ({ status: 'reverted'; commit: CommitOutcome } | { status: 'conflicts'; conflicts: number })
+
 // ── Corregir y recuperar ───────────────────────────────────────────────────
 /** Por qué no se puede sustituir el último commit. `unsure`: podría estar publicado y no se puede descartar. */
-export interface RewriteStop { code: 'operation' | 'nothing' | 'protected' | 'merge' | 'shallow' | 'published' | 'tagged' | 'unsure' | 'submodule' | 'empty'; text: string }
+export interface RewriteStop { code: 'operation' | 'nothing' | 'protected' | 'merge' | 'shallow' | 'published' | 'tagged' | 'unsure' | 'submodule' | 'empty' | 'first' | 'only-index' | 'sparse'; text: string }
+/** El commit que se va a sustituir o a deshacer. */
+export interface TipCommit { oid: string; message: string; author: { name: string; email: string; time: number }; signed: boolean }
 /** Qué se corrige: solo el texto, o también con lo que está preparado. */
 export type AmendContent = 'message' | 'staged'
 export interface AmendPlan {
@@ -360,7 +392,7 @@ export interface AmendPlan {
   worktree: string
   branch: string | null
   /** El commit que se sustituye. null si todavía no hay ninguno. */
-  commit: { oid: string; message: string; author: { name: string; email: string; time: number }; signed: boolean } | null
+  commit: TipCommit | null
   stops: RewriteStop[]
   notes: string[]
   /** Última consulta a un remoto que consta en este clon, en milisegundos. */
@@ -377,6 +409,57 @@ export interface AmendPlan {
   hooks: string[]
 }
 export interface AmendOutcome extends CommitOutcome { previous: string; pointId: string }
+
+/** Dónde se quedan los cambios del commit que se deshace: preparados, o solo en el disco. */
+export type UncommitKeep = 'index' | 'disk'
+export interface UncommitPlan {
+  /** null si no se puede: `stops` dice por qué. */
+  planId: string | null
+  repository: string
+  worktree: string
+  branch: string | null
+  commit: TipCommit | null
+  /** Donde queda la rama. */
+  parent: { oid: string; subject: string } | null
+  stops: RewriteStop[]
+  notes: string[]
+  lastFetch: number | null
+  files: CompareFiles | null
+  /** Rutas que ya estaban preparadas, además de lo que lleva el commit. */
+  staged: string[]
+  /** Por qué no se pueden quedar sin preparar. Preparados se puede siempre. */
+  diskStop: RewriteStop | null
+  /** Archivos del commit que, sin preparar, dejarían de verse: un `.gitignore` los oculta. */
+  hidden: string[]
+}
+export interface UncommitOutcome { branch: string; previous: string; now: string; keep: UncommitKeep; pointId: string }
+
+// ── Limpiar ramas ──────────────────────────────────────────────────────────
+export interface CleanBranch {
+  ref: string
+  name: string
+  oid: string
+  subject: string
+  /** Fecha del último commit, en segundos. */
+  time: number
+  /** Commits que no están en la referencia. Con alguno, no se borra. */
+  own: number
+  /** Apunta al mismo commit que la referencia. */
+  same: boolean
+  /** Pista aparte, que no decide nada: seguía a una rama remota que este clon ya no ve. */
+  gone: boolean
+  /** Por qué se queda. null si se puede borrar. */
+  keep: { code: 'reference' | 'protected' | 'active' | 'worktree' | 'own'; text: string } | null
+}
+export interface CleanPlan {
+  /** null si ahora no se puede borrar nada. */
+  planId: string | null
+  reference: { ref: string; label: string; oid: string; remote: boolean } | null
+  stop: string | null
+  branches: CleanBranch[]
+}
+/** `untidy`: ramas borradas de las que ha quedado algo en la configuración. */
+export interface CleanOutcome { deleted: { name: string; oid: string; pointId: string }[]; untidy: string[] }
 
 /** Un commit que se dejó atrás y que una referencia local conserva. */
 export interface RecoveryPoint {

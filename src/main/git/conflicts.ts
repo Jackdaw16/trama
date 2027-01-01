@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { open, type FileHandle } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { ConflictDoc, ConflictSegment, MergeInfo } from '../../shared/types'
+import type { ConflictDoc, ConflictSegment, PendingInfo } from '../../shared/types'
 import { AppError } from './app-error'
 import { classifyFailure } from './classify'
 import { identifyBases, originsOf } from './conflict-base'
@@ -12,10 +12,10 @@ import type { IndexDraft } from './index-file'
 import { splitNul } from './nul-split'
 import type { StatusEntry } from './parse-status'
 import type { Repo } from './repo'
-import type { RepoState } from './state'
+import { isPending, type RepoState } from './state'
 
 /**
- * Conflictos de texto de una fusión normal. Guardar en el disco, marcar como resuelto y terminar la fusión son tres
+ * Conflictos de texto de una fusión normal o de una reversión. Guardar en el disco, marcar como resuelto y terminar son tres
  * pasos distintos, y ninguno arrastra al siguiente. Lo que no se puede resolver aquí se enseña y se explica.
  */
 const MAX = 1024 * 1024
@@ -72,10 +72,13 @@ const digest = (stages: Stages, data: Buffer): string =>
   createHash('sha256').update(JSON.stringify([stages.base, stages.ours, stages.theirs])).update('\0').update(data).digest('base64url')
 
 async function load(runner: GitRunner, repo: Repo, state: RepoState, entry: StatusEntry): Promise<{ stages: Stages; data: Buffer; text: string } | { reason: string }> {
-  if (state.operation !== null && state.operation !== 'merge')
-    return { reason: `El conflicto viene de otra operación, no de una fusión, y «actual» y «entrante» no significan lo mismo. Resuélvelo en tu editor, márcalo con git add y continúa con Git.` }
+  if (state.operation !== null && !isPending(state.operation))
+    return { reason: 'El conflicto viene de otra operación, no de una fusión, y «actual» y «entrante» no significan lo mismo. Resuélvelo en tu editor, márcalo con git add y continúa con Git.' }
+  const reverting = state.operation === 'revert'
   if (!entry.exact) return { reason: 'El nombre no es UTF-8 válido. Resuélvelo con Git.' }
   const stages = await readStages(runner, repo, entry.pathBytes)
+  if (reverting && (!stages.ours || !stages.theirs))
+    return { reason: `${stages.ours ? 'Revertir quita este archivo, que el commit había creado o renombrado, y la rama lo ha cambiado después' : 'La rama ya no tiene este archivo y revertir lo cambiaría'}. No es un choque de líneas: decide con git add o git rm qué se queda.` }
   if (!stages.ours || !stages.theirs)
     return { reason: `${stages.ours ? 'La rama entrante elimina o renombra' : 'Tu rama elimina o renombra'} este archivo y la otra lo modifica. No es un choque de líneas: decide con git add o git rm qué versión se queda.` }
   if ([stages.base, stages.ours, stages.theirs].some((s) => s && !REGULAR.has(s.mode)))
@@ -106,9 +109,13 @@ export async function readConflict(runner: GitRunner, repo: Repo, state: RepoSta
   const ours = state.head.kind === 'branch' ? state.head.branch : 'HEAD'
   return {
     kind: 'text', path: entry.path, key: digest(stages, data), segments: split.segments, ancestor: stages.base !== undefined,
-    labels: { ours, theirs: split.labels?.theirs || 'la rama entrante' }
+    reverting: state.operation === 'revert',
+    labels: { ours, theirs: state.operation === 'revert' ? beforeOf(split.labels?.theirs) : split.labels?.theirs || 'la rama entrante' }
   }
 }
+
+/** Git llama a ese lado «parent of a1b2c3d (asunto)». */
+const beforeOf = (label = ''): string => (label.startsWith('parent of ') ? `como antes de ${label.slice(10)}` : 'como antes del commit')
 
 /**
  * Las marcas normales no traen la base. Git rehace la fusión a partir de los tres objetos, sin escribir nada: una vez
@@ -206,15 +213,18 @@ export async function resolveConflict(runner: GitRunner, repo: Repo, state: Repo
   if (!after || !REGULAR.has(after.mode)) throw new AppError('RESULT_UNKNOWN', 'Git no ha dejado el archivo como resuelto. No se ha cambiado el índice.')
 }
 
-export async function readMergeInfo(repo: Repo, state: RepoState): Promise<MergeInfo> {
-  if (state.operation !== 'merge') throw new AppError('NOT_FOUND', 'No hay ninguna fusión en curso.')
+export async function readPending(runner: GitRunner, repo: Repo, state: RepoState): Promise<PendingInfo> {
+  const kind = state.operation
+  if (!isPending(kind)) throw new AppError('NOT_FOUND', 'No hay ninguna fusión ni reversión en curso.')
   const read = async (name: string): Promise<string> => {
     const handle = await open(join(repo.gitDir, name), 'r').catch(() => null)
     if (!handle) return ''
     try { return (await handle.readFile('utf8')).slice(0, 100_000) } finally { await handle.close() }
   }
-  const heads = (await read('MERGE_HEAD')).split('\n').filter((l) => /^[0-9a-f]{40,64}$/.test(l))
+  const oids = (text: string): string[] => text.split('\n').filter((l) => /^[0-9a-f]{40,64}$/.test(l))
+  // MERGE_HEAD es siempre un archivo. REVERT_HEAD es una referencia, y con reftable no está en ninguno.
+  const heads = kind === 'merge' ? oids(await read('MERGE_HEAD')) : oids((await runner.run({ cwd: repo.root, quiet: true, args: ['rev-parse', '--quiet', '--verify', 'REVERT_HEAD'] })).stdout.toString('latin1'))
   // Git deja como comentarios la lista de conflictos. No forman parte del mensaje.
   const message = (await read('MERGE_MSG')).split('\n').filter((l) => !l.startsWith('#')).join('\n').trim()
-  return { heads, message, remaining: state.status.entries.filter((e) => e.type === 'unmerged').length }
+  return { kind, heads, message, remaining: state.status.entries.filter((e) => e.type === 'unmerged').length }
 }

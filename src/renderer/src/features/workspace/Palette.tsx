@@ -1,6 +1,7 @@
-import { ArrowDownToLine, ArrowUpFromLine, Archive, CloudDownload, FileDiff, FolderGit2, FolderOpen, GitBranch, GitBranchPlus, GitCommitHorizontal, GitCompareArrows, GitMerge, GitPullRequestArrow, History, LifeBuoy, ListTodo, Keyboard, LocateFixed, Moon, Pencil, RefreshCw, ScrollText, Search, Settings2, Tag, Undo2, X, type LucideIcon } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpFromLine, Archive, BrushCleaning, CircleX, CloudDownload, FileDiff, FolderGit2, FolderOpen, GitBranch, GitBranchPlus, GitCommitHorizontal, GitCompareArrows, GitMerge, GitPullRequestArrow, History, LifeBuoy, ListTodo, Keyboard, LocateFixed, Moon, Pencil, RefreshCw, ScrollText, Search, Settings2, Tag, Undo, Undo2, X, type LucideIcon } from 'lucide-react'
 import { Dialog as D } from 'radix-ui'
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { PENDING, pendingOf } from '@/lib/pending'
 import { cn, fuzzyScore, normalize, plural, shortOid, visibleName } from '@/lib/utils'
 import { activate, closeTab, fetchNow, openFile, openRecent, openRepository, pullNow, refresh, remoteReasons, setPreferences, show, switchBranch, writeBlock } from '@/state/app'
 import { headEnd, refEnd, startCompare } from '@/state/compare'
@@ -21,6 +22,8 @@ export function Palette() {
   const [tab] = useState(activeTab)
   const [snapshot] = useState(() => tab?.state.snapshot ?? null)
   const [commits] = useState(() => tab?.history.getState().rows ?? [])
+  // El que se está mirando. Fuera del historial no hay ninguno elegido, aunque quede marcado de antes.
+  const [selected] = useState(() => (tab?.state.view === 'history' ? tab.history.getState().selected : null))
   const boot = useShell((s) => s.boot)!
   const tabs = useShell((s) => s.tabs)
   const deferred = useDeferredValue(query.trim())
@@ -45,7 +48,8 @@ export function Palette() {
       const single = snapshot.branches.length + snapshot.remoteBranches.length < 2 ? 'Solo hay una rama' : null
       const offline = snapshot.remotes.length === 0 ? 'Este repositorio no tiene remotos' : null
       const mine = here?.kind === 'branch' ? here : null
-      if (snapshot.operation === 'merge') add({ key: 'abort', icon: Undo2, group: g, label: 'Abortar fusión…', search: 'cancelar merge', run: () => openDialog(tab, { kind: 'abort' }) })
+      const pending = pendingOf(snapshot.operation)
+      if (pending) add({ key: 'abort', icon: CircleX, group: g, label: `${PENDING[pending].abort}…`, search: 'cancelar merge revert', run: () => openDialog(tab, { kind: 'abort' }) })
       add({ key: 'merge', icon: GitMerge, group: g, label: 'Fusionar ramas…', search: 'merge integrar', disabled: snapshot.blocked ?? single, run: () => openDialog(tab, { kind: 'pick', other: null, goal: 'merge' }) })
       add({ key: 'pr', icon: GitPullRequestArrow, group: g, label: 'Crear PR en GitHub…', search: 'pull request', disabled: offline ?? single, run: () => openDialog(tab, { kind: 'pick', other: mine, goal: 'pr' }) })
       // Con la rama escrita, el destino que falta es la activa.
@@ -57,6 +61,10 @@ export function Palette() {
       }
       add({ key: 'new-branch', icon: GitBranchPlus, group: g, label: 'Crear rama', disabled: snapshot.blocked ?? (snapshot.head.kind === 'unborn' ? 'Falta el primer commit' : null), run: () => openDialog(tab, { kind: 'branch', start: null, label: null }) })
       add({ key: 'amend', icon: Pencil, group: g, label: 'Corregir el último commit…', search: 'amend enmendar mensaje cambiar', disabled: snapshot.blocked ?? (snapshot.head.kind !== 'branch' ? 'No hay una rama con commits' : null), run: () => openDialog(tab, { kind: 'amend' }) })
+      add({ key: 'uncommit', icon: Undo, group: g, label: 'Deshacer el último commit…', search: 'reset soft mixed quitar uncommit volver atras', disabled: snapshot.blocked ?? (snapshot.head.kind !== 'branch' ? 'No hay una rama con commits' : null), run: () => openDialog(tab, { kind: 'uncommit' }) })
+      const chosen = snapshot.head.kind === 'branch' ? (selected ?? snapshot.head.oid) : null
+      add({ key: 'revert', icon: Undo2, group: g, label: chosen && selected ? `Revertir ${shortOid(chosen)}…` : 'Revertir el último commit…', search: 'revert commit inverso deshacer publicado', disabled: snapshot.blocked ?? (chosen ? null : 'No hay una rama con commits'), run: () => { if (chosen) openDialog(tab, { kind: 'revert', oid: chosen }) } })
+      add({ key: 'clean', icon: BrushCleaning, group: g, label: 'Limpiar ramas…', search: 'borrar eliminar ramas fusionadas delete branch', disabled: snapshot.blocked ?? (snapshot.branches.length < 2 ? 'Solo hay una rama local' : null), run: () => openDialog(tab, { kind: 'clean' }) })
       add({ key: 'recovery', icon: LifeBuoy, group: g, label: 'Puntos de recuperación…', search: 'respaldo deshacer version anterior amend', run: () => openDialog(tab, { kind: 'recovery' }) })
       add({ key: 'stash', icon: Archive, group: g, label: 'Guardar en un stash', search: 'apartar cambios', disabled: writeBlock(snapshot) ?? (snapshot.counts.staged + snapshot.counts.unstaged === 0 ? 'No hay cambios en archivos con seguimiento' : null), run: () => openDialog(tab, { kind: 'stash' }) })
       add({ key: 'fetch', icon: CloudDownload, group: g, label: 'Fetch', search: 'consultar remoto', disabled: reasons.fetch, run: () => void fetchNow(tab) })
@@ -76,7 +84,7 @@ export function Palette() {
     add({ key: 'shortcuts', icon: Keyboard, group: g, label: 'Atajos de teclado', run: () => openShell({ kind: 'shortcuts' }) })
     for (const r of boot.recents) if (!tabs.some((t) => t.path === r.path)) add({ key: r.id, icon: FolderGit2, group: 'Repositorios recientes', label: r.name, detail: r.path, run: () => void openRecent(r.id) })
     return out
-  }, [tab, snapshot, tabs, boot])
+  }, [tab, snapshot, tabs, boot, selected])
 
   const search = useCallback((text: string): Entry[] => {
     if (text === '') return base.filter((e, i) => !e.quiet && (e.group !== 'Cambiar de rama' || i < 6))

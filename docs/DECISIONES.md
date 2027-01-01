@@ -431,7 +431,7 @@ En la ejecución 51842289679 Windows dedicó más de cinco minutos a integració
 
 # Iteración 1.3
 
-De `1.2.0-rc.1` a `1.3.0-rc.1`. Interfaz con menos controles, corregir el último commit y puntos de recuperación. La versión sube porque cambia lo que recibe quien prueba, y el borrador de `1.2.0-rc.1` se queda con lo que llevaba. Lo que falta de la guía de Git avanzado, punto por punto, está en [HOJA-DE-RUTA.md](HOJA-DE-RUTA.md).
+De `1.2.0-rc.1` a `1.3.0-rc.1`. Interfaz con menos controles, corregir y deshacer el último commit, revertir, limpiar ramas y puntos de recuperación. La versión sube porque cambia lo que recibe quien prueba, y el borrador de `1.2.0-rc.1` se queda con lo que llevaba. Lo que falta de la guía de Git avanzado, punto por punto, está en [HOJA-DE-RUTA.md](HOJA-DE-RUTA.md).
 
 ## Menos controles
 
@@ -460,7 +460,34 @@ En la vista Cambios, con el repositorio de demostración, había 66 controles a 
 - **No confundirlo con el amend de un hook.** Si un hook rehace el commit recién creado, Trama lo sigue por la traza de Git y da el definitivo. Eso ya existía y vale también aquí.
 - **Lo escrito es de un commit.** Si el último pasa a ser otro con el diálogo abierto, el texto no se le pone encima: se enseña y se avisa.
 
+## Deshacer el último commit
+
+- **No se ejecuta `git reset`.** Hace lo mismo, pero lleva la rama atrás esté donde esté: si otro programa acaba de confirmar, ese commit se pierde de vista. Trama reserva la rama con `git update-ref`, que exige el commit que se enseñó, comprueba que sigue puesta, instala el índice y solo entonces la mueve. Si algo no cuadra, suelta la reserva. El registro y `ORIG_HEAD` quedan como los dejaría `reset`.
+- **Dejar los cambios sin preparar rehace el índice**, así que solo se ofrece si lo que hay en él está también en el disco. Preparados se puede siempre.
+- **Las reglas para saber si es privado son las de corregir.** Cambia lo que se propone en su lugar: revertir.
+- **El mensaje vuelve al editor** si está vacío. Es lo que casi siempre se quiere después, y no se pisa nada.
+- **El primer commit no se deshace.** Git puede dejar la rama sin nacer, y es otro estado con otras reglas.
+
+## Revertir
+
+- **Es una fusión que parte de otro sitio.** Git la calcula desde el commit hacia su padre, y con esa misma cuenta se hace la vista previa, en un almacén temporal. Por eso termina, se aborta y enseña los conflictos por el mismo camino, con sus palabras: el otro lado no es una rama que llega, sino el archivo como estaba antes.
+- **`git revert --no-commit` y después el commit de siempre.** Así solo se confirma si el resultado es el que se enseñó. Una diferencia con Git: aquí sí se ejecutan `pre-commit` y `commit-msg`, que `git revert` se salta.
+- **En una fusión no se propone qué padre conservar.** Se dice qué es cada uno y se ve el resultado de cada respuesta. También que volver a fusionar esa rama no traerá sus cambios.
+- **Una serie de reversiones es de Git.** `git revert --abort` deshace también los commits que la serie ya haya creado, y desde aquí no se ve cuáles son.
+
+## Limpiar ramas
+
+- **Decide la ascendencia, y nada más.** Que sea vieja o que su remota ya no exista se enseña como pista. Con squash o rebase los commits son otros, y reconocerlo es E3.
+- **La referencia sugerida es la predeterminada del remoto**, que es donde acaban las PR. Se puede cambiar.
+- **No se marca ninguna.** Una rama recién creada también está «entera» en `main`, y se dice que no tiene commits propios.
+- **No se usa `git branch -d`:** compara con la rama activa o con la que sigue, no con la elegida, y obligaría a `-D`, que no mira nada. Se borran todas en una sola transacción, o ninguna, cada una en el commit que se enseñó y con la referencia comprobada. Después se olvida a quién seguían, como hace Git.
+- **Cada rama deja un punto de recuperación** aunque sus commits sigan en otra: lo que se guarda es dónde estaba, y al recuperarla se propone su nombre.
+
+## Avisos que tapan botones
+
+Los avisos se ven por encima de los diálogos, para que un error no pase desapercibido. Uno de éxito que se queda, como el de deshacer, tapaba el botón del diálogo siguiente. Al abrir un diálogo se quitan los de éxito; los avisos y los errores siguen.
+
 ## Lo que queda abierto
 
 - Un `git push` a una dirección suelta, o cortado en un terminal, no deja rastro en el clon. Trama no lo puede saber, y corregir ese commit dejaría dos versiones. Nada se pierde: la anterior está en su punto.
-- En un clon de una sola rama no se puede corregir. Preguntar al remoto lo resolvería, y es otra acción.
+- En un clon de una sola rama no se puede corregir ni deshacer. Preguntar al remoto lo resolvería, y es otra acción.

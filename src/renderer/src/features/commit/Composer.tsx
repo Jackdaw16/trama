@@ -1,4 +1,4 @@
-import { ChevronDown, CircleAlert, CircleCheck, CircleDashed, GitBranch, Info, LifeBuoy, Pencil, Sparkles, TriangleAlert, X } from 'lucide-react'
+import { ChevronDown, CircleAlert, CircleCheck, CircleDashed, GitBranch, Info, LifeBuoy, Pencil, Sparkles, TriangleAlert, Undo, X } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { Menu, MenuContent, MenuItem, MenuTrigger, Tip } from '@/components/ui/overlays'
@@ -74,6 +74,7 @@ export function Composer({ staged, hiddenStaged }: { staged: FileRow[]; hiddenSt
           <MenuTrigger asChild><Button size="icon" aria-label="Más sobre el commit" title="Más sobre el commit" className="ml-px h-8.5 w-7 rounded-l-none"><ChevronDown size={14} /></Button></MenuTrigger>
           <MenuContent align="end" side="top">
             <MenuItem disabled={snapshot.blocked !== null || snapshot.head.kind !== 'branch'} onSelect={() => openDialog(tab, { kind: 'amend' })}><Pencil size={14} />Corregir el último commit…</MenuItem>
+            <MenuItem disabled={snapshot.blocked !== null || snapshot.head.kind !== 'branch'} onSelect={() => openDialog(tab, { kind: 'uncommit' })}><Undo size={14} />Deshacer el último commit…</MenuItem>
             <MenuItem onSelect={() => openDialog(tab, { kind: 'recovery' })}><LifeBuoy size={14} />Puntos de recuperación…</MenuItem>
           </MenuContent>
         </Menu>

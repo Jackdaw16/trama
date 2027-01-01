@@ -11,6 +11,7 @@ import { HistoryView } from '@/features/history/HistoryView'
 import { DEFAULT_LAYOUT } from '@/features/settings/SettingsDialog'
 import { call } from '@/lib/api'
 import { useKept, useMediaQuery } from '@/lib/hooks'
+import { PENDING, pendingOf } from '@/lib/pending'
 import { openFocusedMenu, plural, shortOid } from '@/lib/utils'
 import { closeTab, cycleTab, handleEvent, openRepository, refresh, reopen, setPreferences, show, undoIndex, verifyPush } from '@/state/app'
 import { openCompareFile } from '@/state/compare'
@@ -92,6 +93,7 @@ export function App() {
 function Workspace({ narrow }: { narrow: boolean }) {
   const tab = useRepoTab()
   const { name, blocked, head, operation, counts } = useSnapshot()
+  const pending = pendingOf(operation)
   const view = useTab((s) => s.view)
   const lost = useTab((s) => s.lost)
   const uncertain = useTab((s) => s.uncertain)
@@ -121,8 +123,8 @@ function Workspace({ narrow }: { narrow: boolean }) {
     <div ref={root} id="workspace" role="tabpanel" aria-labelledby={`repo-${tab.id}`} className="flex min-h-0 flex-1 flex-col">
       <TopBar narrow={narrow} sidebarOpen={open} onToggleSidebar={() => setDrawer(open ? null : view)} />
       {lost ? <Banner text={lost.message} action={replaced ? { label: 'Cerrar y volver a abrir', run: () => void reopen(tab) } : { label: 'Reintentar', run: () => void refresh(tab) }} />
-        // En Cambios la fusión ya se cuenta junto al botón de terminarla: repetirlo arriba no añade nada.
-        : blocked && operation === 'merge' ? view !== 'changes' && <Banner text={counts.conflicts > 0 ? `Fusión en curso · ${plural(counts.conflicts, 'conflicto', 'conflictos')}. Termínala o abórtala en Cambios.` : 'Fusión en curso · Sin conflictos. Termínala o abórtala en Cambios.'} action={{ label: 'Ir a Cambios', run: () => show(tab, 'changes') }} />
+        // En Cambios la operación ya se cuenta junto al botón de terminarla: repetirlo arriba no añade nada.
+        : blocked && pending ? view !== 'changes' && <Banner text={`${PENDING[pending].name} en curso · ${counts.conflicts > 0 ? plural(counts.conflicts, 'conflicto', 'conflictos') : 'Sin conflictos'}. Termínala o abórtala en Cambios.`} action={{ label: 'Ir a Cambios', run: () => show(tab, 'changes') }} />
           : blocked ? <Banner text={blocked} />
           : head.kind === 'detached' && <Banner text="HEAD está separado de cualquier rama. Puedes mirar; para escribir, crea una rama aquí." action={{ label: 'Crear rama…', run: () => openDialog(tab, { kind: 'branch', start: null, label: null }) }} />}
       {uncertain && (

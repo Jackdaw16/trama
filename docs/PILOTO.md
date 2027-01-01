@@ -21,7 +21,7 @@ Para que unas pocas personas prueben Trama en su equipo, con su forma normal de 
 
 No crees una pull request ni publiques nada: esa parte se prueba aparte, con un repositorio acordado.
 
-### Recorrido, unos 15 minutos
+### Recorrido, unos 20 minutos
 
 | | Haz esto | Tiene que pasar |
 | --- | --- | --- |
@@ -36,7 +36,10 @@ No crees una pull request ni publiques nada: esa parte se prueba aparte, con un 
 | 9 | Sin conexión, prepara un cambio y pulsa las estrellas junto al mensaje. Repite en el formulario de una PR, con «Proponer texto», y ciérralo sin crearla | Una propuesta que describe solo lo preparado, y que no ha confirmado nada. Anota lo que tarda, y si se equivoca, en qué |
 | 10 | Escribe un mensaje de commit a medias, cambia de pestaña y vuelve. Mueve los divisores, cierra Trama y ábrela | El borrador sigue al volver a la pestaña. Al reabrir, los paneles están como los dejaste |
 | 11 | En `prueba-a`, confirma con una errata en el mensaje. Prepara otro cambio y, en la flecha junto a Confirmar, elige «Corregir el último commit…» y «Solo el mensaje». Después abre «Puntos de recuperación…» | El mensaje cambia y lo preparado sigue preparado. La versión con la errata está en la lista y se abre en otra rama |
-| 12 | Trabaja un rato con tu flujo normal sobre el clon | Lo que eches de menos o te frene es lo más útil |
+| 12 | En `prueba-a`, confirma algo y, en la misma flecha, «Deshacer el último commit…» con «Dejarlos sin preparar» | El commit desaparece del historial, los archivos siguen en el disco y el mensaje está otra vez en el editor |
+| 13 | En el historial, con el clic derecho sobre un commit que no sea el último, «Revertir con otro commit…» | Antes de confirmar ves cómo queda cada archivo. Después hay un commit nuevo y el antiguo sigue ahí |
+| 14 | Junto a «Ramas», pulsa «Limpiar ramas» y borra una que ya esté fusionada. Recupérala desde el aviso | Solo ofrece las que están enteras en la referencia. La recuperada vuelve con su nombre |
+| 15 | Trabaja un rato con tu flujo normal sobre el clon | Lo que eches de menos o te frene es lo más útil |
 
 Para terminar, desinstala Trama y borra la carpeta. Desinstalar conserva tus preferencias y no toca los repositorios.
 

@@ -283,6 +283,8 @@ const Row = memo(function Row({ tab, row, geometry, chips, top, position, total,
       <ContextContent>
         <ContextLabel>{row.subject || shortOid(row.oid)}</ContextLabel>
         {isHead && <ContextItem disabled={blocked} onSelect={() => openDialog(tab, { kind: 'amend' })}>Corregir este commit…</ContextItem>}
+        {isHead && <ContextItem disabled={blocked} onSelect={() => openDialog(tab, { kind: 'uncommit' })}>Deshacer este commit…</ContextItem>}
+        <ContextItem disabled={blocked} onSelect={() => openDialog(tab, { kind: 'revert', oid: row.oid })}>Revertir con otro commit…</ContextItem>
         <ContextItem disabled={blocked} onSelect={() => openDialog(tab, { kind: 'branch', start: row.oid, label: shortOid(row.oid) })}>Crear rama desde aquí…</ContextItem>
         <ContextItem onSelect={() => { selectCommit(tab, row.oid); tab.history.setState({ follow: true }) }}>Seguir el hilo</ContextItem>
         <ContextSeparator />

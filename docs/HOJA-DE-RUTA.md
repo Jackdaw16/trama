@@ -8,13 +8,15 @@ Lo acordado para después de 1.2, punto por punto. Una entrega cubre una fase o 
 
 | | | Estado | Qué hay |
 | --- | --- | --- | --- |
-| A1 | Recuperación básica | **Verificado** | Punto antes de sustituir un commit, lista, abrir en otra rama, comparar y quitar con confirmación |
+| A1 | Recuperación básica | **Verificado** | Punto antes de sustituir o deshacer un commit y de borrar una rama, lista, abrir en otra rama, comparar y quitar con confirmación |
 | A2 | Corregir el último commit | **Verificado** | Solo el mensaje o con lo preparado, con la diferencia final. No admite commits de fusión |
-| A3 | Deshacer el último commit local | Pendiente | Puede usar la revisión de A2 (`rewrite.ts`) y los puntos de A1 |
-| A4 | Revertir | Pendiente | |
-| A5 | Limpiar ramas | Pendiente | Se avisa de las que ya no tienen rama remota y de las abiertas en otro worktree |
+| A3 | Deshacer el último commit local | **Verificado** | Cambios preparados o sin preparar. No admite fusiones ni el primer commit |
+| A4 | Revertir | **Verificado** | Vista previa por archivo, conflictos, terminar y abortar. En una fusión hay que elegir el padre que se conserva. Uno cada vez, y no el primer commit |
+| A5 | Limpiar ramas | **Verificado** | Por ascendencia, con la referencia a elegir. No reconoce lo integrado con squash |
 | A6 | Seguimiento y nombres | Parcial | La primera publicación configura el seguimiento. No se cambia ni se renombra |
 | A7 | Tags | Parcial | Se ven, se localizan y se comparan |
+
+«Verificado» quiere decir con pruebas, en Linux. Qué sistemas faltan está en [VALIDATION.md](../VALIDATION.md).
 
 Prueba de salida, cumplida en `amend.test.ts` y `amend.spec.ts`: corregir el mensaje conserva lo preparado y lo que no; el original se abre tras reiniciar, también después de `git gc`; si otro proceso mueve HEAD, se cancela.
 
@@ -25,7 +27,7 @@ Prueba de salida, cumplida en `amend.test.ts` y `amend.spec.ts`: corregir el men
 | B1 | Referencias rotas | Pendiente | |
 | B2 | Bloqueos | Parcial | Se explica que otro proceso tiene el índice y nunca se borra. Falta decir en qué worktree y cómo comprobarlo |
 | B3 | Conectividad | Parcial | Distingue credenciales, clave del servidor, red, repositorio inexistente y rechazo. Faltan las comprobaciones |
-| B4 | Operaciones pendientes | Parcial | Reconoce fusión, rebase, cherry-pick, revert y bisect. Solo termina o aborta la fusión |
+| B4 | Operaciones pendientes | Parcial | Reconoce fusión, rebase, cherry-pick, revert y bisect. Termina o aborta la fusión y la reversión de un commit |
 | B5 | Reflog visual | Pendiente | |
 | B6 | Integridad | Pendiente | |
 
@@ -76,6 +78,6 @@ F1, F2 y F3, pendientes. F3 puede partir de los puntos de A1.
 
 | | | Estado | Qué hay |
 | --- | --- | --- | --- |
-| H1 | Historial de operaciones | Parcial | Solo las correcciones de A2 |
+| H1 | Historial de operaciones | Parcial | Solo lo que deja un punto de recuperación: A2, A3 y A5 |
 | H2 | Simulación | Parcial | Cada operación tiene su revisión; no hay una común |
 | H3 | IA local | Parcial | Propone el mensaje del commit y el texto de una PR |

@@ -50,7 +50,10 @@ export type TabDialog =
   /** `via`: se soltó sobre esta rama remota y se fusiona en la local que la sigue. */
   | { kind: 'merge'; route: Route; via?: End }
   | { kind: 'abort' }
-  | { kind: 'amend' } | { kind: 'recovery' }
+  | { kind: 'amend' } | { kind: 'uncommit' } | { kind: 'recovery' }
+  | { kind: 'revert'; oid: string }
+  /** `pick`: la rama desde la que se ha pedido. */
+  | { kind: 'clean'; pick?: string }
   | { kind: 'task-space' }
   /** Sin tarea, una nueva. */
   | { kind: 'task-edit'; key: string | null }
@@ -290,7 +293,8 @@ export function report(tab: RepoTab | null, error: unknown): ErrorInfo {
 
 export const openShell = (dialog: ShellDialog): void => useShell.setState({ dialog })
 export const closeShell = (): void => useShell.setState({ dialog: null })
-export const openDialog = (tab: RepoTab, dialog: TabDialog): void => tab.set({ dialog })
+/** Los avisos se ven por encima del diálogo. Uno de algo que ya salió bien no puede taparle los botones a lo siguiente. */
+export const openDialog = (tab: RepoTab, dialog: TabDialog): void => tab.set((s) => ({ dialog, notices: s.notices.filter((n) => n.tone !== 'ok') }))
 export function closeDialog(tab: RepoTab): void {
   for (const key of tab.memory.keys()) if (key.startsWith('dialog:')) tab.memory.delete(key)
   tab.set({ dialog: null })

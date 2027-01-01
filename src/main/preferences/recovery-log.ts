@@ -31,14 +31,14 @@ export class RecoveryLog implements RecoveryJournal {
   all(): RecoveryEntry[] { return this.#points }
 
   /** A diferencia de las preferencias, aquí un fallo al guardar llega a quien lo pide: detiene la operación. */
-  async put(next: RecoveryEntry): Promise<void> {
+  async put(...next: RecoveryEntry[]): Promise<void> {
     const before = this.#points
-    this.#points = [...before.filter((p) => p.id !== next.id), next]
+    const ids = new Set(next.map((p) => p.id))
+    this.#points = [...before.filter((p) => !ids.has(p.id)), ...next]
     try {
       await this.#save()
     } catch (error) {
-      const old = before.find((p) => p.id === next.id)
-      this.#points = [...this.#points.filter((p) => p.id !== next.id), ...(old ? [old] : [])]
+      this.#points = [...this.#points.filter((p) => !ids.has(p.id)), ...before.filter((p) => ids.has(p.id))]
       throw error
     }
   }

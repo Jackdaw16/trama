@@ -29,7 +29,7 @@ export interface RecoveryEntry {
 /** Dónde se apunta qué pasó. `put` falla si no ha podido escribir: sin registro no hay salvaguarda. */
 export interface RecoveryJournal {
   all(): RecoveryEntry[]
-  put(entry: RecoveryEntry): Promise<void>
+  put(...entries: RecoveryEntry[]): Promise<void>
   drop(ids: ReadonlySet<string>): Promise<void>
 }
 
@@ -37,7 +37,7 @@ export interface RecoveryJournal {
 export class MemoryJournal implements RecoveryJournal {
   #points: RecoveryEntry[] = []
   all(): RecoveryEntry[] { return this.#points }
-  put(entry: RecoveryEntry): Promise<void> { this.#points = [...this.#points.filter((p) => p.id !== entry.id), entry]; return Promise.resolve() }
+  put(...entries: RecoveryEntry[]): Promise<void> { const ids = new Set(entries.map((e) => e.id)); this.#points = [...this.#points.filter((p) => !ids.has(p.id)), ...entries]; return Promise.resolve() }
   drop(ids: ReadonlySet<string>): Promise<void> { this.#points = this.#points.filter((p) => !ids.has(p.id)); return Promise.resolve() }
 }
 
@@ -45,35 +45,36 @@ const MAX_POINTS = 500
 /** Con milésimas: el nombre ordena los puntos por antigüedad. */
 const stamp = (at: number): string => new Date(at).toISOString().replace(/[-:.]/g, '')
 const zero = (repo: Repo): string => '0'.repeat(repo.objectFormat === 'sha256' ? 64 : 40)
-const tipOf = async (runner: GitRunner, repo: Repo, ref: string): Promise<string | null> => {
-  const r = await runner.run({ cwd: repo.root, quiet: true, args: ['rev-parse', '--quiet', '--verify', ref] })
-  return r.code === 0 ? r.stdout.toString('latin1').trim() : null
-}
 
 /** Guarda el commit que se va a dejar atrás. Si algo falla, no queda nada a medias y quien llama no debe seguir. */
-export async function savePoint(runner: GitRunner, repo: Repo, journal: RecoveryJournal, what: { operation: string; branch: string; before: string }): Promise<RecoveryEntry> {
+export const savePoint = async (runner: GitRunner, repo: Repo, journal: RecoveryJournal, what: Saved): Promise<RecoveryEntry> => (await savePoints(runner, repo, journal, [what]))[0]!
+
+interface Saved { operation: string; branch: string; before: string }
+/** Lo mismo con varios a la vez: todos o ninguno. */
+export async function savePoints(runner: GitRunner, repo: Repo, journal: RecoveryJournal, list: Saved[]): Promise<RecoveryEntry[]> {
   const at = Date.now()
-  const id = `${stamp(at)}-${what.operation}-${randomBytes(6).toString('hex')}`
-  const entry: RecoveryEntry = { id, ...what, repo: repo.commonDir, worktree: repo.root, after: null, at }
-  const ref = RECOVERY_SPACE + id
-  const failed = (detail?: string, cause?: unknown): AppError => new AppError('GIT_FAILED', 'No se ha podido guardar el punto de recuperación, así que no se ha cambiado nada.', { ...(detail ? { detail } : {}), cause })
+  const entries = list.map((what): RecoveryEntry => ({ id: `${stamp(at)}-${what.operation}-${randomBytes(6).toString('hex')}`, ...what, repo: repo.commonDir, worktree: repo.root, after: null, at }))
+  const failed = (detail?: string, cause?: unknown): AppError => new AppError('GIT_FAILED', `No se ${entries.length === 1 ? 'ha podido guardar el punto' : 'han podido guardar los puntos'} de recuperación, así que no se ha cambiado nada.`, { ...(detail ? { detail } : {}), cause })
   // El valor anterior es «no existe»: nunca se escribe sobre otra referencia.
-  const made = await runner.run({ cwd: repo.root, kind: 'write', args: ['update-ref', ref, what.before, zero(repo)] })
+  const stdin = `start\n${entries.map((e) => `update ${RECOVERY_SPACE}${e.id} ${e.before} ${zero(repo)}\n`).join('')}prepare\ncommit\n`
+  const made = await runner.run({ cwd: repo.root, kind: 'write', args: ['update-ref', '--stdin'], stdin })
   if (made.code !== 0) throw failed(classifyFailure(made, '').detail)
-  if ((await tipOf(runner, repo, ref)) !== what.before) throw failed()
+  const now = await runner.run({ cwd: repo.root, quiet: true, args: ['for-each-ref', '--format=%(refname) %(objectname)', `${RECOVERY_SPACE}${stamp(at)}-*`] })
+  const there = new Set(now.stdout.toString('latin1').split('\n'))
+  if (now.code !== 0 || !entries.every((e) => there.has(`${RECOVERY_SPACE}${e.id} ${e.before}`))) throw failed()
   try {
-    await journal.put(entry)
+    await journal.put(...entries)
   } catch (error) {
-    await removeRefs(runner, repo, [{ id, oid: what.before }]).catch(() => undefined)
+    await removeRefs(runner, repo, entries.map((e) => ({ id: e.id, oid: e.before }))).catch(() => undefined)
     throw failed(error instanceof Error ? error.message : undefined, error)
   }
-  return entry
+  return entries
 }
 
 /** Consta que la operación no llegó a hacerse: el punto sobra. Con un resultado incierto no se llama a esto. */
-export async function dropUnused(runner: GitRunner, repo: Repo, journal: RecoveryJournal, entry: RecoveryEntry): Promise<void> {
-  await removeRefs(runner, repo, [{ id: entry.id, oid: entry.before }])
-  await journal.drop(new Set([entry.id]))
+export async function dropUnused(runner: GitRunner, repo: Repo, journal: RecoveryJournal, ...entries: RecoveryEntry[]): Promise<void> {
+  await removeRefs(runner, repo, entries.map((e) => ({ id: e.id, oid: e.before })))
+  await journal.drop(new Set(entries.map((e) => e.id)))
 }
 
 export async function listPoints(runner: GitRunner, repo: Repo, journal: RecoveryJournal): Promise<RecoveryPoint[]> {

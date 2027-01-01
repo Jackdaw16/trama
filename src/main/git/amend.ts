@@ -1,4 +1,4 @@
-import type { AmendContent, AmendOutcome, AmendPlan, CompareFiles, DiffDoc, RewriteStop } from '../../shared/types'
+import type { AmendContent, AmendOutcome, AmendPlan, CompareFiles, DiffDoc, RewriteStop, TipCommit } from '../../shared/types'
 import { AppError } from './app-error'
 import { classifyFailure } from './classify'
 import { commit, hasHook } from './commit'
@@ -22,7 +22,7 @@ const MAX_FILES = 5000
 const HOOKS = ['pre-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit', 'post-rewrite']
 
 export async function planAmend(runner: GitRunner, repo: Repo, state: RepoState, doubtful: string[], planId: string): Promise<AmendRecord> {
-  const { stops, notes, parents, lastFetch } = await reviewTip(runner, repo, state, doubtful)
+  const { stops, notes, parents, lastFetch } = await reviewTip(runner, repo, state, doubtful, 'amend')
   const oid = state.status.oid
   const staged = state.status.entries.filter((e) => e.x !== '.' && e.type !== 'untracked' && e.type !== 'unmerged')
   const plan: AmendPlan = {
@@ -52,7 +52,7 @@ export async function planAmend(runner: GitRunner, repo: Repo, state: RepoState,
 const stagedStop = (submodule: string | undefined): RewriteStop | null => submodule === undefined ? null
   : { code: 'submodule', text: `${submodule} es un submódulo preparado, y Trama no los confirma. Puedes corregir solo el mensaje.` }
 
-async function readTip(runner: GitRunner, repo: Repo, oid: string): Promise<AmendPlan['commit']> {
+export async function readTip(runner: GitRunner, repo: Repo, oid: string): Promise<TipCommit> {
   const [meta, raw] = await Promise.all([
     runner.run({ cwd: repo.root, quiet: true, args: ['log', '-1', '--no-show-signature', '--no-notes', '--no-color', '--format=%an%x00%ae%x00%at%x00%B', oid, '--'] }),
     runner.run({ cwd: repo.root, quiet: true, args: ['cat-file', 'commit', oid] })
@@ -64,7 +64,7 @@ async function readTip(runner: GitRunner, repo: Repo, oid: string): Promise<Amen
 const signs = async (runner: GitRunner, repo: Repo): Promise<boolean> =>
   (await runner.run({ cwd: repo.root, quiet: true, args: ['config', '--type=bool', '--get', 'commit.gpgSign'] })).stdout.toString('latin1').trim() === 'true'
 
-async function listFiles(runner: GitRunner, repo: Repo, args: (format: '--name-status' | '--numstat') => string[], from: string, to: string): Promise<CompareFiles> {
+export async function listFiles(runner: GitRunner, repo: Repo, args: (format: '--name-status' | '--numstat') => string[], from: string, to: string): Promise<CompareFiles> {
   const opts = { cwd: repo.root, limits: { maxBytes: 64 * 1024 * 1024 } }
   const [names, stats] = await Promise.all([runner.run({ ...opts, args: args('--name-status') }), runner.run({ ...opts, quiet: true, args: args('--numstat') })])
   if (names.code !== 0) throw classifyFailure(names, 'Git no ha podido listar los archivos del commit.')
@@ -93,7 +93,7 @@ export async function runAmend(
   if (!onlyMessage && plan.files?.staged == null) throw new AppError('NOTHING_STAGED', plan.stagedStop?.text ?? 'No hay nada preparado que añadir.')
   if (onlyMessage && message.trim() === plan.commit!.message.trim()) throw new AppError('BAD_REQUEST', 'El mensaje es el mismo: no hay nada que corregir.')
   // Mientras se escribía el mensaje, otro programa puede haberlo publicado sin mover la rama.
-  const [stop] = (await reviewTip(runner, repo, state, record.doubtful)).stops
+  const [stop] = (await reviewTip(runner, repo, state, record.doubtful, 'amend')).stops
   if (stop) throw new AppError('STALE_STATE', stop.text)
 
   const { oid, branch } = state.head

@@ -67,8 +67,8 @@ async function commitsOnly(runner: GitRunner, opts: { cwd: string; signal: Abort
 }
 
 /** Archivos que difieren entre dos árboles. `from` es la base común o el otro extremo, según lo que se pregunte. */
-export async function compareFiles(runner: GitRunner, repo: Repo, from: string, to: string, signal: AbortSignal): Promise<CompareFiles> {
-  const opts = { cwd: repo.root, signal, limits: { maxBytes: 64 * 1024 * 1024 } }
+export async function compareFiles(runner: GitRunner, repo: Repo, from: string, to: string, signal: AbortSignal, env?: Record<string, string>): Promise<CompareFiles> {
+  const opts = { cwd: repo.root, signal, limits: { maxBytes: 64 * 1024 * 1024 }, ...(env ? { env } : {}) }
   const [names, stats] = await Promise.all([
     runner.run({ ...opts, args: listArgs(to, from, '--name-status') }),
     runner.run({ ...opts, quiet: true, args: listArgs(to, from, '--numstat') })
@@ -120,15 +120,18 @@ export interface Simulated {
   /** Con este entorno se pueden leer los objetos del resultado. Deja de valer al volver. */
   env: Record<string, string>
 }
-/** Calcula una fusión en un almacén temporal y deja leer el resultado antes de borrarlo. */
-export async function simulateMerge<T>(runner: GitRunner, repo: Repo, target: string, source: string, read: (result: Simulated) => Promise<T>, signal?: AbortSignal): Promise<T> {
+/**
+ * Calcula una fusión en un almacén temporal y deja leer el resultado antes de borrarlo. `base`: el punto de partida, si no es
+ * el antepasado común. Revertir es justo eso: ir hacia el padre de un commit partiendo de él.
+ */
+export async function simulateMerge<T>(runner: GitRunner, repo: Repo, target: string, source: string, read: (result: Simulated) => Promise<T>, signal?: AbortSignal, base?: string): Promise<T> {
   const scratch = await mkdtemp(join(tmpdir(), 'trama-forecast-'))
   const env = { GIT_OBJECT_DIRECTORY: scratch, GIT_ALTERNATE_OBJECT_DIRECTORIES: quoteAlternate(repo.objectsDir) }
   try {
     const result = await runner.run({
-      cwd: repo.root, ...(signal ? { signal } : {}), env, args: ['-c', 'merge.conflictStyle=zdiff3', 'merge-tree', '--write-tree', '-z', '--messages', target, source]
+      cwd: repo.root, ...(signal ? { signal } : {}), env, args: ['-c', 'merge.conflictStyle=zdiff3', 'merge-tree', '--write-tree', '-z', '--messages', ...(base ? [`--merge-base=${base}`] : []), target, source]
     })
-    if (result.code !== 0 && result.code !== 1) throw failure(repo, result, 'Git no ha podido simular la fusión.')
+    if (result.code !== 0 && result.code !== 1) throw failure(repo, result, base ? 'Git no ha podido simular la reversión.' : 'Git no ha podido simular la fusión.')
     const parsed = parseMergeTree(result.stdout)
     return await read({ ...parsed, paths: result.code === 0 ? [] : parsed.paths, env })
   } finally {

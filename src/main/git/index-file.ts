@@ -73,15 +73,16 @@ export class IndexDraft {
 
   /**
    * Borrador con lo que lleva un commit, sin nada de lo preparado. `-m` aprovecha lo que el índice sabe de los archivos sin
-   * cambios, para no volver a leerlos todos, y `-i` evita que mire el disco.
+   * cambios, para no volver a leerlos todos, y `-i` evita que mire el disco. Con `apart` es solo para trabajar: lo preparado
+   * sigue en el índice real. Sin él, se hace para ponerlo en su sitio.
    */
-  static async ofCommit(runner: GitRunner, repo: Repo, base: Base, oid: string): Promise<IndexDraft> {
+  static async ofCommit(runner: GitRunner, repo: Repo, base: Base, oid: string, apart = true): Promise<IndexDraft> {
     const draft = await IndexDraft.open(runner, repo, base)
-    draft.apart = true
+    draft.apart = apart
     const r = await runner.run({ cwd: repo.root, kind: 'write', args: ['read-tree', '-i', '-m', oid], env: draft.env })
     if (r.code === 0) return draft
     await draft.dispose()
-    throw classifyFailure(r, 'Git no ha podido leer el último commit.')
+    throw classifyFailure(r, 'Git no ha podido leer el commit.')
   }
 
   /** Entradas de las rutas pedidas, tal como están en el borrador o en el índice real. */

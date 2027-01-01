@@ -53,6 +53,8 @@ async function check(runner: GitRunner, repo: Repo, paths: string[], tree?: stri
   return out
 }
 const hidden = (m: Match | undefined): boolean => m !== undefined && !m.rule.startsWith('!')
+/** De estas rutas, las que Git dejaría de enseñar si no estuvieran en el índice. */
+export const unseen = async (runner: GitRunner, repo: Repo, paths: string[]): Promise<string[]> => { const rules = await check(runner, repo, paths); return paths.filter((p) => hidden(rules.get(p))) }
 
 async function readRules(repo: Repo): Promise<Buffer | null> {
   const path = join(repo.root, FILE)

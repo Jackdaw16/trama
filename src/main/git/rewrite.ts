@@ -7,7 +7,7 @@ import type { Repo } from './repo'
 import { blockedReason, type RepoState } from './state'
 
 /**
- * ¿Se puede sustituir el último commit sin estropearle nada a nadie? Solo si consta que es privado. Que la rama no siga a
+ * ¿Se puede sustituir o deshacer el último commit sin estropearle nada a nadie? Solo si consta que es privado. Que la rama no siga a
  * ninguna remota no lo demuestra, y lo que este clon sabe de sus remotos es lo que vio la última vez. Ante la duda, no.
  * Todo son lecturas locales: preguntar al remoto es otra acción, y la pide quien usa Trama.
  */
@@ -32,10 +32,22 @@ export function protectedNames(state: Pick<RepoState, 'refs' | 'remotes'>): Set<
 
 const lines = (b: Buffer): string[] => b.toString('utf8').split('\n').filter(Boolean)
 const some = (names: string[]): string => `${names.slice(0, 2).join(' y en ')}${names.length > 2 ? ` y ${names.length - 2} más` : ''}`
-const AGAIN = 'Haz otro commit con la corrección, o crea una rama desde aquí.'
+/** Las reglas son las mismas para corregir y para deshacer. Lo que cambia es la consecuencia y qué hacer en su lugar. */
+const WORDS = {
+  amend: {
+    again: 'Haz otro commit con la corrección, o crea una rama desde aquí.', no: 'Trama no lo sustituye', published: 'Cambiarlo aquí dejaría dos versiones del mismo commit.', tagged: 'que seguiría en la versión anterior',
+    merge: 'Es un commit de fusión. Trama todavía no los corrige: hazlo con Git, o corrige en otro commit.', shallow: 'Sustituirlo cortaría la historia.', also: 'que se quedará con la versión anterior'
+  },
+  uncommit: {
+    again: 'Reviértelo con otro commit, o crea una rama desde aquí.', no: 'Trama no lo deshace', published: 'Quitarlo de aquí no lo quita de allí.', tagged: 'que lo seguiría teniendo',
+    merge: 'Es un commit de fusión, y Trama no los deshace. Reviértelo con otro commit.', shallow: 'No hay a dónde volver.', also: 'que lo conserva'
+  }
+} as const
+export type Rewrite = keyof typeof WORDS
 
 /** `doubtful`: commits de envíos que Trama lanzó y no sabe si llegaron. */
-export async function reviewTip(runner: GitRunner, repo: Repo, state: RepoState, doubtful: string[]): Promise<TipReview> {
+export async function reviewTip(runner: GitRunner, repo: Repo, state: RepoState, doubtful: string[], intent: Rewrite): Promise<TipReview> {
+  const words = WORDS[intent]
   const out: TipReview = { stops: [], notes: [], parents: [], lastFetch: await lastFetch(repo) }
   const stop = (code: RewriteStop['code'], text: string): void => { out.stops.push({ code, text }) }
   const blocked = blockedReason(state)
@@ -43,27 +55,27 @@ export async function reviewTip(runner: GitRunner, repo: Repo, state: RepoState,
   if (state.head.kind === 'unborn') { stop('nothing', 'La rama todavía no tiene ningún commit.'); return out }
   if (state.head.kind === 'detached') { stop('nothing', 'HEAD está separado de cualquier rama. Crea una rama aquí antes.'); return out }
   const { oid, branch, ref } = state.head
-  if (protectedNames(state).has(branch.toLowerCase())) stop('protected', `${branch} está protegida: Trama no cambia lo que ya está en ella. ${AGAIN}`)
+  if (protectedNames(state).has(branch.toLowerCase())) stop('protected', `${branch} está protegida: Trama no cambia lo que ya está en ella. ${words.again}`)
 
   const { parents, missing } = await readParents(runner, repo, oid)
   out.parents = parents
-  if (missing.length > 0) stop('shallow', 'El padre de este commit no está en este clon poco profundo. Sustituirlo cortaría la historia.')
-  if (parents.length > 1) stop('merge', 'Es un commit de fusión. Trama todavía no los corrige: hazlo con Git, o corrige en otro commit.')
+  if (missing.length > 0) stop('shallow', `El padre de este commit no está en este clon poco profundo. ${words.shallow}`)
+  if (parents.length > 1) stop('merge', words.merge)
 
   const holders = await runner.run({ cwd: repo.root, quiet: true, args: ['for-each-ref', `--contains=${oid}`, '--format=%(refname)', 'refs/heads', 'refs/remotes', 'refs/tags'] })
-  if (holders.code !== 0) { stop('unsure', `Git no ha podido decir qué ramas contienen este commit. ${AGAIN}`); return out }
+  if (holders.code !== 0) { stop('unsure', `Git no ha podido decir qué ramas contienen este commit. ${words.again}`); return out }
   const within = lines(holders.stdout)
   const short = (space: string): string[] => within.filter((r) => r.startsWith(space) && !state.refs.find((x) => x.ref === r)?.symref).map((r) => r.slice(space.length))
   const [remote, tags, locals] = [short('refs/remotes/'), short('refs/tags/'), short('refs/heads/')]
-  if (remote.length > 0) stop('published', `Ya está publicado en ${some(remote)}. Cambiarlo aquí dejaría dos versiones del mismo commit. ${AGAIN}`)
-  if (tags.length > 0) stop('tagged', `Tiene el tag ${some(tags)}, que seguiría en la versión anterior. ${AGAIN}`)
+  if (remote.length > 0) stop('published', `Ya está publicado en ${some(remote)}. ${words.published} ${words.again}`)
+  if (tags.length > 0) stop('tagged', `Tiene el tag ${some(tags)}, ${words.tagged}. ${words.again}`)
   if (out.stops.length > 0) return out
 
   const doubt = await firstDoubt(runner, repo, state, oid, locals, doubtful)
-  if (doubt) { stop('unsure', `${doubt} Como puede que alguien ya lo tenga, Trama no lo sustituye. ${AGAIN}`); return out }
+  if (doubt) { stop('unsure', `${doubt} Como puede que alguien ya lo tenga, ${words.no}. ${words.again}`); return out }
 
   const others = locals.filter((name) => name !== ref.slice(11))
-  if (others.length > 0) out.notes.push(`También está en ${some(others)}, que se quedará con la versión anterior.`)
+  if (others.length > 0) out.notes.push(`También está en ${some(others)}, ${words.also}.`)
   return out
 }
 

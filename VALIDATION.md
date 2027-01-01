@@ -1,8 +1,8 @@
 # Validación
 
-Versión **1.3.0-rc.1**, 27-12-2026. Es una candidata para un piloto pequeño: simplifica la interfaz de 1.2.0-rc.1 y añade corregir el último commit y los puntos de recuperación. **Esta versión no se ha usado todavía en un equipo real, ningún paquete está firmado, y desde Trama no se ha creado ninguna pull request ni se ha leído o escrito ninguna tarea en GitHub ni en Azure.**
+Versión **1.3.0-rc.1**, 27-12-2026. Es una candidata para un piloto pequeño: simplifica la interfaz de 1.2.0-rc.1 y añade corregir y deshacer el último commit, revertir, limpiar ramas y los puntos de recuperación. **Esta versión no se ha usado todavía en un equipo real, ningún paquete está firmado, y desde Trama no se ha creado ninguna pull request ni se ha leído o escrito ninguna tarea en GitHub ni en Azure.**
 
-Las cifras por sistema y las de la IA local son de **1.1.0-rc.1**, que pasó todas sus pruebas en Windows, macOS y Fedora, en máquinas de CI. Las de 1.3.0-rc.1 son las del equipo de desarrollo; las de la CI están en su PR.
+Las cifras por sistema y las de la IA local son de **1.1.0-rc.1**, que pasó todas sus pruebas en Windows, macOS y Fedora, en máquinas de CI. Las de 1.3.0-rc.1 son las del equipo de desarrollo. **Corregir un commit ya ha pasado en los tres sistemas ([ejecución](https://github.com/Jackdaw16/trama/actions/runs/52115942274)). Deshacer, revertir y limpiar ramas han pasado en Linux y en macOS; en Windows, todo menos una prueba de ramas con nombres raros, que pedía un nombre imposible allí ([ejecución](https://github.com/Jackdaw16/trama/actions/runs/52164488344)). Está corregida y falta repetirla.**
 
 Lo comprobado en rc.2 a rc.6 está en [docs/VALIDACION-ANTERIOR.md](docs/VALIDACION-ANTERIOR.md), y el rendimiento, en [docs/MEDICIONES.md](docs/MEDICIONES.md). Sus cifras no son del piloto.
 
@@ -32,8 +32,8 @@ Ubuntu 24.04, Node 24.24.0, Git 2.56.1, usuario sin privilegios y sandbox de Chr
 
 | Orden | Resultado |
 | --- | --- |
-| `npm run verify`, con 1.3.0-rc.1 | Correcto: tipos y lint sin errores, 70 unitarias, 475 de integración y 54 E2E |
-| `npm run test:packaging` | 11 de 11 |
+| `npm run verify`, con 1.3.0-rc.1 | Correcto: tipos y lint sin errores, 70 unitarias, 507 de integración, 59 E2E y la prueba de humo |
+| `npm run test:packaging` | 13 de 13 |
 | 18 operaciones de Tareas con Azure CLI 2.94.1 y la extensión 1.0.13 de verdad, con la red sustituida | Acepta los argumentos y pide la dirección y el cuerpo esperados. No dice qué contestaría Azure |
 | Ventana en Wayland, 12 arranques | 0 con el paquete recibido, 12 con el arreglo |
 | Firma del RPM con una clave desechable | Se firma y se verifica. Falla sin clave, con una huella corta, con el paquete manipulado y con una clave desconocida |
@@ -51,6 +51,19 @@ Con Git de verdad, en repositorios temporales y remotos locales. Los casos está
 | Lo que se rechaza | Ramas protegidas, commits publicados con y sin seguimiento, con tag, de fusión, en el borde de un clon poco profundo, y seis casos en que no se puede saber |
 | Índices poco corrientes | Alta pendiente, checkout parcial, renombrado preparado, primer commit, commit vacío y SHA-256 |
 | Hooks y firma | Uno que se niega, uno que prepara algo, uno que rehace el commit, firma que falla y firma que se perdería. La firma, con un programa de mentira y no en Windows |
+
+## Deshacer, revertir y limpiar ramas
+
+Con Git de verdad y repositorios temporales, en `uncommit.test.ts`, `revert.test.ts`, `clean.test.ts` y `undo.spec.ts`. El resultado se compara con el de Git sobre una copia del mismo repositorio. También con `reftable` y con SHA-256. [En la CI](https://github.com/Jackdaw16/trama/actions/runs/52164488344) pasaron las 507 de integración en Linux y 505 en macOS, con 2 omitidas. En Windows pasaron 487, con 19 omitidas y un fallo de la propia prueba, ya corregido: usaba comillas dobles en el nombre de una rama. Las 59 E2E pasaron en los tres. **Falta repetir Windows con la prueba corregida.**
+
+| | Qué se ha comprobado |
+| --- | --- |
+| Deshacer | El índice y el estado quedan como con `git reset --soft` o `--mixed`, y el disco, idéntico. Si algo solo está preparado, no se ofrece dejarlo sin preparar. Avisa de lo que un `.gitignore` ocultaría |
+| Lo que no se deshace | Lo protegido, lo publicado, con tag, dudoso, de fusión y el primer commit |
+| Revertir | El árbol y el mensaje son los de `git revert`, también al revertir una reversión y con cada padre de una fusión. Mirar la propuesta no escribe ni un objeto |
+| Con conflictos | Se resuelve, se termina o se aborta. Lo decidido se guarda antes en un stash. Si un hook rechaza el commit, queda en curso. Una serie empezada con Git no se toca |
+| Limpiar | Solo lo que está entero en la referencia. Se quedan la activa, las protegidas, las abiertas en otro worktree y las que tienen allí un rebase o un bisect a medias. Los remotos, igual que estaban |
+| Cambios a la vez | Un commit ajeno, otra rama, otra preparación o una rama movida justo antes de escribir: no se hace nada y no queda ningún punto de sobra |
 
 ## La IA local
 

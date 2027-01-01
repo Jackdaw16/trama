@@ -1,4 +1,4 @@
-import { GitBranch, GitBranchPlus } from 'lucide-react'
+import { GitBranch } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/overlays'
@@ -9,10 +9,11 @@ import { call, toInfo } from '@/lib/api'
 import { useDelayed, useKept } from '@/lib/hooks'
 import { cn, formatFull, formatWhen, plural, shortOid } from '@/lib/utils'
 import { confirmAmend } from '@/state/amend'
-import { closeDialog, openDialog, useRepoTab, useSnapshot, useTab } from '@/state/store'
+import { closeDialog, useRepoTab, useSnapshot, useTab } from '@/state/store'
 import type { ErrorInfo } from '../../../../shared/errors'
 import type { AmendContent, AmendPlan, DiffDoc } from '../../../../shared/types'
 import { ThreadProgress } from '../workspace/ThreadProgress'
+import { Choice, Failure, Refused } from './parts'
 
 const GUIDE = 72
 const split = (message: string): { subject: string; body: string } => { const at = message.indexOf('\n'); return at < 0 ? { subject: message, body: '' } : { subject: message.slice(0, at), body: message.slice(at + 1).replace(/^\n+/, '') } }
@@ -54,7 +55,7 @@ export function AmendDialog() {
     <Dialog open onOpenChange={close} title="Corregir el último commit" footer={<><Button onClick={close}>Cerrar</Button></>}>
       {slow && <p role="status" className="flex items-center gap-2 text-fg-2"><ThreadProgress percent={null} /> Revisando…</p>}
       {error && <div role="alert"><Warn>{error.message}</Warn></div>}
-      {plan && <Refused plan={plan} />}
+      {plan && <Refused commit={plan.commit} stops={plan.stops} />}
     </Dialog>
   )
 
@@ -92,11 +93,11 @@ export function AmendDialog() {
           <p className="mt-0.5 truncate text-[12px] text-fg-3" title={`${commit.oid}\n${commit.author.name} <${commit.author.email}>\n${formatFull(commit.author.time)}`}><span className="code">{shortOid(commit.oid)}</span> de {commit.author.name}, {formatWhen(commit.author.time)}. Autor y fecha se conservan.</p>
           {draft && !mine && <div role="alert"><Warn>El último commit ya no es {shortOid(draft.oid)}: ahora es {shortOid(commit.oid)}. Lo que habías escrito era para el otro y no se le pone a este: «{draft.subject}».</Warn></div>}
           {stale && <div role="alert"><Warn>{stale}</Warn></div>}
-          {error && <div role="alert" className="mt-2.5 rounded-md border border-danger/40 bg-del-bg px-3 py-2"><p className="text-pretty">{error.message}</p>{error.detail && <pre className="code selectable mt-1.5 max-h-32 overflow-auto whitespace-pre-wrap text-fg-2">{error.detail}</pre>}</div>}
+          {error && <Failure error={error} />}
           <div role="radiogroup" aria-label="Qué se corrige" className="mt-3 space-y-1.5">
-            <Option value="staged" checked={content === 'staged'} disabled={!usable} title="El mensaje y lo preparado" onChange={setChosen}
+            <Choice<AmendContent> value="staged" checked={content === 'staged'} disabled={!usable} title="El mensaje y lo preparado" onChange={setChosen}
               note={plan.stagedStop?.text ?? (usable ? `${plural(plan.staged.length, 'archivo preparado entra', 'archivos preparados entran')} en el commit.${plan.unstaged > 0 ? ' Lo que está sin preparar, no.' : ''}` : 'No hay nada preparado que añadir.')} />
-            <Option value="message" checked={content === 'message'} title="Solo el mensaje" onChange={setChosen}
+            <Choice<AmendContent> value="message" checked={content === 'message'} title="Solo el mensaje" onChange={setChosen}
               note={plan.staged.length > 0 ? `${plural(plan.staged.length, 'archivo preparado sigue preparado', 'archivos preparados siguen preparados')} y fuera del commit.` : 'El contenido no cambia.'} />
           </div>
           <div className="mt-3 rounded-md border border-line-strong bg-base focus-within:border-accent">
@@ -123,15 +124,6 @@ export function AmendDialog() {
   )
 }
 
-function Option({ value, checked, disabled = false, title, note, onChange }: { value: AmendContent; checked: boolean; disabled?: boolean; title: string; note: string; onChange: (v: AmendContent) => void }) {
-  return (
-    <button type="button" role="radio" aria-checked={checked} disabled={disabled} onClick={() => onChange(value)} className="flex w-full items-start gap-2.5 rounded-md border px-2.5 py-1.5 text-left enabled:hover:bg-hover aria-checked:border-accent aria-checked:bg-accent/8 disabled:cursor-not-allowed">
-      <span aria-hidden className={cn('mt-1 flex size-3.5 shrink-0 items-center justify-center rounded-full border', checked ? 'border-accent' : 'border-line-strong')}>{checked && <span className="size-1.5 rounded-full bg-accent" />}</span>
-      <span className="min-w-0"><span className={cn('block font-medium', disabled && 'text-fg-3')}>{title}</span><span className="block text-[12px] text-pretty text-fg-2">{note}</span></span>
-    </button>
-  )
-}
-
 function Preview({ plan, content, path }: { plan: AmendPlan; content: AmendContent; path: string }) {
   const tab = useRepoTab()
   const [doc, setDoc] = useState<DiffDoc | null>(null)
@@ -142,17 +134,4 @@ function Preview({ plan, content, path }: { plan: AmendPlan; content: AmendConte
     return () => { live = false }
   }, [tab, plan, content, path])
   return <DiffBody doc={doc} error={error} loading={!doc && !error} action={null} scroll={`amend:${content}:${path}`} />
-}
-
-/** Por qué no, y qué se puede hacer en su lugar. */
-function Refused({ plan }: { plan: AmendPlan }) {
-  const tab = useRepoTab()
-  const { commit, stops } = plan
-  return (
-    <>
-      {commit && <p className="truncate text-fg-2"><span className="code text-fg-3">{shortOid(commit.oid)}</span> {split(commit.message).subject || 'Sin asunto'}</p>}
-      {stops.map((s) => <Warn key={s.code}>{s.text}</Warn>)}
-      {commit && !stops.some((s) => s.code === 'operation' || s.code === 'nothing') && <Button size="sm" className="mt-3" onClick={() => openDialog(tab, { kind: 'branch', start: commit.oid, label: shortOid(commit.oid) })}><GitBranchPlus size={14} /> Crear rama desde aquí…</Button>}
-    </>
-  )
 }

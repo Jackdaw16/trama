@@ -6,6 +6,8 @@ import { Dialog, DialogScope } from '@/components/ui/overlays'
 import { AmendDialog } from '@/features/commit/AmendDialog'
 import { AssistantDialog } from '@/features/commit/AssistantDialog'
 import { RecoveryDialog } from '@/features/commit/RecoveryDialog'
+import { RevertDialog } from '@/features/commit/RevertDialog'
+import { UncommitDialog } from '@/features/commit/UncommitDialog'
 import { SettingsDialog } from '@/features/settings/SettingsDialog'
 import { call, toInfo } from '@/lib/api'
 import { cn, formatClock, formatNumber, plural, shortOid, shortcut, stashTitle, visibleName } from '@/lib/utils'
@@ -22,6 +24,7 @@ import { DragHint, RouteMenu } from '../compare/RouteMenu'
 import { SpaceDialog } from '../tasks/SpaceDialog'
 import { StartDialog } from '../tasks/StartDialog'
 import { TaskDialog } from '../tasks/TaskDialog'
+import { CleanDialog } from './CleanDialog'
 import { Palette } from './Palette'
 import { ThreadProgress } from './ThreadProgress'
 
@@ -65,6 +68,9 @@ function TabDialogs() {
     case 'merge': return <MergeDialog key={`${dialog.route.source.end}:${dialog.route.target.end}`} route={dialog.route} via={dialog.via} />
     case 'abort': return <AbortDialog />
     case 'amend': return <AmendDialog />
+    case 'uncommit': return <UncommitDialog />
+    case 'revert': return <RevertDialog key={dialog.oid} oid={dialog.oid} />
+    case 'clean': return <CleanDialog pick={dialog.pick} />
     case 'recovery': return <RecoveryDialog />
     case 'ignore': return <IgnoreDialog files={dialog.files} context={dialog.context} />
     case 'assistant': return <AssistantDialog />

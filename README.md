@@ -27,14 +27,16 @@ Cuando haya una candidata publicada estará en [Releases](https://github.com/Jac
 | Proyectos | Varios repositorios en pestañas. Cada una conserva su vista, su borrador y sus operaciones; las que no se ven no consultan Git |
 | Cambios | Estado, diff preparado y sin preparar, preparar y retirar archivos **o bloques**, commit con hooks y firma, primer commit |
 | Corregir | El último commit, si no está publicado: solo el mensaje, o también con lo preparado, viendo antes cómo queda. La versión anterior se guarda y se puede abrir en otra rama |
+| Deshacer | El último commit, si no está publicado. Sus cambios se quedan preparados o sin preparar, y su mensaje vuelve al editor. El disco no cambia |
+| Revertir | Cualquier commit de la rama, también lo publicado y las fusiones, con otro que lo deshace. Antes se ve cómo queda cada archivo y si habrá conflictos |
 | Archivos | Con el clic derecho: descartar lo que no está preparado, restaurar, mover a la papelera, añadir a `.gitignore` con vista previa, copiar la ruta y mostrar en el Explorador, Finder o el gestor de archivos |
 | Historial | Grafo de todas las ramas, padres alternativos en merges, archivos y diff de cada commit, búsqueda en lo cargado, columnas a elegir |
 | Comparar | Dos ramas, tags o commits: qué aporta uno al otro o en qué se diferencian, con archivos y diffs. Arrastrando, con el teclado o desde el menú |
 | Fusionar | Una rama en otra, con revisión previa: commits, archivos, conflictos y mensaje. Avance rápido o commit de fusión. Se puede abortar |
 | Pull requests | Crearlas en GitHub.com con la sesión de GitHub CLI, normales o en borrador. Encuentra la que ya esté abierta para el mismo par |
 | Tareas | GitHub Issues y Azure Boards en una sola vista: buscar, leer, crear, editar, asignarse, cambiar de estado y comentar. Empezar una tarea con una rama en uno o varios repositorios |
-| Conflictos | Resolver una fusión de texto tramo a tramo. Guardar, marcar como resuelto y terminar son tres pasos aparte |
-| Ramas y stash | Por carpetas o en una lista, a elegir en Ajustes. Crear (también desde cualquier commit), cambiar con árbol limpio, guardar y aplicar conservando índice y disco |
+| Conflictos | Resolver una fusión o una reversión de texto tramo a tramo. Guardar, marcar como resuelto y terminar son tres pasos aparte |
+| Ramas y stash | Por carpetas o en una lista, a elegir en Ajustes. Crear (también desde cualquier commit), cambiar con árbol limpio, borrar las que ya están enteras en otra, guardar y aplicar conservando índice y disco |
 | Remotos | Clonar por HTTPS o SSH, Fetch, Pull solo si es avance rápido, Push con destino confirmado. El botón de arriba enseña lo que toca ahora; los demás están en su menú. Nunca fuerza |
 | Asistente | Propone el mensaje del commit y el título y la descripción de una PR con un modelo que va dentro de Trama: sin conexión, sin cuenta y sin clave |
 
@@ -59,6 +61,23 @@ Si hay conflictos se abre el primero. **Abortar fusión…** vuelve al punto de 
 3. Confirma. Trama guarda antes la versión actual en **Puntos de recuperación**, desde donde se abre en otra rama. No caducan: los quitas tú.
 
 No corrige lo publicado, lo que tiene un tag ni nada de `main`. Si no puede asegurar que el commit sea solo tuyo, tampoco, y dice por qué.
+
+### Volver atrás
+
+| Quiero… | Dónde |
+| --- | --- |
+| Arreglar el último commit | **Corregir el último commit…** |
+| Quitarlo y volver a empezar con sus cambios | **Deshacer el último commit…**, en la misma flecha |
+| Deshacer algo ya publicado, o de hace tiempo | En el historial, **Revertir con otro commit…** |
+| Volver a la versión de antes de corregir, deshacer o borrar una rama | **Puntos de recuperación…** |
+
+Si el último commit ya no es solo tuyo, Trama no lo deshace y ofrece revertirlo.
+
+| Revertir | Limpiar ramas |
+| --- | --- |
+| ![Revertir un commit: los archivos que cambian, la diferencia y el mensaje](docs/capturas/revertir.png) | ![Limpiar ramas: las que se pueden borrar y por qué se quedan las demás](docs/capturas/limpiar-ramas.png) |
+
+**Limpiar ramas** está junto a «Ramas». Solo ofrece las que no tienen ningún commit fuera de la rama que elijas, no marca ninguna por ti y no toca los remotos.
 
 ### Empezar una tarea
 
@@ -93,13 +112,14 @@ En Mac, ⌘ en lugar de Ctrl, salvo en Ctrl+Tab. Ctrl+K busca ramas, archivos, c
 
 ## Límites de esta versión
 
-- No hace rebase, squash, reset, borrado de ramas ni push forzado. De la historia solo cambia el último commit, si es privado y no es de fusión. Lo que viene después: [docs/HOJA-DE-RUTA.md](docs/HOJA-DE-RUTA.md).
+- No hace rebase, squash ni push forzado. De la historia solo cambia el último commit, si es privado y no es de fusión. Lo que viene después: [docs/HOJA-DE-RUTA.md](docs/HOJA-DE-RUTA.md).
 - Un punto de recuperación guarda un commit. Lo preparado y lo que solo está en el disco, no.
 - Descartar no se puede deshacer: Ctrl+Z solo recupera el índice. Trama lo dice antes de confirmar.
-- Fusionar exige el árbol limpio, también sin archivos nuevos. Los submódulos que cambien se actualizan después con Git.
+- Una rama integrada con squash o rebase no se reconoce como integrada, así que no se ofrece para borrar.
+- Fusionar y revertir exigen el árbol limpio, también sin archivos nuevos. Los submódulos que cambien se actualizan después con Git.
 - Las PR son solo para GitHub.com. Un alias de SSH, como `git@github-trabajo:`, no se reconoce como GitHub. El inicio de sesión se hace en un terminal, con la orden que Trama te da para copiar.
 - Las tareas son de GitHub.com y de Azure DevOps Services. Ni GitLab, ni Azure DevOps Server, ni tablero Kanban todavía. Las PR de Azure Repos se encuentran y se asocian, pero no se crean.
-- Solo resuelve conflictos de texto en UTF-8 de una fusión normal o de un stash. Borrado contra modificado, binarios, enlaces, rebase y cherry-pick se explican y se terminan con Git.
+- Solo resuelve conflictos de texto en UTF-8 de una fusión normal, de una reversión o de un stash. Una serie de reversiones empezada en un terminal se termina allí. Borrado contra modificado, binarios, enlaces, rebase y cherry-pick se explican y se terminan con Git.
 - Los submódulos se ven, pero no se administran. Con uno preparado no deja confirmar.
 - No opera con remotos mirror, con varias direcciones de push ni con flujos triangulares. Lo explica en cada caso.
 - Cambiar de rama exige el árbol limpio, también sin archivos nuevos.

@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { ContextContent, ContextItem, ContextLabel, ContextMenu, ContextSeparator, ContextTrigger, Tip } from '@/components/ui/overlays'
 import { FileIcon } from '@/components/FileIcon'
 import { useKept, useKeptScroll } from '@/lib/hooks'
+import { pendingOf } from '@/lib/pending'
 import { cn, formatNumber, normalize, openRowMenu, plural, splitPath, visibleName } from '@/lib/utils'
 import { call } from '@/lib/api'
 import { copyText, moveFiles, openFile, setPreferences, stagedRows, unstagedRows, writeBlock } from '@/state/app'
@@ -24,6 +25,7 @@ const direction = (side: DiffSide): 'stage' | 'unstage' => (side === 'worktree' 
 
 export function ChangesPanel() {
   const snapshot = useSnapshot()
+  const pending = pendingOf(snapshot.operation)
   const [filter, setFilter] = useKept('changes:filter', '')
   const [filtering, setFiltering] = useKept('changes:filtering', false)
   const all = useMemo(() => ({ worktree: unstagedRows(snapshot), index: stagedRows(snapshot) }), [snapshot])
@@ -44,7 +46,7 @@ export function ChangesPanel() {
         </div>
       )}
       <Lists worktree={shown.worktree} index={shown.index} totals={{ worktree: all.worktree.length, index: all.index.length }} onFilter={() => setFiltering((f) => !f)} filtering={filtering} />
-      {snapshot.operation === 'merge' ? <MergeComposer staged={all.index.length} /> : <Composer staged={all.index} hiddenStaged={hiddenStaged} />}
+      {pending ? <MergeComposer key={pending} kind={pending} staged={all.index.length} /> : <Composer staged={all.index} hiddenStaged={hiddenStaged} />}
     </div>
   )
 }
@@ -266,7 +268,7 @@ function FileActions({ row, side, group, disabled }: { row: FileRow; side: DiffS
   const gone = free.filter((r) => r.worktree === 'D')
   const edited = free.filter((r) => r.kind !== 'untracked' && r.worktree !== 'D' && r.worktree !== '.')
   const n = (rows: FileRow[]): string => (group.length > 1 ? ` (${rows.length})` : '')
-  const why = free.length > 0 && !row.path.endsWith('/') ? null : row.kind === 'unmerged' ? 'En conflicto: resuélvelo o aborta la fusión.' : row.submodule ? 'Es un submódulo: gestiónalo con Git.' : row.twin ? 'Su eliminación está preparada: retírala antes.' : row.intentToAdd ? 'Alta pendiente: prepárala o retírala con Git.' : row.path.endsWith('/') ? 'Es otro repositorio: gestiónalo aparte.' : (row.locked ?? null)
+  const why = free.length > 0 && !row.path.endsWith('/') ? null : row.kind === 'unmerged' ? 'En conflicto: resuélvelo, o aborta lo que está en curso.' : row.submodule ? 'Es un submódulo: gestiónalo con Git.' : row.twin ? 'Su eliminación está preparada: retírala antes.' : row.intentToAdd ? 'Alta pendiente: prepárala o retírala con Git.' : row.path.endsWith('/') ? 'Es otro repositorio: gestiónalo aparte.' : (row.locked ?? null)
   return (
     <>
       <ContextSeparator />

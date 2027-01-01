@@ -1,5 +1,5 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { Archive, ChevronRight, Cloud, Eye, Folder, FolderOpen, GitBranch, Plus, Search, Tag, X } from 'lucide-react'
+import { Archive, BrushCleaning, ChevronRight, Cloud, Eye, Folder, FolderOpen, GitBranch, Plus, Search, Tag, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, type KeyboardEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { ContextContent, ContextItem, ContextLabel, ContextMenu, ContextSeparator, ContextTrigger, Tip } from '@/components/ui/overlays'
@@ -178,6 +178,7 @@ function Header({ row, open, onToggle, snapshot }: { row: Extract<Row, { type: '
         <ChevronRight size={13} className={cn('text-fg-3 transition-transform duration-100', open && 'rotate-90')} aria-hidden />{row.label}
         <span className="ml-1 font-normal text-fg-3">{row.count === row.total ? formatNumber(row.total) : `${row.count} de ${formatNumber(row.total)}`}</span>
       </button>
+      {row.section === 'branches' && snapshot.branches.length > 1 && <Tip content="Limpiar ramas"><Button variant="ghost" size="icon-sm" aria-label="Limpiar ramas" onClick={() => openDialog(tab, { kind: 'clean' })}><BrushCleaning size={14} /></Button></Tip>}
       {add && <Tip content={add.label}><Button variant="ghost" size="icon-sm" aria-label={add.label} onClick={add.run}><Plus size={14} /></Button></Tip>}
     </div>
   )
@@ -226,6 +227,7 @@ function RefItem({ item, snapshot, onLocate }: { item: Item; snapshot: RepoSnaps
             <CompareItems end={end!} />
             <ContextSeparator />
             <ContextItem disabled={blocked !== null && writeBlock(snapshot) !== null} onSelect={() => openDialog(tab, { kind: 'branch', start: item.oid, label: item.name })}>Crear rama desde aquí…</ContextItem>
+            {local && <ContextItem disabled={item.current || blocked !== null} onSelect={() => openDialog(tab, { kind: 'clean', pick: item.ref! })}>Borrar esta rama…</ContextItem>}
           </>
         )}
         {!item.stash && <ContextItem onSelect={() => void copyText(tab, item.name, 'Nombre')}>Copiar nombre</ContextItem>}

@@ -1,7 +1,7 @@
 import type { AbortOutcome, AbortPlan } from '../../shared/types'
 import { AppError } from './app-error'
 import { classifyFailure } from './classify'
-import { readMergeInfo } from './conflicts'
+import { readPending } from './conflicts'
 import type { GitRunner } from './exec'
 import { IndexDraft, readBase, writeIndexEntries } from './index-file'
 import { splitNul } from './nul-split'
@@ -10,27 +10,28 @@ import type { Repo } from './repo'
 import { lockReason, readState, type RepoState } from './state'
 
 /**
- * Abortar la fusión en curso con `git merge --abort`, y nada más fuerte. Git devuelve a HEAD todo lo que la fusión
- * tocó, incluidas las decisiones ya tomadas: si las hay, antes se guardan en un stash que se puede volver a aplicar.
+ * Abortar lo que está en curso con `git merge --abort` o `git revert --abort`, y nada más fuerte. Git devuelve a HEAD todo
+ * lo que la operación tocó, incluidas las decisiones ya tomadas: si las hay, antes se guardan en un stash que se puede volver a aplicar.
  */
 export interface AbortRecord { plan: AbortPlan; createdAt: number; headKey: string; statusKey: string; touched: StatusEntry[] }
 
 const NUL = Buffer.from([0])
+const NAME = { merge: ['la fusión', 'Fusión abortada'], revert: ['la reversión', 'Reversión abortada'] } as const
 const line = (b: Buffer): string => b.toString('utf8').trim()
 
 export async function planAbort(runner: GitRunner, repo: Repo, state: RepoState, planId: string): Promise<AbortRecord> {
-  const info = await readMergeInfo(repo, state)
-  if (state.head.kind !== 'branch') throw new AppError('OPERATION_IN_PROGRESS', 'HEAD está separado de cualquier rama. Aborta esta fusión con Git.')
+  const { kind, heads } = await readPending(runner, repo, state)
+  if (state.head.kind !== 'branch') throw new AppError('OPERATION_IN_PROGRESS', 'HEAD está separado de cualquier rama. Abórtalo con Git.')
   // Lo que Git devolverá a HEAD: lo que está en conflicto y lo que en el índice ya no es HEAD.
   const touched = state.status.entries.filter((e) => e.type === 'unmerged' || (e.type !== 'untracked' && e.x !== '.'))
   const kept = state.status.entries.filter((e) => !touched.includes(e))
   const edited = await editedSince(runner, repo)
   const own = touched.filter((e) => edited === null || edited.has(e.pathBytes.toString('latin1')))
-  const [head] = info.heads
-  const source = [...state.branches, ...state.remoteBranches].find((b) => b.oid === head)
+  const [head] = heads
+  const source = kind === 'merge' && [...state.branches, ...state.remoteBranches].find((b) => b.oid === head)
   return {
     plan: {
-      planId, branch: state.head.branch, oid: state.head.oid, source: source ? source.ref.replace(/^refs\/(heads|remotes)\//, '') : (head ?? '').slice(0, 8),
+      planId, kind, branch: state.head.branch, oid: state.head.oid, source: source ? source.ref.replace(/^refs\/(heads|remotes)\//, '') : (head ?? '').slice(0, 8),
       edited: own.map((e) => e.path), undone: touched.length, kept: kept.map((e) => e.path)
     },
     createdAt: Date.now(), headKey: state.headKey, statusKey: state.statusKey, touched
@@ -38,7 +39,7 @@ export async function planAbort(runner: GitRunner, repo: Repo, state: RepoState,
 }
 
 /**
- * Rutas que ya no están como las dejó Git al fusionar. Lo sabe por AUTO_MERGE, que guarda justo ese resultado. Si no
+ * Rutas que ya no están como las dejó Git al empezar. Lo sabe por AUTO_MERGE, que guarda justo ese resultado. Si no
  * lo hay, por ejemplo porque la fusión se empezó con otra herramienta, null: se trata todo como editado.
  */
 async function editedSince(runner: GitRunner, repo: Repo): Promise<Set<string> | null> {
@@ -58,26 +59,27 @@ async function editedSince(runner: GitRunner, repo: Repo): Promise<Set<string> |
 
 export async function runAbort(runner: GitRunner, repo: Repo, record: AbortRecord): Promise<AbortOutcome> {
   const { plan, touched } = record
+  const [name, title] = NAME[plan.kind]
   const base = await readBase(repo)
   const state = await readState(runner, repo)
   if (state.headKey !== record.headKey || state.statusKey !== record.statusKey)
-    throw new AppError('STALE_STATE', 'Los archivos o la fusión han cambiado desde que lo revisaste. No se ha abortado nada; míralo otra vez.')
-  const saved = plan.edited.length > 0 ? await preserve(runner, repo, state, base, touched, `Fusión abortada: ${plan.source} en ${plan.branch}`) : null
+    throw new AppError('STALE_STATE', `Los archivos o ${name} han cambiado desde que lo revisaste. No se ha abortado nada; míralo otra vez.`)
+  const saved = plan.edited.length > 0 ? await preserve(runner, repo, state, base, touched, `${title}: ${plan.source} en ${plan.branch}`) : null
   const stay = saved ? ` Lo que habías decidido está guardado en el stash «${saved.title}».` : ''
 
-  // Git se niega si un archivo de la fusión tiene ediciones sin preparar. Ya están a salvo: se preparan y deja de hacerlo.
+  // Git se niega si un archivo de los que tocó tiene ediciones sin preparar. Ya están a salvo: se preparan y deja de hacerlo.
   const loose = saved ? touched.filter((e) => e.type !== 'unmerged' && e.y !== '.' && lockReason(e) === undefined) : []
   if (loose.length > 0) {
     const add = await runner.run({ cwd: repo.root, kind: 'write', args: ['update-index', '-z', '--add', '--remove', '--stdin'], stdin: Buffer.concat(loose.flatMap((e) => [e.pathBytes, NUL])) })
     if (add.code !== 0) throw withStash(classifyFailure(add, 'Git no ha podido apartar tus ediciones para abortar.'), stay)
   }
-  const r = await runner.run({ cwd: repo.root, kind: 'write', args: ['merge', '--abort'] })
-  if (r.code !== 0) throw withStash(classifyFailure(r, 'Git no ha podido abortar la fusión y sigue en curso. Trama no lo fuerza.'), stay)
+  const r = await runner.run({ cwd: repo.root, kind: 'write', args: [plan.kind, '--abort'] })
+  if (r.code !== 0) throw withStash(classifyFailure(r, `Git no ha podido abortar ${name} y sigue en curso. Trama no lo fuerza.`), stay)
 
   const now = await readState(runner, repo)
   const left = now.status.entries.filter((e) => e.type === 'unmerged' || (e.type !== 'untracked' && e.x !== '.'))
-  if (now.operation === 'merge' || left.length > 0 || now.head.kind !== 'branch' || now.head.branch !== plan.branch || now.head.oid !== plan.oid)
-    throw new AppError('RESULT_UNKNOWN', `Git dice que ha abortado la fusión, pero ${plan.branch} no ha quedado como antes de empezarla. Revisa el estado.${stay}`, { ...(left.length > 0 ? { detail: left.map((e) => e.path).join('\n') } : {}) })
+  if (now.operation === plan.kind || left.length > 0 || now.head.kind !== 'branch' || now.head.branch !== plan.branch || now.head.oid !== plan.oid)
+    throw new AppError('RESULT_UNKNOWN', `Git dice que ha abortado ${name}, pero ${plan.branch} no ha quedado como antes de empezarla. Revisa el estado.${stay}`, { ...(left.length > 0 ? { detail: left.map((e) => e.path).join('\n') } : {}) })
   return { branch: plan.branch, saved }
 }
 const withStash = (error: AppError, stay: string): AppError => (stay === '' ? error : new AppError(error.code, error.message + stay, { cause: error, ...(error.detail ? { detail: error.detail } : {}) }))

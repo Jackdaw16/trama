@@ -9,9 +9,12 @@ import { closeDialog, notify, openDialog, type RepoTab } from './store'
 
 /** Nombre que se propone para abrir una versión anterior. Se puede cambiar antes de crearla. */
 export const rescueName = (branch: string | null, oid: string): string => `rescate/${branch ? `${branch}-` : ''}${shortOid(oid)}`
-/** Una versión que se dejó atrás, en una rama nueva: ni la activa ni el disco cambian. */
-export function openInBranch(tab: RepoTab, point: { oid: string; branch: string | null }): void {
-  openDialog(tab, { kind: 'branch', start: point.oid, label: `la versión anterior, ${shortOid(point.oid)}`, name: rescueName(point.branch, point.oid) })
+/** Un commit que se dejó atrás, en una rama nueva: ni la activa ni el disco cambian. */
+export function openInBranch(tab: RepoTab, { oid, branch, operation = 'amend' }: { oid: string; branch: string | null; operation?: string }): void {
+  // Una rama borrada vuelve con su nombre, si nadie lo ha ocupado.
+  const back = operation === 'clean' && branch !== null && !tab.state.snapshot.branches.some((b) => b.name === branch)
+  const what = operation === 'amend' ? 'la versión anterior' : operation === 'uncommit' ? 'el commit deshecho' : operation === 'clean' ? 'la rama borrada' : 'el commit guardado'
+  openDialog(tab, { kind: 'branch', start: oid, label: `${what}, ${shortOid(oid)}`, name: back ? branch : rescueName(branch, oid) })
 }
 
 /** `stale`: algo ha cambiado y hay que mirarlo otra vez. `error`: Git no lo ha hecho; lo escrito sigue en el diálogo. */
