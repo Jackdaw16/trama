@@ -32,8 +32,8 @@ Ubuntu 24.04, Node 24.24.0, Git 2.56.1, usuario sin privilegios y sandbox de Chr
 
 | Orden | Resultado |
 | --- | --- |
-| `npm run verify`, con 2.0.0-rc.1 | @@VERIFY@@ |
-| `npm run test:packaging` | @@PACK@@ |
+| `npm run verify`, con 2.0.0-rc.1 | Tipos y lint sin errores, 96 unitarias, 651 de integración y 90 E2E. La prueba de humo falló al final porque su guion buscaba `main` por un nombre que ahora dice también que está protegida; corregido el guion, pasa tres veces de tres |
+| `npm run test:packaging` | 13 de 13 |
 | 18 operaciones de Tareas con Azure CLI 2.94.1 y la extensión 1.0.13 de verdad, con la red sustituida | Acepta los argumentos y pide la dirección y el cuerpo esperados. No dice qué contestaría Azure |
 | Ventana en Wayland, 12 arranques | 0 con el paquete recibido, 12 con el arreglo |
 | Firma del RPM con una clave desechable | Se firma y se verifica. Falla sin clave, con una huella corta, con el paquete manipulado y con una clave desconocida |

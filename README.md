@@ -87,6 +87,12 @@ Si el último commit ya no es solo tuyo, Trama no lo deshace y ofrece revertirlo
 | --- | --- |
 | ![Revertir un commit: los archivos que cambian, la diferencia y el mensaje](docs/capturas/revertir.png) | ![Limpiar ramas: las que se pueden borrar y por qué se quedan las demás](docs/capturas/limpiar-ramas.png) |
 
+| Ordenar los commits | Historial de operaciones |
+| --- | --- |
+| ![Ordenar los commits de una rama: cómo está ahora y cómo quedaría](docs/capturas/ordenar-commits.png) | ![Lo que se ha hecho en el clon y cómo volver atrás en cada caso](docs/capturas/historial-de-operaciones.png) |
+
+**Antes de tocar la historia ves la simulación:** qué commits y archivos cambian, si habrá conflictos, qué se arriesga, cómo queda el grafo y cómo se vuelve. Separa lo que Git ha comprobado de lo que solo se estima.
+
 **Limpiar ramas** está junto a «Ramas». Solo ofrece las que no tienen ningún commit fuera de la rama que elijas, no marca ninguna por ti y no toca los remotos.
 
 ### Empezar una tarea
